@@ -51,6 +51,7 @@
     history: 'array',
     taste: 'object',
     resume: 'array',
+    searches: 'array',
     eq: 'object',
     cutProjects: 'object',
     autoBackup: 'object',
@@ -81,6 +82,7 @@
     eq: 'Equalizer',
     recs: 'Vorschläge',
     resume: 'Weiterhören',
+    searches: 'Letzte Suchen',
   };
 
   /**

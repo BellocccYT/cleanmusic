@@ -319,6 +319,7 @@
     playback: CMPlayback.normalize(readJSON(STORAGE.playback, {})),
     settings: CMState.normalizeSettings(readJSON(STORAGE.settings, {})),
     resume: window.CMResume ? window.CMResume.prune(readJSON(STORAGE.resume, [])) : [],
+    searches: (readJSON(STORAGE.searches, []) || []).filter((item) => typeof item === 'string').slice(0, 8),
   };
 
   // 0.5.0 settings → plugin settings.
@@ -2736,8 +2737,6 @@
 
         <div class="status-row" id="status-row"></div>
 
-        <section class="home-section" id="home-friends" hidden></section>
-
         <section class="home-section" id="home-resume-section" hidden>
           <div class="home-section-head">
             <div class="home-section-title">
@@ -2747,6 +2746,8 @@
           </div>
           <div id="home-resume" class="resume-row"></div>
         </section>
+
+        <section class="home-section" id="home-friends" hidden></section>
 
         <section class="home-section">
           <div class="home-section-head">
@@ -4323,6 +4324,7 @@
 
   function buildSearch(query) {
     state.query = String(query || '').trim();
+    if (state.query) rememberSearch(state.query);
     renderSearchShell();
 
     if (state.query) {
@@ -16913,6 +16915,15 @@ ${updatePanel()}
     input.select();
   }
 
+  function rememberSearch(query) {
+    const text = String(query || '').trim().slice(0, 80);
+    if (!text) return;
+    state.searches = [text]
+      .concat(state.searches.filter((item) => item.toLowerCase() !== text.toLowerCase()))
+      .slice(0, 8);
+    writeJSON(STORAGE.searches, state.searches);
+  }
+
   /* Command palette (2.5.3): Ctrl/Cmd+K opens search and actions. */
   let cmdShown = [];
   let cmdSel = 0;
@@ -16973,6 +16984,36 @@ ${updatePanel()}
         label: t(tab.labelKey),
         hint: t('cmd.go'),
         run: () => openSettings(tab.id),
+      });
+    });
+
+    state.searches.slice(0, 5).forEach((term) => {
+      items.push({
+        group: t('cmd.groupRecent'),
+        icon: '↺',
+        label: term,
+        hint: 'Enter',
+        run: () => runPaletteSearch(term),
+      });
+    });
+
+    state.collection.playlists.slice(0, 20).forEach((playlist) => {
+      items.push({
+        group: t('cmd.groupPlaylists'),
+        icon: '≡',
+        label: playlist.name,
+        hint: t('cmd.tracks', { count: Array.isArray(playlist.items) ? playlist.items.length : 0 }),
+        run: () => openPlaylist(playlist.id),
+      });
+    });
+
+    SERVICES.filter((service) => !service.creator).forEach((service) => {
+      items.push({
+        group: t('cmd.groupServices'),
+        icon: service.short,
+        label: service.name,
+        hint: t('cmd.go'),
+        run: () => openService(service.id),
       });
     });
     return items;

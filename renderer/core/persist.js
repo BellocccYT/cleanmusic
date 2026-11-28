@@ -44,6 +44,7 @@
     room: 'cleanmusic.room.v1', // { code, room, at } – the listening room you are in (S3), to share its code again
     schemaSnapshot: 'cleanmusic.schema.snapshot.v1', // local pre-migration snapshot (no file access)
     resume: 'cleanmusic.resume.v1', // [{ entry, pos, duration, at }] – long local files, see core/resume.js
+    searches: 'cleanmusic.searches.v1', // [string] – recent search terms for the command palette
   };
 
   window.CMPersist = {
