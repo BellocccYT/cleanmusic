@@ -4688,6 +4688,12 @@ html[data-perf='saver'] .fs-glow { animation: none !important; opacity: .9; }
   font-size: 16px;
 }
 
+.queue-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .queue-tools {
   display: flex;
   align-items: center;
@@ -6231,9 +6237,74 @@ html.cover-vinyl .np-art::after {
   padding: 2px 2px 12px;
   scroll-snap-type: x proximity;
 }
+
 .mix-row::-webkit-scrollbar {
   height: 8px;
 }
+
+/* Home: your playlists as quick-access cards. */
+.playlist-row {
+  display: flex;
+  gap: 14px;
+  overflow-x: auto;
+  padding: 2px 2px 12px;
+  scroll-snap-type: x proximity;
+}
+
+.playlist-row::-webkit-scrollbar {
+  height: 8px;
+}
+
+.home-playlist {
+  flex: 0 0 148px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  text-align: left;
+  scroll-snap-align: start;
+}
+
+.home-playlist-cover {
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 12px;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  background: linear-gradient(145deg, var(--panel-3), var(--panel));
+  box-shadow: inset 0 0 0 1px var(--border-soft);
+}
+
+.home-playlist-cover img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+
+.home-playlist-cover .cover-grid {
+  width: 100%;
+  height: 100%;
+}
+
+.home-playlist-name {
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.home-playlist:hover .home-playlist-name {
+  color: var(--accent);
+}
+
+.home-playlist-count {
+  font-size: 11px;
+  color: var(--muted-2);
+}
+
 .mix-row .mix-card {
   flex: 0 0 200px;
   scroll-snap-align: start;

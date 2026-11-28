@@ -245,6 +245,11 @@ Wunsch **nach Ordner**.
   (nur auf diesem Gerät), mit Suche, „Alle abspielen“, Shuffle und Löschen nach
   Rückfrage. Die Suche zeigt passende eigene Titel zusätzlich über den
   Katalogtreffern an.
+- **Deine Playlists auf der Startseite:** die ersten Sammlungen als Karten zum
+  direkten Öffnen, mit „Neu“ für eine frische Playlist.
+- **Warteschlange als Playlist:** im Warteschlangen-Panel speicherst du die
+  kommenden Titel mit einem Klick als eigene Playlist. Jede Playlist lässt sich
+  außerdem **duplizieren** („… (Kopie)“), inklusive aller Titel.
 - **Smart-Playlists** (ab 1.19.0): Seitenleiste → *Smart-Playlist*. Du wählst Quellen
   (Favoriten, lokale Musik, Verlauf, andere Playlists, Vorschläge, Charts) und
   Filter (stream-sicher, mit Credit, seit X Tagen nicht gehört, ohne Dislikes)
@@ -896,6 +901,7 @@ da ist, bleibt der „Im Browser öffnen"-Fallback. Details:
   „Überrasch mich“ und Mini-Player), Schlaf-Timer, Einstellungen, Playlists,
   Dienste und die letzten Suchen; tippen filtert, Pfeiltasten wählen, Enter
   führt aus. Mit Text wird daraus direkt eine Suche.
+- **/** springt ins Suchfeld, **Esc** schließt Warteschlange, Menüs und Dialoge.
 - **F** öffnet den Vollbild-Player (Leertaste, Pfeiltasten, N/P, Esc).
 - **M** stumm, **+ / −** lauter/leiser, **Mausrad** auf dem Lautstärkeregler.
 - **Infobereich (Tray):** Symbol mit aktuellem Titel, Play/Pause, Weiter, Zurück.

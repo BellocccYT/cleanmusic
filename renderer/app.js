@@ -559,6 +559,7 @@
     if (state.currentPlaylist) renderPlaylist();
     invalidateMixes();
     renderHomeMixes();
+    renderHomePlaylists();
     if (state.view === 'mixes') renderMixes();
     updateNowPlayingActions();
     updateStatusChips();
@@ -1698,6 +1699,7 @@
 
   const SHORTCUTS = [
     'search',
+    'quickSearch',
     'fullscreen',
     'mute',
     'volume',
@@ -2478,6 +2480,7 @@
     history = CMCollection.recordHistory(history, storable(entry), Date.now(), HISTORY_MAX);
     writeJSON(STORAGE.history, history);
     invalidateMixes();
+    renderHomeRecent();
     statsPlay(entry);
   }
 
@@ -2641,6 +2644,24 @@
     host.innerHTML = list.map((entry, index) => chartCard(entry, index, 'recent')).join('');
   }
 
+  function renderHomePlaylists() {
+    const host = $('#home-playlists');
+    const section = $('#home-playlists-section');
+    if (!host || !section) return;
+    const lists = state.collection.playlists.slice(0, 8);
+    section.hidden = !lists.length;
+    host.innerHTML = lists
+      .map(
+        (playlist) => `
+          <button class="home-playlist" data-home-playlist="${esc(playlist.id)}" title="${esc(playlist.name)}">
+            <span class="home-playlist-cover">${coverMosaic(playlist)}</span>
+            <span class="home-playlist-name">${esc(playlist.name)}</span>
+            <span class="home-playlist-count">${t('cmd.tracks', { count: playlist.items.length })}</span>
+          </button>`
+      )
+      .join('');
+  }
+
   function renderHomeRediscover() {
     const host = $('#home-rediscover');
     const section = $('#home-rediscover-section');
@@ -2789,6 +2810,17 @@
           <div id="home-recent" class="charts-row"></div>
         </section>
 
+        <section class="home-section" id="home-playlists-section" hidden>
+          <div class="home-section-head">
+            <div class="home-section-title">
+              <h2>${t('home.playlistsTitle')}</h2>
+              <span class="muted small">${t('home.playlistsSub')}</span>
+            </div>
+            <button class="btn ghost small" data-home-action="new-playlist">${ICONS.plus} ${t('home.newPlaylist')}</button>
+          </div>
+          <div id="home-playlists" class="playlist-row"></div>
+        </section>
+
         <section class="home-section" id="home-friends" hidden></section>
 
         <section class="home-section">
@@ -2883,6 +2915,7 @@
     updateStatusChips();
     renderHomeResume();
     renderHomeRecent();
+    renderHomePlaylists();
     renderHomeRecs();
     renderHomeMixes();
     renderHomeFriends();
@@ -3837,7 +3870,8 @@
             ${total ? `<button class="btn ghost small" data-history-action="clear">${t('history.clear')}</button>` : ''}
             ${
               list.length
-                ? `<button class="btn ghost small" data-history-action="shuffle">${ICONS.shuffle} ${t('player.shuffle')}</button>
+                ? `<button class="btn ghost small" data-history-action="save">${ICONS.plus} ${t('history.toPlaylist')}</button>
+                   <button class="btn ghost small" data-history-action="shuffle">${ICONS.shuffle} ${t('player.shuffle')}</button>
                    <button class="btn primary small" data-history-action="play">${ICONS.play} ${t('row.play')}</button>`
                 : ''
             }
@@ -4039,6 +4073,7 @@
             }
             ${items.length ? `<button class="btn ghost small" data-pl-action="share" title="${t('playlist.shareTitle')}">${ICONS.copy} ${t('playlist.share')}</button>` : ''}
             <button class="btn ghost small" data-pl-action="rename">${ICONS.edit} ${t('playlist.rename')}</button>
+            ${smart ? '' : `<button class="btn ghost small" data-pl-action="duplicate">${ICONS.copy} ${t('playlist.duplicate')}</button>`}
             <button class="btn ghost small danger" data-pl-action="delete">${ICONS.trash} ${t('playlist.delete')}</button>
             ${
               items.length
@@ -13017,7 +13052,10 @@
     panel.innerHTML = `
       <div class="queue-head">
         <h3>${t('player.queue')}</h3>
-        <button class="icon-btn" data-q-action="close" title="${t('queue.close')}">${ICONS.close}</button>
+        <div class="queue-head-actions">
+          ${remaining.length ? `<button class="btn ghost small" data-q-action="save">${t('queue.save')}</button>` : ''}
+          <button class="icon-btn" data-q-action="close" title="${t('queue.close')}">${ICONS.close}</button>
+        </div>
       </div>
       <div class="queue-tools">
         <label class="queue-autoplay"><input type="checkbox" data-q-action="autoplay" ${autoplayOn() ? 'checked' : ''} /> ${t('queue.autoplay')}</label>
@@ -13058,6 +13096,15 @@
       }
       if (action && action.dataset.qAction === 'clear') {
         clearAddedToQueue();
+        return;
+      }
+      if (action && action.dataset.qAction === 'save') {
+        const rest = state.queue.items.slice(state.queue.index + 1);
+        if (!rest.length) {
+          toast(t('queue.nothingToSave'));
+          return;
+        }
+        promptNewPlaylist(rest.slice());
         return;
       }
       const row = event.target.closest('.queue-row[data-qi]');
@@ -17216,7 +17263,11 @@ ${updatePanel()}
     }
 
     if (name === 'home' || name === 'favorites') loadRecs(false);
-    if (name === 'home') renderHomeMixes();
+    if (name === 'home') {
+      renderHomeMixes();
+      renderHomeRecent();
+      renderHomePlaylists();
+    }
     if (name === 'friends') openFriendsView();
 
     if (name === 'creator') {
@@ -17353,6 +17404,16 @@ ${updatePanel()}
         label: term,
         hint: 'Enter',
         run: () => runPaletteSearch(term),
+      });
+    });
+
+    recentEntries(5).forEach((entry) => {
+      items.push({
+        group: t('cmd.groupRecentTracks'),
+        icon: '♪',
+        label: entry.title,
+        hint: entry.artist || t('cmd.play'),
+        run: () => playRemoteEntry(entry),
       });
     });
 
@@ -17755,9 +17816,17 @@ ${updatePanel()}
         event.preventDefault();
         toggleCommandPalette();
       }
+      if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const target = event.target;
+        if (target && target.closest && target.closest('input, textarea, select, [contenteditable]')) return;
+        if (!$('#fullscreen').hidden || !$('#dialog').hidden) return;
+        event.preventDefault();
+        focusSearch();
+      }
       if (event.key === 'Escape') {
         hideServiceBanner();
         hideMenus();
+        if (queuePanelOpen) toggleQueuePanel(false);
       }
     });
 
@@ -17911,10 +17980,15 @@ ${updatePanel()}
         playResumeAt(Number(resumeCard.dataset.resumePlay) || 0);
         return;
       }
+      const homePlaylist = event.target.closest('[data-home-playlist]');
+      if (homePlaylist) {
+        openPlaylist(homePlaylist.dataset.homePlaylist);
+        return;
+      }
+
       const action = event.target.closest('[data-home-action]');
       if (action) {
-        switch (action.dataset.homeAction) {
-          case 'search':
+        switch (action.dataset.homeAction) {          case 'search':
             focusSearch();
             return;
           case 'add-folder':
@@ -17960,6 +18034,9 @@ ${updatePanel()}
             return;
           case 'open-history':
             showView('history');
+            return;
+          case 'new-playlist':
+            promptNewPlaylist();
             return;
           case 'open-local':
             showView('local');
@@ -18086,6 +18163,9 @@ ${updatePanel()}
         case 'shuffle':
           playListShuffled('historyview');
           return;
+        case 'save':
+          if (historyEntries().length) promptNewPlaylist(historyEntries().slice());
+          return;
         case 'search':
           showView('search');
           focusSearch();
@@ -18145,6 +18225,16 @@ ${updatePanel()}
         case 'rename':
           renamePlaylist(state.currentPlaylist);
           return;
+        case 'duplicate': {
+          const source = playlistById(state.currentPlaylist);
+          if (!source) return;
+          const base = t('playlist.copyName', { name: source.name });
+          const copy = createPlaylist(uniquePlaylistName(base, base));
+          if (source.items.length) addToPlaylist(copy.id, source.items.slice());
+          toast(t('playlist.duplicated', { name: copy.name }));
+          openPlaylist(copy.id);
+          return;
+        }
         case 'delete':
           deletePlaylist(state.currentPlaylist);
           return;

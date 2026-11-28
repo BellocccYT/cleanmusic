@@ -1632,11 +1632,31 @@ function createMainWindow() {
               cm.openPlaylist(id);
               await wait(200);
 
+              const dupButton = document.querySelector('[data-pl-action="duplicate"]');
+              if (dupButton) dupButton.click();
+              await wait(250);
+              const dupState = cm.state();
+              const duplicate = dupState.playlists.some((playlist) => playlist.name.endsWith('(Kopie)'));
+              const duplicateItems = dupState.playlists.filter((playlist) => playlist.name.endsWith('(Kopie)'))[0];
+              cm.openPlaylist(id);
+              await wait(150);
+
               const plRows = document.querySelectorAll('#view-playlist .song-row');
               const firstInPlaylist = plRows[0] ? plRows[0].dataset.trackId : null;
               if (plRows[0]) plRows[0].click();
               await wait(1800);
               const now = cm.nowPlaying();
+
+              document.querySelector('#btn-queue').click();
+              await wait(150);
+              const queueSave = Boolean(document.querySelector('[data-q-action="save"]'));
+              const queueClose = document.querySelector('[data-q-action="close"]');
+              if (queueClose) queueClose.click();
+              await wait(80);
+
+              cm.showView('home');
+              await wait(160);
+              const homePlaylists = document.querySelectorAll('#home-playlists .home-playlist').length;
 
               cm.showView('favorites');
               const favRows = document.querySelectorAll('#view-favorites .song-list .song-row').length;
@@ -1674,6 +1694,10 @@ function createMainWindow() {
                 historyRows,
                 historyFiltered,
                 playlists: st.playlists,
+                duplicate,
+                duplicateItems: duplicateItems ? duplicateItems.items : 0,
+                queueSave,
+                homePlaylists,
                 navPlaylists: document.querySelectorAll('#playlist-nav [data-playlist]').length,
                 plRows: plRows.length,
                 firstInPlaylist,
@@ -1687,6 +1711,9 @@ function createMainWindow() {
           console.log('SMOKE_LIBRARY:', JSON.stringify(libraryResult));
           if (!libraryResult.historyRows || !libraryResult.historyFiltered) {
             console.error('SMOKE_HISTORY_FAIL: ' + JSON.stringify(libraryResult));
+          }
+          if (!libraryResult.duplicate || !libraryResult.duplicateItems || !libraryResult.queueSave || !libraryResult.homePlaylists) {
+            console.error('SMOKE_PLAYLIST_EXTRA_FAIL: ' + JSON.stringify(libraryResult));
           }
         } catch (error) {
           console.error('SMOKE_LIBRARY_FAIL:', error.message);
@@ -3016,6 +3043,12 @@ function createMainWindow() {
               click('#btn-top-queue');
               await wait(90);
               const queueClosed = document.querySelector('#queue-panel').hidden;
+              click('#btn-top-queue');
+              await wait(80);
+              const queueReopen = !document.querySelector('#queue-panel').hidden;
+              document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+              await wait(80);
+              const queueEscaped = document.querySelector('#queue-panel').hidden;
               click('#btn-nav-drawer');
               await wait(80);
               const drawerOpen = document.querySelector('#sidebar').classList.contains('open') && !document.querySelector('#nav-backdrop').hidden;
@@ -3050,7 +3083,7 @@ function createMainWindow() {
               click('#view-settings [data-nav-layout="side"]');
               await wait(80);
               const back = root.dataset.nav;
-              return { top, queueOpen, queueClosed, drawerOpen, drawerClosed, sleepChip, sleepOff, notice, noticeClosed, back };
+              return { top, queueOpen, queueClosed, queueReopen, queueEscaped, drawerOpen, drawerClosed, sleepChip, sleepOff, notice, noticeClosed, back };
             })()
           `);
           if (
@@ -3064,6 +3097,8 @@ function createMainWindow() {
             navResult.top.topbarHeight < 56 ||
             !navResult.queueOpen ||
             !navResult.queueClosed ||
+            !navResult.queueReopen ||
+            !navResult.queueEscaped ||
             !navResult.drawerOpen ||
             !navResult.drawerClosed ||
             !navResult.sleepChip.visible ||
@@ -3106,11 +3141,15 @@ function createMainWindow() {
               await wait(100);
               const groups = Array.from(document.querySelectorAll('#cmd-list .cmd-group')).map((node) => node.textContent.trim());
               const recent = groups.includes('Zuletzt gesucht');
+              const recentTracks = groups.includes('Zuletzt gehört');
               const recentItem = Array.from(document.querySelectorAll('#cmd-list .cmd-item')).some((node) => node.textContent.includes('smoketest'));
               const input2 = document.querySelector('#cmd-query');
               input2.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
               await wait(80);
-              return { open, initial, filtered, settings, closed, recent, recentItem, closed2: palette.hidden };
+              document.dispatchEvent(new KeyboardEvent('keydown', { key: '/', bubbles: true }));
+              await wait(80);
+              const quickSearch = Boolean(document.activeElement && document.activeElement.id === 'global-search');
+              return { open, initial, filtered, settings, closed, recent, recentItem, recentTracks, quickSearch, closed2: palette.hidden };
             })()
           `);
           if (
@@ -3122,6 +3161,8 @@ function createMainWindow() {
             !paletteResult.closed ||
             !paletteResult.recent ||
             !paletteResult.recentItem ||
+            !paletteResult.recentTracks ||
+            !paletteResult.quickSearch ||
             !paletteResult.closed2
           ) {
             throw new Error('SMOKE_PALETTE_FAIL: ' + JSON.stringify(paletteResult));
