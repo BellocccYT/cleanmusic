@@ -5355,6 +5355,9 @@
   function toggleRemainingTime() {
     state.showRemaining = !state.showRemaining;
     updateDurationLabel(currentDuration());
+    updateFsProgress();
+    const label = $('#fs-dur');
+    if (label) label.title = state.showRemaining ? t('player.timeTotal') : t('player.timeLeft');
   }
 
   async function playFromQueue(index, options = {}) {
@@ -6289,6 +6292,11 @@
     if (durationLabel) {
       durationLabel.addEventListener('click', toggleRemainingTime);
       durationLabel.title = t('player.timeLeft');
+    }
+    const fsDuration = $('#fs-dur');
+    if (fsDuration) {
+      fsDuration.addEventListener('click', toggleRemainingTime);
+      fsDuration.title = t('player.timeLeft');
     }
 
     const volume = $('#volume');
@@ -14643,7 +14651,9 @@
       if (document.activeElement !== seek) seek.value = String(audio.currentTime || 0);
       setSeekFill(seek, audio.currentTime, audio.duration);
       $('#fs-cur').textContent = fmtTime(audio.currentTime);
-      $('#fs-dur').textContent = fmtTime(audio.duration);
+      $('#fs-dur').textContent = state.showRemaining
+        ? `-${fmtTime(Math.max(0, audio.duration - audio.currentTime))}`
+        : fmtTime(audio.duration);
     }
   }
 
