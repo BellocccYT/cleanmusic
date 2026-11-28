@@ -35,34 +35,34 @@
   </style>
 </head>
 <body>
-  <header><h1>CleanMusic · Fernbedienung</h1><div class="toolbar"><button id="theme" type="button">Hell / dunkel</button></div></header>
+  <header><h1 data-t="remoteTitle">CleanMusic · Fernbedienung</h1><div class="toolbar"><button id="theme" type="button" data-t="theme">Hell / dunkel</button></div></header>
   <main>
-    <section class="card" aria-label="Wiedergabe">
-      <div class="now"><div id="cover" class="cover">♪</div><div class="meta"><div id="title" class="title">Verbinde …</div><div id="artist" class="artist"></div></div></div>
+    <section class="card" aria-label="Wiedergabe" data-ta="playback">
+      <div class="now"><div id="cover" class="cover">♪</div><div class="meta"><div id="title" class="title" data-t="connecting">Verbinde …</div><div id="artist" class="artist"></div></div></div>
       <div class="transport">
-        <button data-cmd="prev" aria-label="Zurück">|◀</button>
-        <button class="primary" data-cmd="toggle" id="toggle" aria-label="Wiedergabe">▶ / Ⅱ</button>
-        <button data-cmd="next" aria-label="Weiter">▶|</button>
+        <button data-cmd="prev" aria-label="Zurück" data-ta="previous">|◀</button>
+        <button class="primary" data-cmd="toggle" id="toggle" aria-label="Wiedergabe" data-ta="playpause">▶ / Ⅱ</button>
+        <button data-cmd="next" aria-label="Weiter" data-ta="next">▶|</button>
       </div>
-      <div class="sliders"><span id="position">0:00</span><input id="seek" type="range" min="0" max="0" value="0" step="1" aria-label="Position" /><span id="duration">0:00</span></div>
-      <div class="sliders"><span>Ton</span><input id="volume" type="range" min="0" max="1.5" step="0.01" value="1" aria-label="Lautstärke" /><span id="volume-label">100 %</span></div>
+      <div class="sliders"><span id="position">0:00</span><input id="seek" type="range" min="0" max="0" value="0" step="1" aria-label="Position" data-ta="position" /><span id="duration">0:00</span></div>
+      <div class="sliders"><span data-t="sound">Ton</span><input id="volume" type="range" min="0" max="1.5" step="0.01" value="1" aria-label="Lautstärke" data-ta="volumeLabel" /><span id="volume-label">100 %</span></div>
       <p id="lyric" class="lyric muted"></p>
     </section>
-    <section class="card"><h2>Suche · Vorschauen</h2><form id="search" class="search"><input id="query" type="search" maxlength="120" placeholder="Titel oder Künstler" autocomplete="off" /><button class="primary">Suchen</button></form><div id="results"></div></section>
+    <section class="card"><h2 data-t="searchTitle">Suche · Vorschauen</h2><form id="search" class="search"><input id="query" type="search" maxlength="120" data-tp="searchPlaceholder" placeholder="Titel oder Künstler" autocomplete="off" /><button class="primary" data-t="search">Suchen</button></form><div id="results"></div></section>
     <section class="card">
-      <h2>Radio</h2>
+      <h2 data-t="radio">Radio</h2>
       <div class="toolbar" style="flex-wrap:wrap;margin-bottom:8px">
-        <button type="button" class="genre active" data-radio-tag="">Beliebt</button>
+        <button type="button" class="genre active" data-radio-tag="" data-t="popular">Beliebt</button>
         <button type="button" class="genre" data-radio-tag="pop">Pop</button>
         <button type="button" class="genre" data-radio-tag="rock">Rock</button>
         <button type="button" class="genre" data-radio-tag="electronic">Electronic</button>
         <button type="button" class="genre" data-radio-tag="jazz">Jazz</button>
         <button type="button" class="genre" data-radio-tag="chillout">Chill</button>
       </div>
-      <div id="radio"><p class="muted">Sender werden geladen …</p></div>
+      <div id="radio"><p class="muted" data-t="loadingStations">Sender werden geladen …</p></div>
     </section>
-    <section class="card"><h2>Favoriten</h2><div id="favorites"><p class="muted">Favoriten werden geladen …</p></div></section>
-    <section class="card"><h2>Als Nächstes</h2><ol id="queue" class="queue"><li class="muted">Noch keine Titel</li></ol></section>
+    <section class="card"><h2 data-t="favorites">Favoriten</h2><div id="favorites"><p class="muted" data-t="loadingFavorites">Favoriten werden geladen …</p></div></section>
+    <section class="card"><h2 data-t="upNext">Als Nächstes</h2><ol id="queue" class="queue"><li class="muted" data-t="noTracks">Noch keine Titel</li></ol></section>
     <p id="status" class="status" role="status"></p>
   </main>
   <script>
@@ -71,9 +71,104 @@
       const device = (() => { try { return localStorage.getItem('cm.device') || ''; } catch { return ''; } })();
       const $ = (selector) => document.querySelector(selector);
       const status = (text) => { $('#status').textContent = text || ''; };
+      // The main process sets <html lang> from the app language before serving
+      // this page; German stays the fallback.
+      const L = document.documentElement.lang === 'en' ? 'en' : 'de';
+      const TEXT = {
+        de: {
+          title: 'CleanMusic Fernbedienung',
+          remoteTitle: 'CleanMusic · Fernbedienung',
+          theme: 'Hell / dunkel',
+          playback: 'Wiedergabe',
+          previous: 'Zurück',
+          playpause: 'Wiedergabe',
+          next: 'Weiter',
+          position: 'Position',
+          sound: 'Ton',
+          volumeLabel: 'Lautstärke',
+          searchTitle: 'Suche · Vorschauen',
+          searchPlaceholder: 'Titel oder Künstler',
+          search: 'Suchen',
+          radio: 'Radio',
+          popular: 'Beliebt',
+          loadingStations: 'Sender werden geladen …',
+          favorites: 'Favoriten',
+          loadingFavorites: 'Favoriten werden geladen …',
+          upNext: 'Als Nächstes',
+          noTracks: 'Noch keine Titel',
+          connecting: 'Verbinde …',
+          nothingSelected: 'Nichts ausgewählt',
+          startPlayback: 'Starte die Wiedergabe in CleanMusic.',
+          pause: 'Ⅱ Pause',
+          playing: '▶ Abspielen',
+          connected: 'Verbunden',
+          noStations: 'Keine Sender gefunden.',
+          playButton: 'Abspielen',
+          stationStatus: 'Sender: {name}',
+          noFavorites: 'Noch keine Favoriten.',
+          favoriteStatus: 'Favorit: {title}',
+          searching: 'Suche …',
+          noPreviews: 'Keine Vorschauen gefunden.',
+          queueNext: 'Als Nächstes',
+          queueEnd: 'Ans Ende',
+          queued: 'Titel eingereiht',
+          liveOff: 'Live-Updates nicht verfügbar – aktualisiere automatisch.',
+          badKey: 'Schlüssel ungültig. Neuen Link in CleanMusic erzeugen.',
+        },
+        en: {
+          title: 'CleanMusic remote',
+          remoteTitle: 'CleanMusic · Remote',
+          theme: 'Light / dark',
+          playback: 'Playback',
+          previous: 'Previous',
+          playpause: 'Playback',
+          next: 'Next',
+          position: 'Position',
+          sound: 'Sound',
+          volumeLabel: 'Volume',
+          searchTitle: 'Search · previews',
+          searchPlaceholder: 'Title or artist',
+          search: 'Search',
+          radio: 'Radio',
+          popular: 'Popular',
+          loadingStations: 'Loading stations …',
+          favorites: 'Favourites',
+          loadingFavorites: 'Loading favourites …',
+          upNext: 'Up next',
+          noTracks: 'No tracks yet',
+          connecting: 'Connecting …',
+          nothingSelected: 'Nothing selected',
+          startPlayback: 'Start playback in CleanMusic.',
+          pause: 'Ⅱ Pause',
+          playing: '▶ Play',
+          connected: 'Connected',
+          noStations: 'No stations found.',
+          playButton: 'Play',
+          stationStatus: 'Station: {name}',
+          noFavorites: 'No favourites yet.',
+          favoriteStatus: 'Favourite: {title}',
+          searching: 'Searching …',
+          noPreviews: 'No previews found.',
+          queueNext: 'Play next',
+          queueEnd: 'Add to end',
+          queued: 'Track queued',
+          liveOff: 'Live updates unavailable – refreshing automatically.',
+          badKey: 'Invalid key. Create a new link in CleanMusic.',
+        },
+      };
+      const t = (key, params) => {
+        const text = TEXT[L][key] || TEXT.de[key] || key;
+        return text.replace(/\{(\w+)\}/g, (match, name) =>
+          params && Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : match
+        );
+      };
+      document.title = t('title');
+      document.querySelectorAll('[data-t]').forEach((node) => { node.textContent = t(node.dataset.t); });
+      document.querySelectorAll('[data-ta]').forEach((node) => { node.setAttribute('aria-label', t(node.dataset.ta)); });
+      document.querySelectorAll('[data-tp]').forEach((node) => { node.setAttribute('placeholder', t(node.dataset.tp)); });
       const api = async (path, options = {}) => {
         const response = await fetch(path, { ...options, headers: { 'X-CM-Key': key, ...(device ? { 'X-CM-Device': device } : {}), ...(options.headers || {}) } });
-        if (!response.ok) throw new Error(response.status === 401 ? 'Schlüssel ungültig. Neuen Link in CleanMusic erzeugen.' : `HTTP ${response.status}`);
+        if (!response.ok) throw new Error(response.status === 401 ? t('badKey') : `HTTP ${response.status}`);
         return response.json();
       };
       const fmt = (seconds) => { const n = Math.max(0, Math.floor(Number(seconds) || 0)); return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`; };
@@ -89,11 +184,11 @@
         return row;
       };
       const paint = (state) => {
-        $('#title').textContent = state.track ? state.track.title : 'Nichts ausgewählt';
-        $('#artist').textContent = state.track ? state.track.artist : 'Starte die Wiedergabe in CleanMusic.';
+        $('#title').textContent = state.track ? state.track.title : t('nothingSelected');
+        $('#artist').textContent = state.track ? state.track.artist : t('startPlayback');
         const cover = $('#cover'); const art = state.track && state.track.cover ? state.track.cover : '';
         if (cover.dataset.src !== art) { cover.dataset.src = art; cover.replaceChildren(); if (art) { const img = document.createElement('img'); img.src = art; img.alt = ''; cover.append(img); } else cover.textContent = '♪'; }
-        $('#toggle').textContent = state.playing ? 'Ⅱ Pause' : '▶ Abspielen';
+        $('#toggle').textContent = state.playing ? t('pause') : t('playing');
         $('#seek').max = String(Math.max(0, Number(state.duration) || 0));
         if (document.activeElement !== $('#seek')) $('#seek').value = String(Math.max(0, Number(state.position) || 0));
         $('#position').textContent = fmt(state.position); $('#duration').textContent = fmt(state.duration);
@@ -101,9 +196,9 @@
         if (document.activeElement !== $('#volume')) $('#volume-label').textContent = `${Math.round(Number(state.volume || 0) * 100)} %`;
         $('#lyric').textContent = state.lyric || '';
         const queue = $('#queue'); queue.replaceChildren();
-        if (!state.queue || !state.queue.length) { const li = document.createElement('li'); li.className = 'muted'; li.textContent = 'Noch keine Titel'; queue.append(li); }
+        if (!state.queue || !state.queue.length) { const li = document.createElement('li'); li.className = 'muted'; li.textContent = t('noTracks'); queue.append(li); }
         else state.queue.slice(0, 10).forEach((item) => { const li = document.createElement('li'); li.textContent = [item.title, item.artist].filter(Boolean).join(' · '); queue.append(li); });
-        status('Verbunden');
+        status(t('connected'));
       };
       const loadState = async () => { try { paint(await api('/api/state')); } catch (error) { status(error.message); } };
       document.querySelectorAll('[data-cmd]').forEach((button) => button.addEventListener('click', () => send(button.dataset.cmd)));
@@ -118,14 +213,14 @@
       $('#theme').addEventListener('click', () => { document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'; });
 
       const loadRadio = async (tag) => {
-        const host = $('#radio'); host.textContent = 'Sender werden geladen …';
+        const host = $('#radio'); host.textContent = t('loadingStations');
         try {
           const data = await api(`/api/radio?tag=${encodeURIComponent(tag || '')}`);
           host.replaceChildren();
-          if (!data.stations || !data.stations.length) { host.textContent = data.error || 'Keine Sender gefunden.'; return; }
+          if (!data.stations || !data.stations.length) { host.textContent = data.error || t('noStations'); return; }
           data.stations.slice(0, 30).forEach((station) => {
-            host.append(line(station.name, station.meta || '', 'Abspielen', async () => {
-              try { await api('/api/radio', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: station.id }) }); status(`Sender: ${station.name}`); } catch (error) { status(error.message); }
+            host.append(line(station.name, station.meta || '', t('playButton'), async () => {
+              try { await api('/api/radio', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: station.id }) }); status(t('stationStatus', { name: station.name })); } catch (error) { status(error.message); }
             }));
           });
         } catch (error) { host.textContent = error.message; }
@@ -141,10 +236,10 @@
         try {
           const data = await api('/api/favorites');
           host.replaceChildren();
-          if (!data.favorites || !data.favorites.length) { host.textContent = 'Noch keine Favoriten.'; return; }
+          if (!data.favorites || !data.favorites.length) { host.textContent = t('noFavorites'); return; }
           data.favorites.slice(0, 40).forEach((entry) => {
-            host.append(line(entry.title, entry.artist || (entry.kind === 'radio' ? 'Radio' : ''), 'Abspielen', async () => {
-              try { await api('/api/favorites', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: entry.id }) }); status(`Favorit: ${entry.title}`); } catch (error) { status(error.message); }
+            host.append(line(entry.title, entry.artist || (entry.kind === 'radio' ? 'Radio' : ''), t('playButton'), async () => {
+              try { await api('/api/favorites', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: entry.id }) }); status(t('favoriteStatus', { title: entry.title })); } catch (error) { status(error.message); }
             }));
           });
           favoritesAt = Date.now();
@@ -152,19 +247,19 @@
       };
       $('#search').addEventListener('submit', async (event) => {
         event.preventDefault(); const query = $('#query').value.trim(); if (!query) return;
-        $('#results').textContent = 'Suche …';
+        $('#results').textContent = t('searching');
         try {
           const data = await api(`/api/search?q=${encodeURIComponent(query)}`); const host = $('#results'); host.replaceChildren();
-          if (!data.tracks.length) { host.textContent = 'Keine Vorschauen gefunden.'; return; }
+          if (!data.tracks.length) { host.textContent = t('noPreviews'); return; }
           data.tracks.forEach((track) => {
             const row = document.createElement('div'); row.className = 'result';
             const meta = document.createElement('div'); meta.className = 'meta';
             const title = document.createElement('div'); title.className = 'title'; title.textContent = track.title;
             const artist = document.createElement('div'); artist.className = 'artist'; artist.textContent = `${track.artist || ''} · ${track.source}`;
             meta.append(title, artist); row.append(meta);
-            [['next', 'Als Nächstes'], ['end', 'Ans Ende']].forEach(([position, label]) => {
+            [[ 'next', t('queueNext') ], [ 'end', t('queueEnd') ]].forEach(([position, label]) => {
               const button = document.createElement('button'); button.textContent = label;
-              button.addEventListener('click', async () => { try { await api('/api/queue', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: track.id, position }) }); status('Titel eingereiht'); loadState(); } catch (error) { status(error.message); } });
+              button.addEventListener('click', async () => { try { await api('/api/queue', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: track.id, position }) }); status(t('queued')); loadState(); } catch (error) { status(error.message); } });
               row.append(button);
             }); host.append(row);
           });
@@ -175,7 +270,7 @@
       events.onopen = () => { if (polling) { clearInterval(polling); polling = null; } };
       events.addEventListener('state', (event) => { try { paint(JSON.parse(event.data)); } catch { /* ignore invalid update */ } });
       events.onerror = () => {
-        status('Live-Updates nicht verfügbar – aktualisiere automatisch.');
+        status(t('liveOff'));
         if (!polling) polling = setInterval(loadState, 1000);
       };
       loadState();

@@ -248,4 +248,110 @@
       },
     ],
   };
+
+  // English strings for the interface language (German stays the source).
+  // Category labels are data, so they live here instead of the i18n catalog.
+  const TAB_EN = {
+    foryou: {
+      label: 'For you',
+      title: 'For you',
+      info:
+        'Suggestions from the categories you use most – without tracks you already credited. Everything free for videos, licence on every track.',
+    },
+    ncs: {
+      label: 'NCS',
+      title: 'Best NCS songs',
+      info:
+        'NoCopyrightSounds – free for YouTube, Twitch and social videos as long as you give credit. Here as 30 s previews, with a source plugin as full tracks.',
+      policy: 'NCS usage policy',
+    },
+    classics: {
+      label: 'YouTube classics',
+      title: 'The most used songs on YouTube',
+      info:
+        'Kevin MacLeod (incompetech.com) is the most used composer in YouTube videos. All tracks: CC BY 4.0 – free, even monetised, with credit. Full tracks.',
+      policy: 'Licence CC BY 4.0',
+    },
+    sfx: {
+      label: 'Sound effects',
+      title: 'Sound effects',
+      info: 'From Freesound, filtered to CC0 (free) and CC BY (with credit). The licence is shown on every sound.',
+      policy: 'Freesound',
+    },
+    games: {
+      label: 'Game sounds',
+      title: 'Game sounds',
+      info:
+        'Freesound sounds via Openverse, filtered to CC0 and CC BY. Licence and credit are shown on every sound.',
+      policy: 'Freesound',
+    },
+    free: {
+      label: 'Free music',
+      title: 'Free music',
+      info:
+        'Full tracks from Jamendo & co., filtered to CC0 and CC BY – usable in videos with credit.',
+      policy: 'Openverse',
+    },
+    youtube: {
+      label: 'YouTube',
+      title: 'YouTube (via your source plugin)',
+      info:
+        'Not licence-checked: many tracks trigger Content ID claims, muting or blocks on YouTube, TikTok or Twitch – even with “No Copyright” in the title. No download. “Creative Commons” uses YouTube’s CC filter (as stated by the uploader, not checked).',
+      policy: 'How Content ID works',
+    },
+  };
+
+  const CATEGORY_EN = {
+    'foryou:mix': 'Mix',
+    'foryou:music': 'Music only',
+    'foryou:sfx': 'Sounds only',
+    'ncs:new': 'New',
+    'classics:lustig': 'Funny & quirky',
+    'classics:froehlich': 'Happy & funky',
+    'classics:chill': 'Chill & lounge',
+    'classics:spannung': 'Suspense & horror',
+    'classics:episch': 'Epic & action',
+    'sfx:click': 'Click & UI',
+    'sfx:notification': 'Ding & notification',
+    'sfx:applause': 'Applause',
+    'sfx:laugh': 'Laughter',
+    'sfx:camera': 'Camera',
+    'sfx:typing': 'Typing',
+    'sfx:heartbeat': 'Heartbeat',
+    'sfx:ambience': 'Atmos',
+    'games:coin-power-up': 'Coin & power-up',
+    'games:jump': 'Jump',
+    'games:level-up': 'Level-up & victory',
+    'games:menu-ui': 'Menu & UI',
+    'games:sci-fi-weapons': 'Sci-fi weapons',
+    'free:epic': 'Epic',
+    'free:inspirational': 'Inspirational',
+    'free:relaxing': 'Relaxing',
+    'free:guitar': 'Guitar',
+    'free:adventure': 'Adventure',
+    'free:dramatic': 'Dramatic',
+    'free:sad': 'Sad',
+    'free:summer': 'Summer',
+    'free:videospiel': 'Video game',
+    'free:boss-kampf': 'Boss fight',
+    'youtube:gaming': 'Gaming music',
+    'youtube:epic': 'Epic music',
+    'youtube:memes': 'Meme sounds',
+    'youtube:funny': 'Funny sounds',
+    'youtube:nocopyright': '“No Copyright”',
+  };
+
+  window.CM_CREATOR.tabs.forEach((tab) => {
+    const extra = TAB_EN[tab.id];
+    if (extra) {
+      tab.labelEn = extra.label;
+      tab.titleEn = extra.title;
+      tab.infoEn = extra.info;
+      if (extra.policy && tab.policy) tab.policy.labelEn = extra.policy;
+    }
+    (tab.categories || []).forEach((category) => {
+      const english = CATEGORY_EN[`${tab.id}:${category.id}`];
+      if (english) category.labelEn = english;
+    });
+  });
 })();

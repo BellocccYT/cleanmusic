@@ -50,6 +50,7 @@
     bpm: 'object',
     history: 'array',
     taste: 'object',
+    resume: 'array',
     eq: 'object',
     cutProjects: 'object',
     autoBackup: 'object',
@@ -79,6 +80,7 @@
     cutProjects: 'Cutter-Projekte',
     eq: 'Equalizer',
     recs: 'Vorschläge',
+    resume: 'Weiterhören',
   };
 
   /**

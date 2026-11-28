@@ -48,6 +48,7 @@ contextBridge.exposeInMainWorld('cm', {
   updateInstall: () => ipcRenderer.invoke('update-install'),
   updateOpen: () => ipcRenderer.invoke('update-open'),
   updateSet: (patch) => ipcRenderer.invoke('update-set', patch),
+  setLanguage: (value) => ipcRenderer.invoke('language-set', value),
   onUpdateState: (listener) => {
     ipcRenderer.on('update-state', (_event, info) => listener(info));
   },

@@ -891,7 +891,12 @@ da ist, bleibt der „Im Browser öffnen"-Fallback. Details:
 - **Infobereich (Tray):** Symbol mit aktuellem Titel, Play/Pause, Weiter, Zurück.
   Optional läuft CleanMusic beim Schließen dort weiter (*Einstellungen → System*).
 - **Schlaf-Timer** (Mond-Symbol in der Player-Leiste): Stopp nach 15–90 Minuten
-  oder am Ende des Titels.
+  oder am Ende des Titels – die Musik blendet vorher 12 Sekunden aus, „5 Minuten
+  mehr“ verlängert.
+- **Weiterhören:** Lange lokale Titel (ab 10 Minuten, etwa DJ-Sets, Hörspiele
+  oder Live-Mitschnitte) starten auf der Startseite unter „Weiterhören“ mit
+  Fortschritt und Restzeit dort, wo du aufgehört hast. Normale Songs beginnen
+  weiterhin von vorn.
 - **Video-Credits** im Cutter-Modus kopieren oder **als .txt speichern**.
 - **Medientasten** der Tastatur und das **Windows-Medien-Overlay** (mit Titel,
   Artist und Cover) steuern CleanMusic.

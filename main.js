@@ -32,6 +32,8 @@ const { pathToFileURL, fileURLToPath } = require('node:url');
 const { DiscordPresence } = require('./discord-rpc');
 const pluginManifest = require('./lib/plugin-manifest');
 const stageScene = require('./lib/stage-scene');
+const mainI18n = require('./lib/main-i18n');
+const mt = mainI18n.t;
 const QRCode = require('qrcode');
 const { createSocial, createFakeServer } = require('./social-main');
 
@@ -364,9 +366,9 @@ const TRANSIENT_NET = /ERR_NAME_NOT_RESOLVED|ERR_NETWORK_CHANGED|ERR_CONNECTION_
 function friendlyNetError(error) {
   const message = String((error && error.message) || error || '');
   if (/ERR_NAME_NOT_RESOLVED|ERR_INTERNET_DISCONNECTED|ERR_ADDRESS_UNREACHABLE/.test(message)) {
-    return new Error('Keine Verbindung (Internet oder DNS). Bitte gleich erneut versuchen.');
+    return new Error(mt('net.offline'));
   }
-  if (/abort/i.test(message)) return new Error('Zeitüberschreitung – der Dienst antwortet gerade nicht.');
+  if (/abort/i.test(message)) return new Error(mt('net.timeout'));
   return error instanceof Error ? error : new Error(message);
 }
 
@@ -443,7 +445,7 @@ function normalizeDeezer(json, options = {}) {
     }));
 }
 
-const SPOTIFY_FORMAT_ERROR = 'Spotify hat das Format geändert – bitte den Datei-Import nutzen.';
+const SPOTIFY_FORMAT_ERROR = () => mt('spotify.format');
 const SPOTIFY_MAX_TRACKS = 2000;
 const SPOTIFY_LINK_TRACK_LIMIT = 100;
 
@@ -464,20 +466,20 @@ function spotifyTrack(track, format = 'embed') {
 
 function spotifyPlaylistFromEntity(entity) {
   if (!entity || typeof entity !== 'object' || !Array.isArray(entity.trackList)) {
-    throw new Error(SPOTIFY_FORMAT_ERROR);
+    throw new Error(SPOTIFY_FORMAT_ERROR());
   }
   const sourceTracks = entity.trackList;
   const tracks = sourceTracks.slice(0, SPOTIFY_MAX_TRACKS).map((track) => spotifyTrack(track)).filter(Boolean);
   const name = cleanText(entity.name || entity.title, 100);
-  if (!name || !tracks.length) throw new Error(SPOTIFY_FORMAT_ERROR);
+  if (!name || !tracks.length) throw new Error(SPOTIFY_FORMAT_ERROR());
   return {
     name,
     tracks,
     limited: sourceTracks.length > SPOTIFY_MAX_TRACKS || sourceTracks.length >= SPOTIFY_LINK_TRACK_LIMIT,
     limitMessage: sourceTracks.length > SPOTIFY_MAX_TRACKS
-      ? 'Import auf 2000 Titel begrenzt.'
+      ? mt('spotify.limit2000')
       : sourceTracks.length >= SPOTIFY_LINK_TRACK_LIMIT
-        ? 'Spotify zeigt über den Link nur 100 Titel – für alle den Datei-Import nutzen.'
+        ? mt('spotify.limitLink')
         : '',
     error: null,
   };
@@ -505,22 +507,22 @@ function parseSpotifyEmbedHtml(html) {
   const match = String(html || '').match(
     /<script\b(?=[^>]*\bid=["']__NEXT_DATA__["'])(?=[^>]*\btype=["']application\/json["'])[^>]*>([\s\S]*?)<\/script>/i
   );
-  if (!match) throw new Error(SPOTIFY_FORMAT_ERROR);
+  if (!match) throw new Error(SPOTIFY_FORMAT_ERROR());
   try {
     const data = JSON.parse(match[1]);
     return spotifyPlaylistFromEntity(data && data.props && data.props.pageProps && data.props.pageProps.state && data.props.pageProps.state.data && data.props.pageProps.state.data.entity);
   } catch (error) {
-    if (error && error.message === SPOTIFY_FORMAT_ERROR) throw error;
-    throw new Error(SPOTIFY_FORMAT_ERROR);
+    if (error && error.message === mt('spotify.format')) throw error;
+    throw new Error(SPOTIFY_FORMAT_ERROR());
   }
 }
 
 async function readResponseTextLimited(response, maxBytes) {
   const declared = Number(response.headers.get('content-length')) || 0;
-  if (declared > maxBytes) throw new Error('Die Spotify-Antwort ist größer als 5 MB.');
+  if (declared > maxBytes) throw new Error(mt('spotify.bigResponse'));
   if (!response.body || !response.body.getReader) {
     const buffer = await response.arrayBuffer();
-    if (buffer.byteLength > maxBytes) throw new Error('Die Spotify-Antwort ist größer als 5 MB.');
+  if (buffer.byteLength > maxBytes) throw new Error(mt('spotify.bigResponse'));
     return new TextDecoder().decode(buffer);
   }
   const reader = response.body.getReader();
@@ -532,7 +534,7 @@ async function readResponseTextLimited(response, maxBytes) {
     size += part.value.byteLength;
     if (size > maxBytes) {
       await reader.cancel();
-      throw new Error('Die Spotify-Antwort ist größer als 5 MB.');
+      throw new Error(mt('spotify.bigResponse'));
     }
     chunks.push(part.value);
   }
@@ -547,7 +549,7 @@ async function readResponseTextLimited(response, maxBytes) {
 
 async function fetchSpotifyPlaylist(input) {
   const id = spotifyPlaylistId(input);
-  if (!id) throw new Error('Bitte einen öffentlichen Spotify-Playlist-Link oder eine spotify:playlist-URI einfügen.');
+  if (!id) throw new Error(mt('spotify.needLink'));
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 15000);
   try {
@@ -555,13 +557,13 @@ async function fetchSpotifyPlaylist(input) {
       signal: controller.signal,
       headers: { accept: 'text/html' },
     });
-    if (!response.ok) throw new Error(`Spotify antwortet mit HTTP ${response.status}.`);
+    if (!response.ok) throw new Error(`Spotify HTTP ${response.status}.`);
     if (response.url && new URL(response.url).origin !== 'https://open.spotify.com') {
-      throw new Error('Spotify hat auf eine nicht erlaubte Adresse weitergeleitet.');
+      throw new Error(mt('spotify.redirect'));
     }
     return parseSpotifyEmbedHtml(await readResponseTextLimited(response, 5 * 1024 * 1024));
   } catch (error) {
-    if (error && error.name === 'AbortError') throw new Error('Zeitüberschreitung – Spotify antwortet gerade nicht.');
+    if (error && error.name === 'AbortError') throw new Error(mt('spotify.timeout'));
     throw error;
   } finally {
     clearTimeout(timer);
@@ -622,12 +624,12 @@ function csvDurationMs(value) {
 
 function parseSpotifyCsv(text, filename) {
   const rows = parseCsvRows(text);
-  if (rows.length < 2) throw new Error('Die CSV-Datei enthält keine Titel.');
+  if (rows.length < 2) throw new Error(mt('spotify.csvEmpty'));
   const headers = rows[0].map((header) => String(header || '').trim().toLowerCase());
   const column = (...names) => headers.findIndex((header) => names.includes(header));
   const titleCol = column('track name', 'trackname', 'track title', 'title', 'song', 'song name', 'songname', 'name', 'track');
   const artistCol = column('artist name(s)', 'artist name', 'artistname', 'artist', 'artists');
-  if (titleCol < 0 || artistCol < 0) throw new Error('CSV-Kopfzeile nicht erkannt. Benötigt werden Titel- und Artist-Spalten.');
+  if (titleCol < 0 || artistCol < 0) throw new Error(mt('spotify.csvHeader'));
   const albumCol = column('album name', 'album');
   const durationCol = column('duration (ms)', 'duration_ms', 'duration', 'length', 'time');
   const isrcCol = column('isrc');
@@ -642,11 +644,11 @@ function parseSpotifyCsv(text, filename) {
     };
     return spotifyTrack(raw, 'export');
   }).filter(Boolean).slice(0, SPOTIFY_MAX_TRACKS);
-  if (!tracks.length) throw new Error('In der CSV-Datei wurden keine gültigen Titel gefunden.');
+  if (!tracks.length) throw new Error(mt('spotify.csvNoTracks'));
   const playlistName = nameCol >= 0 ? cleanText(rows.slice(1).map((row) => row[nameCol]).find(Boolean), 100) : '';
   const limited = rows.length - 1 > SPOTIFY_MAX_TRACKS;
-  const playlist = { name: playlistName || path.basename(filename, path.extname(filename)).slice(0, 100) || 'Spotify-Playlist', tracks };
-  return { name: playlist.name, tracks, playlists: [playlist], limited, limitMessage: limited ? 'Import auf 2000 Titel begrenzt.' : '', error: null };
+  const playlist = { name: playlistName || path.basename(filename, path.extname(filename)).slice(0, 100) || mt('spotify.defaultPlaylist'), tracks };
+  return { name: playlist.name, tracks, playlists: [playlist], limited, limitMessage: limited ? mt('spotify.limit2000') : '', error: null };
 }
 
 function parseSpotifyJson(text, filename) {
@@ -654,9 +656,9 @@ function parseSpotifyJson(text, filename) {
   try {
     data = JSON.parse(String(text || '').replace(/^\uFEFF/, ''));
   } catch {
-    throw new Error('Die JSON-Datei ist ungültig.');
+    throw new Error(mt('spotify.jsonInvalid'));
   }
-  if (!data || !Array.isArray(data.playlists)) throw new Error('Das Spotify-Datenexport-Format wurde nicht erkannt.');
+  if (!data || !Array.isArray(data.playlists)) throw new Error(mt('spotify.jsonFormat'));
   let remaining = SPOTIFY_MAX_TRACKS;
   const playlists = data.playlists.map((playlist, index) => {
     const items = Array.isArray(playlist && playlist.items) ? playlist.items : [];
@@ -674,10 +676,10 @@ function parseSpotifyJson(text, filename) {
     remaining -= tracks.length;
     return { name: cleanText(playlist && playlist.name, 100) || `Playlist ${index + 1}`, tracks };
   }).filter((playlist) => playlist.tracks.length);
-  if (!playlists.length) throw new Error('Im Spotify-Datenexport wurden keine Titel gefunden.');
+  if (!playlists.length) throw new Error(mt('spotify.exportEmpty'));
   const limited = data.playlists.reduce((sum, playlist) => sum + (Array.isArray(playlist && playlist.items) ? playlist.items.length : 0), 0) > SPOTIFY_MAX_TRACKS;
   const single = playlists.length === 1 ? playlists[0] : null;
-  return { name: single ? single.name : '', tracks: single ? single.tracks : [], playlists, limited, limitMessage: limited ? 'Import auf insgesamt 2000 Titel begrenzt.' : '', error: null };
+  return { name: single ? single.name : '', tracks: single ? single.tracks : [], playlists, limited, limitMessage: limited ? mt('spotify.totalLimit') : '', error: null };
 }
 
 async function runSpotifyImportSmoke() {
@@ -957,6 +959,7 @@ function miniSnapshot() {
     duration: playerState.duration,
     volume: playerState.volume,
     alwaysOnTop: Boolean(readConfig().miniAlwaysOnTop),
+    lang: mainI18n.language(),
   };
 }
 
@@ -1075,9 +1078,9 @@ function updateTaskbar(force = false) {
   if (force || key !== thumbarKey) {
     thumbarKey = key;
     mainWindow.setThumbarButtons([
-      { tooltip: 'Zurück', icon: thumbarIcon('previous'), flags: hasTrack ? [] : ['disabled'], click: () => sendPlayerCommand('previous') },
-      { tooltip: playerState.playing ? 'Pause' : 'Abspielen', icon: thumbarIcon(playerState.playing ? 'pause' : 'play'), flags: hasTrack ? [] : ['disabled'], click: () => sendPlayerCommand('toggle') },
-      { tooltip: 'Weiter', icon: thumbarIcon('next'), flags: hasTrack ? [] : ['disabled'], click: () => sendPlayerCommand('next') },
+      { tooltip: mt('thumbar.previous'), icon: thumbarIcon('previous'), flags: hasTrack ? [] : ['disabled'], click: () => sendPlayerCommand('previous') },
+      { tooltip: playerState.playing ? mt('tray.pause') : mt('tray.play'), icon: thumbarIcon(playerState.playing ? 'pause' : 'play'), flags: hasTrack ? [] : ['disabled'], click: () => sendPlayerCommand('toggle') },
+      { tooltip: mt('thumbar.next'), icon: thumbarIcon('next'), flags: hasTrack ? [] : ['disabled'], click: () => sendPlayerCommand('next') },
     ]);
   }
 }
@@ -3038,6 +3041,22 @@ function createMainWindow() {
           `);
           console.log('SMOKE_SHORTCUTS:', JSON.stringify(shortcutsResult));
 
+          // Continue listening (2.5): long local files resume, cards + progress.
+          const resumeResult = await mainWindow.webContents.executeJavaScript('window.CleanMusic.resumeDemo()');
+          if (
+            !resumeResult ||
+            resumeResult.error ||
+            resumeResult.cards !== 2 ||
+            resumeResult.hidden !== false ||
+            resumeResult.point !== 1800 ||
+            resumeResult.shortPoint !== 0 ||
+            resumeResult.listEntry !== 2 ||
+            !String(resumeResult.width).startsWith('33')
+          ) {
+            throw new Error('SMOKE_RESUME_FAIL: ' + JSON.stringify(resumeResult));
+          }
+          console.log('SMOKE_RESUME:', JSON.stringify(resumeResult));
+
           // AI filter (1.4): labelled songs yes, real names no.
           const aiResult = await mainWindow.webContents.executeJavaScript(`
             (() => {
@@ -4027,7 +4046,7 @@ function openMusicKitWindow() {
 
 ipcMain.handle('pick-folder', async () => {
   const result = await dialog.showOpenDialog(mainWindow, {
-    title: 'Musikordner auswählen',
+    title: mt('dialog.chooseMusicFolder'),
     properties: ['openDirectory'],
   });
 
@@ -4043,9 +4062,9 @@ const LIVE_BG_EXTENSIONS = new Set(['.mp4', '.webm', '.gif']);
 const LIVE_BG_MAX_BYTES = 300 * 1024 * 1024;
 
 ipcMain.handle('live-bg-pick', async (event) => {
-  if (event.sender !== (mainWindow && mainWindow.webContents)) return { error: 'Nicht verfügbar.' };
+  if (event.sender !== (mainWindow && mainWindow.webContents)) return { error: mt('files.notAvailable') };
   const result = await dialog.showOpenDialog(mainWindow, {
-    title: 'Eigenes Hintergrundvideo auswählen',
+    title: mt('dialog.chooseBackgroundVideo'),
     properties: ['openFile'],
     filters: [{ name: 'Video oder GIF', extensions: ['mp4', 'webm', 'gif'] }],
   });
@@ -4055,7 +4074,7 @@ ipcMain.handle('live-bg-pick', async (event) => {
   try {
     const stat = fs.statSync(file);
     if (!stat.isFile() || !LIVE_BG_EXTENSIONS.has(extension)) return { error: 'Nur MP4, WebM oder GIF sind erlaubt.' };
-    if (stat.size > LIVE_BG_MAX_BYTES) return { error: 'Die Hintergrunddatei darf höchstens 300 MB groß sein.' };
+    if (stat.size > LIVE_BG_MAX_BYTES) return { error: mt('files.tooLarge300') };
     writeConfig({ liveBgPath: file });
     return { ok: true, url: pathToFileURL(file).href, kind: extension === '.gif' ? 'gif' : 'video' };
   } catch (error) {
@@ -4118,7 +4137,7 @@ ipcMain.handle('playlist-import-file', async () => {
   let result;
   try {
     result = await dialog.showOpenDialog(mainWindow, {
-      title: 'Spotify-Playlist-Datei auswählen',
+      title: mt('dialog.chooseSpotifyFile'),
       properties: ['openFile'],
       filters: [{ name: 'Spotify-Playlisten', extensions: ['csv', 'json'] }],
     });
@@ -4129,19 +4148,19 @@ ipcMain.handle('playlist-import-file', async () => {
   const filename = result.filePaths[0];
   try {
     const stat = await fsp.stat(filename);
-    if (stat.size > 10 * 1024 * 1024) throw new Error('Die Datei ist größer als 10 MB.');
+    if (stat.size > 10 * 1024 * 1024) throw new Error(mt('files.tooLarge10'));
     const text = await fsp.readFile(filename, 'utf8');
     const extension = path.extname(filename).toLowerCase();
     if (extension === '.csv') return parseSpotifyCsv(text, filename);
     if (extension === '.json') return parseSpotifyJson(text, filename);
-    throw new Error('Bitte eine CSV- oder JSON-Datei auswählen.');
+    throw new Error(mt('files.pickCsvJson'));
   } catch (error) {
     return { canceled: false, playlists: [], limited: false, error: cleanText(error && error.message, 240) || 'Die Datei konnte nicht gelesen werden.' };
   }
 });
 
 ipcMain.handle('playlist-match', async (_event, tracks) => {
-  if (!Array.isArray(tracks)) return { matches: [], error: 'Ungültige Titelliste.' };
+  if (!Array.isArray(tracks)) return { matches: [], error: mt('files.invalidTracks') };
   const batch = tracks.slice(0, 50).map((track) => ({
     title: cleanText(track && track.title, 300),
     artist: cleanText(track && track.artist, 300),
@@ -4537,7 +4556,7 @@ ipcMain.handle('recommendations', async (_event, seeds) => {
 
 ipcMain.handle('creator-playlist', async (_event, playlistId) => {
   const id = String(playlistId || '');
-  if (!/^\d{1,20}$/.test(id)) return { tracks: [], error: 'Ungültige Playlist' };
+  if (!/^\d{1,20}$/.test(id)) return { tracks: [], error: mt('files.invalidPlaylist') };
 
   try {
     const json = await fetchJson(`https://api.deezer.com/playlist/${id}/tracks?limit=100`, 15000);
@@ -4596,7 +4615,7 @@ ipcMain.handle('creator-openverse', async (_event, options) => {
       return {
         items: [],
         more: false,
-        error: 'Openverse-Limit erreicht (ohne Konto ca. 200 Anfragen am Tag). Später erneut versuchen.',
+        error: mt('openverse.limit'),
       };
     }
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -4689,13 +4708,13 @@ ipcMain.handle('cutting-default-folder', () => defaultDownloadDir());
 ipcMain.handle('project-credits-save', (_event, input) => {
   const project = input && typeof input === 'object' ? input : {};
   const text = typeof project.text === 'string' ? project.text : '';
-  if (!text.trim() || Buffer.byteLength(text, 'utf8') > 1024 * 1024) return { error: 'Keine Credits oder Datei größer als 1 MB.' };
+  if (!text.trim() || Buffer.byteLength(text, 'utf8') > 1024 * 1024) return { error: mt('credits.invalid') };
   const base = path.resolve(downloadBase(project.folder));
   const name = safeName(project.name, 'Projekt');
   const destination = path.resolve(base, '_Projekte', `${name}.txt`);
   const relative = path.relative(base, destination);
   if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative) || path.extname(destination).toLowerCase() !== '.txt') {
-    return { error: 'Das Ziel muss als .txt im Cutting-Ordner bleiben.' };
+    return { error: mt('credits.target') };
   }
   try {
     fs.mkdirSync(path.dirname(destination), { recursive: true });
@@ -4710,8 +4729,8 @@ ipcMain.handle('cutting-download', async (_event, input) => {
   const item = input && typeof input === 'object' ? input : {};
   const url = cleanUrl(item.url);
   const license = cleanText(item.license, 40);
-  if (!url || !allowedDownloadHost(url)) return { error: 'Diese Quelle ist für Downloads nicht freigegeben.' };
-  if (!DOWNLOAD_LICENSE.test(license)) return { error: 'Nur CC0, CC BY und Public Domain können heruntergeladen werden.' };
+  if (!url || !allowedDownloadHost(url)) return { error: mt('download.sourceNotAllowed') };
+  if (!DOWNLOAD_LICENSE.test(license)) return { error: mt('download.licenseNotAllowed') };
 
   const base = downloadBase(item.folder);
   const folder = path.join(base, safeName(item.category, 'Cutting'));
@@ -4744,7 +4763,7 @@ ipcMain.handle('cutting-download', async (_event, input) => {
     const announced = Number(response.headers.get('content-length')) || 0;
     if (announced > LIMIT) {
       clearTimeout(timer);
-      throw new Error('Datei zu groß');
+      throw new Error(mt('files.tooLarge'));
     }
     const reader = response.body.getReader();
     const chunks = [];
@@ -4761,12 +4780,12 @@ ipcMain.handle('cutting-download', async (_event, input) => {
           /* enough */
         }
         clearTimeout(timer);
-        throw new Error('Datei zu groß');
+        throw new Error(mt('files.tooLarge'));
       }
     }
     clearTimeout(timer);
     const buffer = Buffer.concat(chunks, total);
-    if (buffer.length > LIMIT) throw new Error('Datei zu groß');
+    if (buffer.length > LIMIT) throw new Error(mt('files.tooLarge'));
 
     let file = path.join(folder, stem + extension);
     let existed = false;
@@ -4798,8 +4817,8 @@ ipcMain.handle('cutting-download', async (_event, input) => {
     downloadedFiles.add(file);
     return { ok: true, path: file, name: path.basename(file), folder, existed, size: buffer.length };
   } catch (error) {
-    const message = error.name === 'AbortError' ? 'Zeitüberschreitung' : friendlyNetError(error).message || error.message;
-    return { error: `Download fehlgeschlagen: ${message}` };
+    const message = error.name === 'AbortError' ? mt('cut.timeout') : friendlyNetError(error).message || error.message;
+    return { error: mt('download.failed', { message }) };
   }
 });
 
@@ -4832,13 +4851,16 @@ ipcMain.handle('creator-downloads-config', (_event, config) => {
 
 function creatorLicenseNote(service, file) {
   return [
-    `Datei: ${path.basename(file)}`,
-    `Quelle: ${service.label} (${service.site})`,
-    `Heruntergeladen mit CleanMusic über dein ${service.label}-Konto am ${new Date().toLocaleDateString('de-DE')}.`,
+    mt('creator.noteFile', { name: path.basename(file) }),
+    mt('creator.noteSource', { service: service.label, site: service.site }),
+    mt('creator.noteDownloaded', {
+      service: service.label,
+      date: new Date().toLocaleDateString(mainI18n.language() === 'en' ? 'en-GB' : 'de-DE'),
+    }),
     '',
-    `Lizenz: Die Nutzung ist über dein ${service.label}-Abo lizenziert – es gelten dessen Nutzungsbedingungen.`,
-    'Wichtig: Kanäle (YouTube, Twitch, …) ggf. im Konto des Dienstes verknüpfen bzw. freischalten,',
-    'damit es keine Copyright-Meldungen gibt. Ohne aktives Abo endet die Lizenz für neue Projekte.',
+    mt('creator.noteLicense', { service: service.label }),
+    mt('creator.noteImportant1'),
+    mt('creator.noteImportant2'),
   ].join('\r\n');
 }
 
@@ -4983,10 +5005,10 @@ ipcMain.handle('downloads-list', async (_event, folder) => {
 
 /* Backup: favourites, playlists, credits, history, appearance as JSON. */
 ipcMain.handle('backup-save', async (_event, text) => {
-  if (typeof text !== 'string' || text.length > 30 * 1024 * 1024) return { error: 'Ungültige Daten' };
+  if (typeof text !== 'string' || text.length > 30 * 1024 * 1024) return { error: mt('backup.invalidPayload') };
   const stamp = new Date().toISOString().slice(0, 10);
   const result = await dialog.showSaveDialog(mainWindow, {
-    title: 'CleanMusic-Daten sichern',
+    title: mt('dialog.saveBackup'),
     defaultPath: path.join(app.getPath('documents'), `CleanMusic-Backup-${stamp}.json`),
     filters: [{ name: 'CleanMusic-Backup', extensions: ['json'] }],
   });
@@ -5003,7 +5025,7 @@ ipcMain.handle('credits-save', async (_event, text) => {
   if (typeof text !== 'string' || !text.trim() || text.length > 2 * 1024 * 1024) return { error: 'Keine Credits' };
   const stamp = new Date().toISOString().slice(0, 10);
   const result = await dialog.showSaveDialog(mainWindow, {
-    title: 'Video-Credits speichern',
+    title: mt('dialog.saveCredits'),
     defaultPath: path.join(app.getPath('documents'), `CleanMusic-Credits-${stamp}.txt`),
     filters: [{ name: 'Text', extensions: ['txt'] }],
   });
@@ -5031,15 +5053,15 @@ function migrationBackupDir() {
 
 function writeMigrationBackup(text, meta) {
   if (typeof text !== 'string' || !text.length || text.length > MIGRATION_BACKUP_MAX) {
-    return { ok: false, error: 'Ungültige Sicherung' };
+    return { ok: false, error: mt('backup.invalid') };
   }
   try {
     const parsed = JSON.parse(text);
     if (!parsed || parsed.kind !== 'schema-snapshot' || typeof parsed.keys !== 'object') {
-      return { ok: false, error: 'Ungültige Sicherung' };
+      return { ok: false, error: mt('backup.invalid') };
     }
   } catch {
-    return { ok: false, error: 'Ungültige Sicherung' };
+    return { ok: false, error: mt('backup.invalid') };
   }
   const from = Math.max(0, Math.min(999, Math.floor(Number(meta && meta.from) || 0)));
   const to = Math.max(0, Math.min(999, Math.floor(Number(meta && meta.to) || 0)));
@@ -5078,7 +5100,7 @@ ipcMain.on('migration-backup', (event, payload) => {
 
 ipcMain.handle('backup-open', async () => {
   const result = await dialog.showOpenDialog(mainWindow, {
-    title: 'CleanMusic-Backup öffnen',
+    title: mt('dialog.openBackup'),
     defaultPath: app.getPath('documents'),
     properties: ['openFile'],
     filters: [{ name: 'CleanMusic-Backup', extensions: ['json'] }],
@@ -5086,7 +5108,7 @@ ipcMain.handle('backup-open', async () => {
   if (result.canceled || !result.filePaths.length) return { canceled: true };
   try {
     const file = result.filePaths[0];
-    if (fs.statSync(file).size > 30 * 1024 * 1024) return { error: 'Datei zu groß' };
+    if (fs.statSync(file).size > 30 * 1024 * 1024) return { error: mt('files.tooLarge') };
     return { ok: true, data: JSON.parse(fs.readFileSync(file, 'utf8')) };
   } catch (error) {
     return { error: `Backup nicht lesbar: ${error.message}` };
@@ -5096,7 +5118,7 @@ ipcMain.handle('backup-open', async () => {
 ipcMain.handle('backup-folder-pick', async (event) => {
   if (event.sender !== (mainWindow && mainWindow.webContents)) return null;
   const result = await dialog.showOpenDialog(mainWindow, {
-    title: 'Ordner für automatische Backups auswählen',
+    title: mt('dialog.chooseBackupFolder'),
     defaultPath: app.getPath('documents'),
     properties: ['openDirectory', 'createDirectory'],
   });
@@ -5108,10 +5130,10 @@ ipcMain.handle('backup-auto-save', async (_event, input) => {
   const folder = rawFolder && path.isAbsolute(rawFolder) ? path.resolve(rawFolder) : '';
   const text = input && typeof input.text === 'string' ? input.text : '';
   if (!folder || !path.isAbsolute(folder) || !text || Buffer.byteLength(text, 'utf8') > 30 * 1024 * 1024) {
-    return { error: 'Ungültige Backup-Daten oder Ordner.' };
+    return { error: mt('backup.invalidData') };
   }
   try {
-    if (!fs.statSync(folder).isDirectory()) return { error: 'Der Backup-Pfad ist kein Ordner.' };
+    if (!fs.statSync(folder).isDirectory()) return { error: mt('backup.notFolder') };
     const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
     const name = `cleanmusic-backup-${stamp}.json`;
     const destination = path.join(folder, name);
@@ -5142,9 +5164,9 @@ function decodePngDataUrl(value) {
 
 ipcMain.handle('save-png', async (_event, dataUrl) => {
   const image = decodePngDataUrl(dataUrl);
-  if (!image) return { error: 'Ungültiges PNG oder Datei größer als 15 MB.' };
+  if (!image) return { error: mt('png.invalid') };
   const result = await dialog.showSaveDialog(mainWindow, {
-    title: 'Rückblick als Bild speichern',
+    title: mt('dialog.saveReviewImage'),
     defaultPath: path.join(app.getPath('pictures'), `CleanMusic-Rueckblick-${new Date().toISOString().slice(0, 10)}.png`),
     filters: [{ name: 'PNG-Bild', extensions: ['png'] }],
   });
@@ -6272,7 +6294,7 @@ function pluginContext(id) {
     pickFile: async (options = {}) => {
       if (!may('fs:folder')) throw permissionError('fs:folder');
       const result = await dialog.showOpenDialog(mainWindow, {
-        title: String(options.title || 'Datei auswählen'),
+        title: String(options.title || mt('dialog.chooseFile')),
         properties: ['openFile'],
         filters: Array.isArray(options.filters) ? options.filters : [],
       });
@@ -6348,7 +6370,7 @@ function pluginContext(id) {
       if (!may('fs:folder')) throw permissionError('fs:folder');
       const resolved = path.resolve(String(target || ''));
       try {
-        if (!fs.statSync(resolved).isDirectory()) return 'Nur Ordner können geöffnet werden.';
+        if (!fs.statSync(resolved).isDirectory()) return mt('files.onlyFolders');
       } catch {
         return 'Ordner nicht gefunden.';
       }
@@ -6714,19 +6736,22 @@ async function handleRemoteRequest(request, response) {
   if (request.method === 'GET' && url.pathname === '/') {
     let html;
     try {
-      html = await fsp.readFile(path.join(ROOT, 'renderer', 'remote', 'index.html'));
+      html = await fsp.readFile(path.join(ROOT, 'renderer', 'remote', 'index.html'), 'utf8');
     } catch {
       return sendRemoteJson(response, 500, { error: 'unavailable' });
     }
+    // The page picks its texts from the markup language.
+    html = html.replace('<html lang="de">', `<html lang="${mainI18n.language()}">`);
+    const body = Buffer.from(html, 'utf8');
     response.writeHead(200, {
       'content-type': 'text/html; charset=utf-8',
-      'content-length': html.length,
+      'content-length': body.length,
       'cache-control': 'no-store',
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'no-referrer',
       'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src https: data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
     });
-    response.end(html);
+    response.end(body);
     return;
   }
 
@@ -7006,7 +7031,7 @@ async function smokeI18n() {
       };
       // Walk every main view in English: a missing key would surface as
       // "nav.home"-style text, so the sweep checks the rendered output.
-      const views = ['home', 'search', 'mixes', 'radio', 'favorites', 'local', 'presets', 'downloads', 'settings'];
+      const views = ['home', 'search', 'mixes', 'radio', 'favorites', 'local', 'presets', 'downloads', 'creator', 'review', 'settings'];
       const rawKeys = [];
       for (const view of views) {
         const item = document.querySelector('[data-view="' + view + '"]');
@@ -7014,7 +7039,9 @@ async function smokeI18n() {
         item.click();
         await new Promise((resolve) => setTimeout(resolve, 120));
         const text = document.body.innerText || '';
-        const hit = text.match(/\b(?:nav|home|player|search|fav|playlist|presets|mixes|radio|local|queue|menu|artist|dl|lyrics|import)\.[a-zA-Z][\w.]*/);
+        const hit = text.match(
+          /\b(?:nav|home|player|search|fav|playlist|presets|mixes|radio|local|queue|menu|artist|dl|lyrics|import|cut|st|ob|soc|rv|plg|dc|upd|sup|sleep|sys|tst|status|svc|sc|wn)\.[a-zA-Z][\w.]*/
+        );
         if (hit) rawKeys.push(view + ':' + hit[0]);
       }
       // Settings are translated while they render: playback first, then the
@@ -7045,7 +7072,15 @@ async function smokeI18n() {
         settingsEnglish.system =
           systemText.includes('Language') &&
           systemText.includes('System & startup') &&
-          systemText.includes('Copy diagnostics');
+          systemText.includes('Copy diagnostics') &&
+          systemText.includes('Back up & restore') &&
+          systemText.includes('Service data');
+        const pluginsTab = document.querySelector('[data-settings-tab="plugins"]');
+        if (pluginsTab) pluginsTab.click();
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        const pluginsText = document.querySelector('#view-settings').innerText || '';
+        settingsEnglish.plugins =
+          pluginsText.includes('Add plugin file') && pluginsText.includes('Open plugin folder');
       }
       const untranslated = Array.from(document.querySelectorAll('[data-i18n]')).filter(
         (node) => node.textContent.trim() === node.getAttribute('data-i18n')
@@ -7092,6 +7127,15 @@ async function smokeI18n() {
   `);
   if (!result || result.error) throw new Error((result && result.error) || 'keine Antwort');
   const { start, english, back } = result;
+  // The renderer owns the language; the main process mirrors it for dialogs,
+  // tray and notifications. Check the IPC and the main-process texts.
+  const mainLanguage = {
+    start: mainI18n.language(),
+    viaIpc: await mainWindow.webContents.executeJavaScript("window.cm.setLanguage('en')"),
+    english: mt('tray.play'),
+    back: await mainWindow.webContents.executeJavaScript("window.cm.setLanguage('de')"),
+    german: mt('tray.play'),
+  };
   const languageUi = result.languageUi || {};
   const rawKeys = result.rawKeys || [];
   const settingsEnglish = result.settingsEnglish || {};
@@ -7103,8 +7147,9 @@ async function smokeI18n() {
     keys: result.keys,
     back: back.search,
     languagePanel: Boolean(languageUi.panel && languageUi.select && languageUi.restart),
-    settings: Boolean(settingsEnglish.playback && settingsEnglish.look && settingsEnglish.system),
-    views: rawKeys.length ? rawKeys.length : 9,
+    settings: Boolean(settingsEnglish.playback && settingsEnglish.look && settingsEnglish.system && settingsEnglish.plugins),
+    mainLanguage,
+    views: 11,
   };
   const untranslatedNext = english.next === start.next;
   if (
@@ -7137,6 +7182,12 @@ async function smokeI18n() {
     !settingsEnglish.playback ||
     !settingsEnglish.look ||
     !settingsEnglish.system ||
+    !settingsEnglish.plugins ||
+    mainLanguage.start !== 'de' ||
+    mainLanguage.viaIpc !== 'en' ||
+    mainLanguage.english !== 'Play' ||
+    mainLanguage.back !== 'de' ||
+    mainLanguage.german !== 'Abspielen' ||
     rawKeys.length !== 0
   ) {
     throw new Error(JSON.stringify(Object.assign({}, summary, { english, back, languageUi, rawKeys, settingsEnglish })));
@@ -7635,7 +7686,7 @@ async function setRemoteEnabled(enabled, requestedPort) {
     return remoteSettingsPublic();
   } catch (error) {
     writeConfig({ remoteEnabled: false });
-    return { enabled: false, port, requestedPort: port, url: '', qr: '', ip: '', error: cleanText(error.message, 180) || 'Der Port konnte nicht geöffnet werden.' };
+    return { enabled: false, port, requestedPort: port, url: '', qr: '', ip: '', error: cleanText(error.message, 180) || mt('tv.portFailed') };
   }
 }
 
@@ -7688,11 +7739,11 @@ function tvPairTarget(value) {
 ipcMain.handle('tv-pair-send', async (event, input) => {
   if (!mainWindow || event.sender !== mainWindow.webContents) return { ok: false, error: 'Nicht erlaubt.' };
   const target = tvPairTarget(input && input.url);
-  if (!target) return { ok: false, error: 'Bitte den vollständigen TV-Link einfügen (http://IP:Port/?k=…).' };
+  if (!target) return { ok: false, error: mt('tv.needLink') };
   const favorites = Array.isArray(input.favorites) ? input.favorites.slice(0, 2000) : [];
   const playlists = Array.isArray(input.playlists) ? input.playlists.slice(0, 200) : [];
   const body = JSON.stringify({ favorites, playlists });
-  if (Buffer.byteLength(body) > 4 * 1024 * 1024) return { ok: false, error: 'Zu viele Daten für den Fernseher.' };
+  if (Buffer.byteLength(body) > 4 * 1024 * 1024) return { ok: false, error: mt('tv.tooMuch') };
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 12000);
@@ -7703,7 +7754,7 @@ ipcMain.handle('tv-pair-send', async (event, input) => {
       body,
       signal: controller.signal,
     });
-    if (response.status === 401) return { ok: false, error: 'Der TV-Link ist ungültig. Am Fernseher einen neuen Link erzeugen.' };
+    if (response.status === 401) return { ok: false, error: mt('tv.invalidLink') };
     if (!response.ok) return { ok: false, error: `Fernseher antwortet mit HTTP ${response.status}.` };
     const result = await response.json().catch(() => ({}));
     if (result && result.ok === false) return { ok: false, error: 'Am Fernseher abgelehnt.' };
@@ -7924,7 +7975,7 @@ function pluginSettingValues(id) {
 
 ipcMain.handle('plugin-pick-folder', async () => {
   const result = await dialog.showOpenDialog(mainWindow, {
-    title: 'Ordner auswählen',
+    title: mt('dialog.chooseFolder'),
     properties: ['openDirectory', 'createDirectory'],
   });
   return result.canceled || !result.filePaths.length ? null : result.filePaths[0];
@@ -7970,7 +8021,7 @@ async function loadPluginNow(plugin) {
     const mod = require(plugin.file);
     if (!mod || typeof mod !== 'object') throw new Error('Plugin exportiert kein Objekt');
     if (mod.apiVersion !== 1 && mod.apiVersion !== 2 && mod.apiVersion !== 3) {
-      throw new Error('Nicht unterstützte Plugin-API (erwartet apiVersion 1, 2 oder 3)');
+      throw new Error(mt('plugin.apiUnsupported'));
     }
     if (plugin.manifestError) throw new Error(`Manifest: ${plugin.manifestError}`);
     if (mod.apiVersion === 3 && !plugin.manifest) {
@@ -8512,45 +8563,45 @@ ipcMain.handle('plugin-open-folder', async () => {
 
 async function importPluginFile(sourcePath) {
   if (typeof sourcePath !== 'string' || !path.isAbsolute(sourcePath)) {
-    return { error: 'Ungültige Dateiauswahl.' };
+    return { error: mt('plugin.badSelection') };
   }
 
   const extension = path.extname(sourcePath).toLowerCase();
   const fileName = path.basename(sourcePath);
   const pluginId = path.basename(sourcePath, path.extname(sourcePath)).toLowerCase();
   if (extension !== '.js' || !PLUGIN_ID.test(pluginId)) {
-    return { error: 'Wähle eine .js-Datei mit einem gültigen Plugin-Dateinamen.' };
+    return { error: mt('plugin.badName') };
   }
 
   let stat;
   try {
     stat = fs.lstatSync(sourcePath);
   } catch {
-    return { error: 'Die ausgewählte Datei ist nicht mehr verfügbar.' };
+    return { error: mt('plugin.fileGone') };
   }
   if (!stat.isFile() || stat.isSymbolicLink()) {
-    return { error: 'Die Auswahl ist keine reguläre Datei.' };
+    return { error: mt('plugin.notFile') };
   }
 
   const pluginDir = pluginDirs()[0];
   const destination = path.join(pluginDir, fileName);
   if (path.resolve(sourcePath).toLowerCase() === path.resolve(destination).toLowerCase()) {
-    return { error: 'Diese Datei liegt bereits im Plugin-Ordner.' };
+    return { error: mt('dialog.pluginAlreadyThere') };
   }
 
   try {
     fs.mkdirSync(pluginDir, { recursive: true });
   } catch (error) {
-    return { error: `Plugin-Ordner konnte nicht angelegt werden: ${cleanText(error.message)}` };
+    return { error: mt('dialog.pluginFolderFailed', { message: cleanText(error.message) }) };
   }
   const alreadyExists = fs.existsSync(destination);
   if (alreadyExists) {
     const answer = await dialog.showMessageBox(mainWindow, {
       type: 'warning',
-      title: 'Plugin-Datei überschreiben?',
-      message: `„${fileName}“ liegt bereits im Plugin-Ordner.`,
-      detail: 'Möchtest du die Datei überschreiben? Das Plugin wird danach ausgeschaltet.',
-      buttons: ['Abbrechen', 'Überschreiben'],
+      title: mt('dialog.overwritePluginTitle'),
+      message: mt('dialog.overwritePluginMessage', { name: fileName }),
+      detail: mt('dialog.overwritePluginDetail'),
+      buttons: [mt('dialog.cancel'), mt('dialog.overwrite')],
       defaultId: 0,
       cancelId: 0,
       noLink: true,
@@ -8561,7 +8612,7 @@ async function importPluginFile(sourcePath) {
   try {
     fs.copyFileSync(sourcePath, destination);
   } catch (error) {
-    return { error: `Plugin-Datei konnte nicht kopiert werden: ${cleanText(error.message)}` };
+    return { error: mt('dialog.pluginCopyFailed', { message: cleanText(error.message) }) };
   }
 
   const current = plugins.get(pluginId);
@@ -8579,9 +8630,9 @@ async function importPluginFile(sourcePath) {
 
 ipcMain.handle('plugin-add-file', async () => {
   const result = await dialog.showOpenDialog(mainWindow, {
-    title: 'Plugin-Datei hinzufügen',
+    title: mt('dialog.addPluginFile'),
     properties: ['openFile'],
-    filters: [{ name: 'JavaScript-Dateien', extensions: ['js'] }],
+    filters: [{ name: mt('dialog.jsFiles'), extensions: ['js'] }],
   });
   if (result.canceled || result.filePaths.length === 0) return { canceled: true };
   return importPluginFile(result.filePaths[0]);
@@ -8618,15 +8669,15 @@ async function fetchSpotifyTrack(id) {
       signal: controller.signal,
       headers: { accept: 'text/html' },
     });
-    if (!response.ok) throw new Error(`Spotify antwortet mit HTTP ${response.status}.`);
-    if (response.url && new URL(response.url).origin !== 'https://open.spotify.com') throw new Error(SPOTIFY_FORMAT_ERROR);
+    if (!response.ok) throw new Error(`Spotify HTTP ${response.status}.`);
+    if (response.url && new URL(response.url).origin !== 'https://open.spotify.com') throw new Error(SPOTIFY_FORMAT_ERROR());
     const html = await readResponseTextLimited(response, 5 * 1024 * 1024);
     const match = html.match(/<script\b(?=[^>]*\bid=["']__NEXT_DATA__["'])[^>]*>([\s\S]*?)<\/script>/i);
-    if (!match) throw new Error(SPOTIFY_FORMAT_ERROR);
+    if (!match) throw new Error(SPOTIFY_FORMAT_ERROR());
     const data = JSON.parse(match[1]);
     const entity = data && data.props && data.props.pageProps && data.props.pageProps.state && data.props.pageProps.state.data && data.props.pageProps.state.data.entity;
     const title = cleanText(entity && (entity.title || entity.name), 300);
-    if (!title) throw new Error(SPOTIFY_FORMAT_ERROR);
+    if (!title) throw new Error(SPOTIFY_FORMAT_ERROR());
     const artists = Array.isArray(entity.artists) ? entity.artists.map((artist) => artist && artist.name).filter(Boolean).join(', ') : entity.subtitle;
     return { title, artist: cleanText(artists || '', 300), durationMs: Number(entity.duration) || 0, isrc: '' };
   } finally {
@@ -8713,7 +8764,7 @@ ipcMain.handle('plugin-download', async (_event, id, input) => {
     const result = await Promise.race([
       plugin.module.download(cleanText(item.refId, 64), { dir: folder }),
       new Promise((_resolve, reject) => {
-        timeout = setTimeout(() => reject(new Error('Zeitüberschreitung')), 330000);
+        timeout = setTimeout(() => reject(new Error(mt('cut.timeout'))), 330000);
       }),
     ]);
     const file = path.resolve(String((result && result.file) || ''));
@@ -8724,7 +8775,7 @@ ipcMain.handle('plugin-download', async (_event, id, input) => {
     const license = cleanText(result.license, 120);
     if (!/creative commons/i.test(license)) {
       fs.rmSync(file, { force: true });
-      throw new Error('Keine Creative-Commons-Lizenz bestätigt – Datei verworfen.');
+      throw new Error(mt('pluginDownload.noLicense'));
     }
     const title = cleanText(result.title || item.title, 200);
     const artist = cleanText(result.artist || item.artist, 200);
@@ -8738,7 +8789,7 @@ ipcMain.handle('plugin-download', async (_event, id, input) => {
       'Credit für deine Videobeschreibung:',
       `"${title}" von ${artist || 'YouTube'} – ${link} – lizenziert unter CC BY (https://creativecommons.org/licenses/by/3.0/)`,
       '',
-      'Hinweis: Die Lizenzangabe stammt vom Uploader. Content-ID-Ansprüche sind trotzdem möglich.',
+      mt('pluginDownload.creditNote'),
       `Heruntergeladen mit CleanMusic am ${new Date().toLocaleDateString('de-DE')}.`,
     ]
       .filter((line, index, lines) => line !== '' || (lines[index - 1] && lines[index - 1] !== ''))
@@ -8761,7 +8812,7 @@ ipcMain.handle('plugin-lookup', async (_event, id, url) => {
     const item = await Promise.race([
       plugin.module.lookup(String(url || '').trim().slice(0, 500)),
       new Promise((_resolve, reject) => {
-        timeout = setTimeout(() => reject(new Error('Zeitüberschreitung')), 90000);
+        timeout = setTimeout(() => reject(new Error(mt('cut.timeout'))), 90000);
       }),
     ]);
     return { item: cleanItems([item], 1)[0] || null, error: null };
@@ -8919,7 +8970,7 @@ ipcMain.handle('artist-page', async (_event, input) => {
     let id = Number(query.deezerId) || 0;
     const name = cleanText(query.name, 120).trim();
     if (!id) {
-      if (!name) return { error: 'Kein Künstler angegeben.' };
+      if (!name) return { error: mt('artist.noName') };
       const found = await fetchJson(`https://api.deezer.com/search/artist?q=${encodeURIComponent(name)}&limit=1`);
       id = found && Array.isArray(found.data) && found.data[0] ? Number(found.data[0].id) : 0;
       if (!id) return { error: `„${name}“ wurde bei Deezer nicht gefunden.` };
@@ -8931,7 +8982,7 @@ ipcMain.handle('artist-page', async (_event, input) => {
       fetchJson(`https://api.deezer.com/artist/${id}/related?limit=12`).catch(() => null),
     ]);
     const card = deezerArtistCard(artist);
-    if (!card) return { error: 'Künstler nicht gefunden.' };
+    if (!card) return { error: mt('artist.notFound') };
     return {
       artist: Object.assign(card, { albums: Number(artist.nb_album) || 0, link: cleanUrl(artist.link) }),
       top: normalizeDeezer(top || {}),
@@ -9096,7 +9147,7 @@ ipcMain.handle('audio-bytes', async (_event, url, options) => {
       chunks.push(Buffer.from(value));
       total += value.byteLength;
       if (total >= limit) {
-        if (full) throw new Error('Datei zu groß für die Wellenform');
+        if (full) throw new Error(mt('cut.waveTooLarge'));
         try {
           await reader.cancel();
         } catch {
@@ -9107,7 +9158,7 @@ ipcMain.handle('audio-bytes', async (_event, url, options) => {
     }
     return { bytes: Buffer.concat(chunks) };
   } catch (error) {
-    return { error: error.name === 'AbortError' ? 'Zeitüberschreitung' : cleanText(error.message, 200) };
+    return { error: error.name === 'AbortError' ? mt('cut.timeout') : cleanText(error.message, 200) };
   } finally {
     clearTimeout(timer);
   }
@@ -9116,11 +9167,11 @@ ipcMain.handle('audio-bytes', async (_event, url, options) => {
 ipcMain.handle('cut-save', async (_event, input) => {
   const item = input && typeof input === 'object' ? input : {};
   const license = cleanText(item.license, 40);
-  if (!DOWNLOAD_LICENSE.test(license)) return { error: 'Nur CC0, CC BY und Public Domain können als Ausschnitt gespeichert werden.' };
+  if (!DOWNLOAD_LICENSE.test(license)) return { error: mt('cut.license') };
   const raw = item.bytes;
   const bytes = raw instanceof Uint8Array ? Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength) : null;
-  if (!bytes || bytes.length < 44 || bytes.length > 300 * 1024 * 1024) return { error: 'Ungültige Audiodaten.' };
-  if (bytes.toString('ascii', 0, 4) !== 'RIFF' || bytes.toString('ascii', 8, 12) !== 'WAVE') return { error: 'Ungültige Audiodaten.' };
+  if (!bytes || bytes.length < 44 || bytes.length > 300 * 1024 * 1024) return { error: mt('cut.invalidAudio') };
+  if (bytes.toString('ascii', 0, 4) !== 'RIFF' || bytes.toString('ascii', 8, 12) !== 'WAVE') return { error: mt('cut.invalidAudio') };
   const from = Math.max(0, Number(item.from) || 0);
   const to = Math.max(from, Number(item.to) || 0);
   const stamp = (secs) => `${Math.floor(secs / 60)}-${String(Math.floor(secs % 60)).padStart(2, '0')}`;
@@ -9169,12 +9220,12 @@ ipcMain.handle('studio-export', async (_event, input) => {
   if (!clips.length) return { error: 'Keine Clips zum Exportieren.' };
   const licenses = clips.map((clip) => cleanText(clip && clip.license, 40));
   if (licenses.some((license) => !DOWNLOAD_LICENSE.test(license))) {
-    return { error: 'Nur CC0, CC BY und Public Domain können exportiert werden.' };
+    return { error: mt('cut.exportLicense') };
   }
   const raw = item.bytes;
   const bytes = raw instanceof Uint8Array ? Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength) : null;
-  if (!bytes || bytes.length < 44 || bytes.length > 600 * 1024 * 1024) return { error: 'Ungültige Audiodaten.' };
-  if (bytes.toString('ascii', 0, 4) !== 'RIFF' || bytes.toString('ascii', 8, 12) !== 'WAVE') return { error: 'Ungültige Audiodaten.' };
+  if (!bytes || bytes.length < 44 || bytes.length > 600 * 1024 * 1024) return { error: mt('cut.invalidAudio') };
+  if (bytes.toString('ascii', 0, 4) !== 'RIFF' || bytes.toString('ascii', 8, 12) !== 'WAVE') return { error: mt('cut.invalidAudio') };
   const name = cleanText(item.name, 80) || 'Projekt';
   const text = typeof item.text === 'string' ? item.text.slice(0, 1024 * 1024) : '';
   const folder = path.join(downloadBase(item.folder), '_Studio');
@@ -9204,7 +9255,7 @@ ipcMain.handle('plugin-charts', async (_event, id, limit) => {
   try {
     const items = await Promise.race([
       plugin.module.charts(count),
-      new Promise((_resolve, reject) => setTimeout(() => reject(new Error('Zeitüberschreitung')), 90000)),
+      new Promise((_resolve, reject) => setTimeout(() => reject(new Error(mt('cut.timeout'))), 90000)),
     ]);
     return { items: cleanItems(items), error: null };
   } catch (error) {
@@ -9223,7 +9274,7 @@ ipcMain.handle('plugin-playlist', async (_event, id, url) => {
     const result = await Promise.race([
       plugin.module.playlist(input),
       new Promise((_resolve, reject) => {
-        timeout = setTimeout(() => reject(new Error('Zeitüberschreitung beim Lesen der Playlist')), 180000);
+        timeout = setTimeout(() => reject(new Error(mt('cut.playlistTimeout'))), 180000);
       }),
     ]);
     return {
@@ -9334,8 +9385,8 @@ function notifyWindowsUpdate(latest) {
     const { Notification } = require('electron');
     if (!Notification.isSupported()) return false;
     const notification = new Notification({
-      title: `CleanMusic ${latest} ist da`,
-      body: 'Klicke hier, um CleanMusic zu öffnen und das Update anzusehen.',
+      title: mt('update.notifyTitle', { version: latest }),
+      body: mt('update.notifyBody'),
       icon: path.join(ROOT, 'renderer', 'assets', 'icon.png'),
       urgency: 'normal',
     });
@@ -9499,8 +9550,8 @@ async function checkForUpdates() {
         error: null,
       });
     } catch (error) {
-      const message = error.name === 'AbortError' ? 'Zeitüberschreitung' : friendlyNetError(error).message || error.message;
-      setUpdate({ status: 'error', error: `Update-Prüfung fehlgeschlagen: ${message}`, checkedAt: Date.now() });
+      const message = error.name === 'AbortError' ? mt('update.timeout') : friendlyNetError(error).message || error.message;
+      setUpdate({ status: 'error', error: mt('update.checkFailed', { message }), checkedAt: Date.now() });
     } finally {
       clearTimeout(timer);
     }
@@ -9518,7 +9569,7 @@ async function downloadUpdate() {
 
   const dest = path.join(target.dir, asset.name);
   if (path.resolve(dest).toLowerCase() === path.resolve(target.file).toLowerCase()) {
-    setUpdate({ status: 'error', error: 'Diese Version läuft bereits.' });
+    setUpdate({ status: 'error', error: mt('update.alreadyRunning') });
     return publicUpdate();
   }
 
@@ -9542,7 +9593,7 @@ async function downloadUpdate() {
       signal: controller.signal,
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    if (response.url && !updateHostAllowed(response.url)) throw new Error('Unerwartete Download-Adresse');
+    if (response.url && !updateHostAllowed(response.url)) throw new Error(mt('update.unexpectedAddress'));
 
     const hash = crypto.createHash('sha256');
     out = fs.createWriteStream(partial);
@@ -9562,7 +9613,7 @@ async function downloadUpdate() {
       const chunk = Buffer.from(value);
       received += chunk.length;
       touch();
-      if (received > 600 * 1024 * 1024) throw new Error('Datei zu groß');
+      if (received > 600 * 1024 * 1024) throw new Error(mt('update.fileTooLarge'));
       hash.update(chunk);
       if (!out.write(chunk)) {
         await new Promise((resolve, reject) => {
@@ -9589,9 +9640,9 @@ async function downloadUpdate() {
       out.end(resolve);
     });
 
-    if (asset.size && received !== asset.size) throw new Error('Download unvollständig');
+    if (asset.size && received !== asset.size) throw new Error(mt('update.incomplete'));
     const digest = hash.digest('hex');
-    if (asset.sha256 && digest !== asset.sha256) throw new Error('Prüfsumme stimmt nicht – Datei verworfen');
+    if (asset.sha256 && digest !== asset.sha256) throw new Error(mt('update.checksum'));
 
     fs.rmSync(dest, { force: true });
     fs.renameSync(partial, dest);
@@ -9607,8 +9658,8 @@ async function downloadUpdate() {
     }
     if (out) out.destroy();
     fs.rmSync(partial, { force: true });
-    const reason = error && error.name === 'AbortError' ? 'Zeitüberschreitung – Verbindung hängt' : error.message;
-    setUpdate({ status: 'error', error: `Download fehlgeschlagen: ${reason}` });
+    const reason = error && error.name === 'AbortError' ? mt('update.connectionStuck') : error.message;
+    setUpdate({ status: 'error', error: mt('update.downloadFailed', { reason }) });
   } finally {
     clearTimeout(idleTimer);
   }
@@ -9625,7 +9676,7 @@ function installUpdate() {
     try {
       spawn(file, ['--updated', '/S', '--force-run'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
     } catch (error) {
-      setUpdate({ status: 'error', error: `Installer startet nicht: ${error.message}` });
+      setUpdate({ status: 'error', error: mt('update.installFailed', { message: error.message }) });
       return false;
     }
     quitting = true;
@@ -9670,6 +9721,16 @@ ipcMain.handle('update-set', (_event, patch) => {
   return publicUpdate();
 });
 
+/* Interface language of the renderer, mirrored for the main process. */
+ipcMain.handle('language-set', (event, value) => {
+  if (event.sender !== (mainWindow && mainWindow.webContents)) return mainI18n.language();
+  const language = mainI18n.setLanguage(value);
+  writeConfig({ language });
+  if (tray && !tray.isDestroyed()) updateTray(true);
+  sendMiniState();
+  return language;
+});
+
 /* ------------------------------------------------------------------ *
  * Tray icon: title in the tooltip, mini controls, optional close-to-tray
  * ------------------------------------------------------------------ */
@@ -9701,20 +9762,20 @@ function updateTray(force = false) {
   tray.setToolTip(tooltip.slice(0, 127));
   tray.setContextMenu(
     Menu.buildFromTemplate([
-      { label: line ? line.slice(0, 60) : 'Nichts ausgewählt', enabled: false },
+      { label: line ? line.slice(0, 60) : mt('tray.nothing'), enabled: false },
       { type: 'separator' },
-      { label: 'Mini-Player öffnen', click: () => openMiniWindow() },
+      { label: mt('tray.mini'), click: () => openMiniWindow() },
       {
-        label: playerState.playing ? 'Pause' : 'Abspielen',
+        label: playerState.playing ? mt('tray.pause') : mt('tray.play'),
         enabled: Boolean(track),
         click: () => sendPlayerCommand('toggle'),
       },
-      { label: 'Nächster Titel', enabled: Boolean(track), click: () => sendPlayerCommand('next') },
-      { label: 'Vorheriger Titel', enabled: Boolean(track), click: () => sendPlayerCommand('previous') },
+      { label: mt('tray.next'), enabled: Boolean(track), click: () => sendPlayerCommand('next') },
+      { label: mt('tray.previous'), enabled: Boolean(track), click: () => sendPlayerCommand('previous') },
       { type: 'separator' },
-      { label: 'CleanMusic öffnen', click: () => showMainWindow() },
+      { label: mt('tray.open'), click: () => showMainWindow() },
       {
-        label: 'Beenden',
+        label: mt('tray.quit'),
         click: () => {
           quitting = true;
           app.quit();
@@ -9913,6 +9974,9 @@ ipcMain.handle('start-menu', (event, action) => {
 
 app.whenReady().then(async () => {
   if (!hasInstanceLock) return;
+  // Dialogs that appear before the renderer is ready (file pickers, tray,
+  // update notification) use the language mirrored into the config.
+  mainI18n.setLanguage(readConfig().language);
   Menu.setApplicationMenu(null);
   installPluginStreamHeaders();
   // Diagnosis: failed media requests (streams, previews) – only host and

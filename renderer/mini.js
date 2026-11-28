@@ -2,6 +2,54 @@
 
 (() => {
   const $ = (selector) => document.querySelector(selector);
+  // The language arrives with the first state (main process mirrors it).
+  const TEXT = {
+    de: {
+      title: 'CleanMusic Mini-Player',
+      nothing: 'Nichts ausgewählt',
+      backToMain: 'Zurück zum Hauptfenster',
+      close: 'Schließen',
+      previous: 'Zurück',
+      playPause: 'Wiedergabe',
+      next: 'Weiter',
+      position: 'Position',
+      volume: 'Lautstärke',
+      alwaysOnTop: 'Immer im Vordergrund',
+    },
+    en: {
+      title: 'CleanMusic mini player',
+      nothing: 'Nothing selected',
+      backToMain: 'Back to the main window',
+      close: 'Close',
+      previous: 'Previous',
+      playPause: 'Playback',
+      next: 'Next',
+      position: 'Position',
+      volume: 'Volume',
+      alwaysOnTop: 'Always on top',
+    },
+  };
+  let lang = 'de';
+  const t = (key) => TEXT[lang][key] || TEXT.de[key] || key;
+  let appliedLang = '';
+  function applyLanguage(value) {
+    const next = value === 'en' ? 'en' : 'de';
+    if (next === appliedLang) return;
+    appliedLang = next;
+    lang = next;
+    document.documentElement.lang = next;
+    document.title = t('title');
+    const close = $('#close');
+    close.title = t('backToMain');
+    close.setAttribute('aria-label', t('close'));
+    document.querySelector('[data-command="previous"]').title = t('previous');
+    $('#play').title = t('playPause');
+    document.querySelector('[data-command="next"]').title = t('next');
+    $('#seek').setAttribute('aria-label', t('position'));
+    $('#volume').setAttribute('aria-label', t('volume'));
+    $('#topmost-label').textContent = t('alwaysOnTop');
+    if (!window.miniTrack) $('#title').textContent = t('nothing');
+  }
   const format = (seconds) => {
     const value = Math.max(0, Math.floor(Number(seconds) || 0));
     return `${Math.floor(value / 60)}:${String(value % 60).padStart(2, '0')}`;
@@ -40,8 +88,10 @@
   $('#topmost').addEventListener('change', (event) => window.mini.command('alwaysOnTop', event.target.checked));
 
   window.mini.onState((state) => {
+    applyLanguage(state.lang);
     const track = state.track;
-    $('#title').textContent = track ? track.title : 'Nichts ausgewählt';
+    window.miniTrack = Boolean(track);
+    $('#title').textContent = track ? track.title : t('nothing');
     $('#artist').textContent = track ? track.artist || 'CleanMusic' : 'CleanMusic';
     const cover = $('#cover');
     const art = track && track.artwork ? track.artwork : '';

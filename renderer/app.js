@@ -210,13 +210,13 @@
     getInfo: async () => ({ platform: 'browser', widevine: null }),
     clearServiceData: async () => false,
     openMusickit: async () => toast('MusicKit gibt es nur in der Desktop-App.'),
-    spotifyPlaylistLink: async () => ({ error: 'Nur in der Desktop-App verfügbar.' }),
-    pluginPlaylist: async () => ({ name: '', items: [], error: 'Nur in der Desktop-App verfügbar.' }),
-    playlistImportFile: async () => ({ error: 'Nur in der Desktop-App verfügbar.' }),
+    spotifyPlaylistLink: async () => ({ error: t('mobile.desktopOnly') }),
+    pluginPlaylist: async () => ({ name: '', items: [], error: t('mobile.desktopOnly') }),
+    playlistImportFile: async () => ({ error: t('mobile.desktopOnly') }),
     playlistMatch: async () => ({ matches: [] }),
     searchCatalog: async () => ({
       tracks: [],
-      errors: [{ source: 'Suche', message: 'Nur in der Desktop-App verfügbar.' }],
+      errors: [{ source: 'Suche', message: t('mobile.desktopOnly') }],
       sources: null,
     }),
     topTracks: async () => ({ tracks: [], errors: [] }),
@@ -228,13 +228,13 @@
     recommendations: async () => ({ tracks: [], videos: [], seeds: [], errors: [] }),
     pluginsList: async () => ({ dirs: [], plugins: [] }),
     pluginSetEnabled: async () => ({ dirs: [], plugins: [] }),
-    pluginAction: async () => ({ dirs: [], plugins: [], error: 'Nur in der Desktop-App verfügbar.' }),
-    pluginOpenFolder: async () => ({ dir: null, error: 'Nur in der Desktop-App verfügbar.' }),
-    pluginSearch: async () => ({ results: [], error: 'Nur in der Desktop-App verfügbar.' }),
-    pluginResolve: async () => ({ ok: false, error: 'Nur in der Desktop-App verfügbar.' }),
-    pluginMatch: async () => ({ ok: false, error: 'Nur in der Desktop-App verfügbar.' }),
-    creatorPlaylist: async () => ({ tracks: [], error: 'Nur in der Desktop-App verfügbar.' }),
-    creatorOpenverse: async () => ({ items: [], more: false, error: 'Nur in der Desktop-App verfügbar.' }),
+    pluginAction: async () => ({ dirs: [], plugins: [], error: t('mobile.desktopOnly') }),
+    pluginOpenFolder: async () => ({ dir: null, error: t('mobile.desktopOnly') }),
+    pluginSearch: async () => ({ results: [], error: t('mobile.desktopOnly') }),
+    pluginResolve: async () => ({ ok: false, error: t('mobile.desktopOnly') }),
+    pluginMatch: async () => ({ ok: false, error: t('mobile.desktopOnly') }),
+    creatorPlaylist: async () => ({ tracks: [], error: t('mobile.desktopOnly') }),
+    creatorOpenverse: async () => ({ items: [], more: false, error: t('mobile.desktopOnly') }),
     copyText: async (text) => {
       try {
         await navigator.clipboard.writeText(text);
@@ -261,9 +261,9 @@
     diagnosticError: () => {},
     diagnosticState: () => {},
     backupFolderPick: async () => null,
-    backupAutoSave: async () => ({ error: 'Nur in der Desktop-App verfügbar.' }),
-    projectCreditsSave: async () => ({ error: 'Nur in der Desktop-App verfügbar.' }),
-    savePng: async () => ({ error: 'Nur in der Desktop-App verfügbar.' }),
+    backupAutoSave: async () => ({ error: t('mobile.desktopOnly') }),
+    projectCreditsSave: async () => ({ error: t('mobile.desktopOnly') }),
+    savePng: async () => ({ error: t('mobile.desktopOnly') }),
     copyPng: async () => false,
     liveBgPick: async () => ({ canceled: true }),
     liveBgGet: async () => ({ url: '', kind: '', missing: false }),
@@ -318,6 +318,7 @@
     matches: readJSON(STORAGE.matches, {}) || {},
     playback: CMPlayback.normalize(readJSON(STORAGE.playback, {})),
     settings: CMState.normalizeSettings(readJSON(STORAGE.settings, {})),
+    resume: window.CMResume ? window.CMResume.prune(readJSON(STORAGE.resume, [])) : [],
   };
 
   // 0.5.0 settings → plugin settings.
@@ -406,16 +407,16 @@
     const report = window.CMMigrations ? window.CMMigrations.report() : null;
     if (!report) return;
     if (report.skipped === 'newer-schema') {
-      toast('Deine Daten stammen aus einer neueren CleanMusic-Version. Sie bleiben unverändert – bitte CleanMusic aktualisieren.');
+      toast(t('tst.newerData'));
       return;
     }
     if (report.skipped === 'backup-failed') {
-      toast('Sicherung vor dem Daten-Update fehlgeschlagen – deine Daten bleiben unverändert. Details: Einstellungen → System → Diagnose.');
+      toast(t('tst.backupFailed'));
     }
     const broken = Array.isArray(report.quarantined) ? report.quarantined : [];
     if (broken.length) {
       const names = formatList(broken.map((item) => item.label));
-      toast(`Beschädigte Daten gefunden (${names}). Sie wurden sicher beiseitegelegt; CleanMusic startet mit allem, was lesbar war.`);
+      toast(t('tst.damaged', { names }));
     }
   }
 
@@ -1263,6 +1264,115 @@
     );
   }
 
+  /* "Continue listening": long local files resume where they stopped
+   * (core/resume.js). Songs stay untouched – only files from 10 minutes on. */
+  const RESUME = window.CMResume || null;
+  let resumeSaveAt = 0;
+  let resumeFor = null;
+
+  function resumeRecords() {
+    return RESUME ? state.resume : [];
+  }
+
+  function resumeEntries() {
+    return resumeRecords().map((row) => row.entry);
+  }
+
+  function persistResume() {
+    writeJSON(STORAGE.resume, state.resume);
+  }
+
+  function rememberResume(item, pos, duration, now = Date.now()) {
+    if (!RESUME || !item) return;
+    const next = RESUME.remember(state.resume, item, pos, duration, now);
+    const same =
+      next.length === state.resume.length &&
+      next.every((row, index) => {
+        const old = state.resume[index];
+        return old && row.entry.id === old.entry.id && row.pos === old.pos;
+      });
+    if (same) return;
+    const grew = next.length !== state.resume.length;
+    const stillThere = next.some((row) => row.entry.id === item.id);
+    state.resume = next;
+    persistResume();
+    if (grew || !stillThere) renderHomeResume();
+    else updateResumeBar(item.id);
+  }
+
+  function saveResumeNow() {
+    if (!RESUME) return;
+    const item = currentItem();
+    if (!item || audio.paused) return;
+    const duration = Number(audio.duration) || Number(item.duration) || 0;
+    if (!RESUME.resumable(item, duration)) return;
+    rememberResume(item, audio.currentTime, duration);
+    resumeSaveAt = Date.now();
+  }
+
+  function forgetResume(id, options = {}) {
+    if (!RESUME || !id) return;
+    const next = RESUME.forget(state.resume, id);
+    if (next.length === state.resume.length) return;
+    state.resume = next;
+    persistResume();
+    if (options.render !== false) renderHomeResume();
+  }
+
+  function updateResumeBar(id) {
+    const row = state.resume.find((item) => item.entry.id === id);
+    if (!row) return;
+    const bar = document.querySelector(`[data-resume-bar="${id}"] i`);
+    if (bar) bar.style.width = `${RESUME.progress(row)}%`;
+    const meta = document.querySelector(`[data-resume-meta="${id}"]`);
+    if (meta) {
+      meta.textContent = t('resume.percent', {
+        percent: RESUME.progress(row),
+        left: fmtTime(Math.max(0, row.duration - row.pos)),
+      });
+    }
+  }
+
+  function renderHomeResume() {
+    const section = $('#home-resume-section');
+    const host = $('#home-resume');
+    if (!section || !host) return;
+    const records = resumeRecords();
+    section.hidden = !records.length;
+    if (!records.length) {
+      host.innerHTML = '';
+      return;
+    }
+    host.innerHTML = records
+      .map((row, index) => {
+        const percent = RESUME.progress(row);
+        const left = fmtTime(Math.max(0, row.duration - row.pos));
+        return `<button class="resume-card" data-resume-play="${index}" title="${esc(
+          t('resume.play', { title: row.entry.title })
+        )}">
+          <span class="resume-cover">${
+            row.entry.artwork ? `<img src="${esc(row.entry.artwork)}" alt="" loading="lazy" />` : ICONS.note
+          }</span>
+          <span class="resume-body">
+            <strong>${esc(row.entry.title)}</strong>
+            <small>${esc(row.entry.artist || row.entry.album || '')}</small>
+            <span class="resume-bar" data-resume-bar="${esc(row.entry.id)}"><i style="width:${percent}%"></i></span>
+            <small class="muted" data-resume-meta="${esc(row.entry.id)}">${t('resume.percent', {
+              percent,
+              left,
+            })}</small>
+          </span>
+        </button>`;
+      })
+      .join('');
+  }
+
+  function playResumeAt(index) {
+    const rows = resumeRecords();
+    if (!rows[index]) return;
+    playList('resume', index);
+  }
+
   function listEntries(key) {
     switch (key) {
       case 'search': return state.search.tracks;
@@ -1276,6 +1386,7 @@
       case 'album': return artistList('album');
       case 'shared': return state.sharedList || [];
       case 'review': return reviewEntries();
+      case 'resume': return resumeEntries();
       case 'downloads': return visibleDownloads();
       case 'radio': return state.radio.entries;
       case 'releases': return state.releases.tracks;
@@ -1569,27 +1680,30 @@
   }
 
   const SHORTCUTS = [
-    ['Strg + K', 'Suche'],
-    ['F', 'Vollbild-Player an/aus'],
-    ['M', 'Ton aus/an'],
-    ['+ / −', 'Lautstärke'],
-    ['Leertaste / K', 'Play/Pause (im Vollbild)'],
-    ['← / →', '5 Sekunden zurück/vor (im Vollbild)'],
-    ['↑ / ↓', 'Lautstärke (im Vollbild)'],
-    ['N / P', 'Nächster/vorheriger Titel (im Vollbild)'],
-    ['Esc', 'Vollbild, Menü oder Dialog schließen'],
-    ['Medientasten', 'Play/Pause, Weiter, Zurück – auch im Hintergrund'],
-    ['Global: Strg + Alt + P', 'Play/Pause (wenn aktiviert)'],
-    ['Global: Strg + Alt + → / ←', 'Weiter / Zurück (wenn aktiviert)'],
-    ['Global: Strg + Alt + ↑ / ↓', 'Lauter / Leiser (wenn aktiviert)'],
-    ['Global: Strg + Alt + M', 'Mini-Player (wenn aktiviert)'],
-    ['?', 'Diese Übersicht'],
+    'search',
+    'fullscreen',
+    'mute',
+    'volume',
+    'playPause',
+    'seek',
+    'volumeFs',
+    'track',
+    'close',
+    'media',
+    'gPlay',
+    'gTrack',
+    'gVolume',
+    'gMini',
+    'help',
   ];
 
   function showShortcuts() {
     if (!$('#dialog').hidden) return;
-    const rows = SHORTCUTS.map(([keys, what]) => `<span class="kbd-row"><kbd>${esc(keys)}</kbd><span>${esc(what)}</span></span>`).join('');
-    openDialog({ title: 'Tastenkürzel', html: `<span class="kbd-grid">${rows}</span>`, input: false, confirm: 'Schließen', info: true });
+    const rows = SHORTCUTS.map(
+      (id) =>
+        `<span class="kbd-row"><kbd>${esc(t(`sc.${id}.keys`))}</kbd><span>${esc(t(`sc.${id}.what`))}</span></span>`
+    ).join('');
+    openDialog({ title: t('sc.title'), html: `<span class="kbd-grid">${rows}</span>`, input: false, confirm: t('sc.close'), info: true });
   }
 
   function askText(options) {
@@ -2282,15 +2396,15 @@
     if (!changed) return;
     persistTaste();
     invalidateMixes();
-    const label = target === 'artist' ? 'Artist' : 'Titel';
+    const label = target === 'artist' ? t('tst.artist') : t('tst.title');
     const name =
       target === 'artist'
         ? `„${primaryArtist(list[0].artist) || list[0].title}“`
         : list.length === 1
           ? `„${list[0].title}“`
-          : `${list.length} Titel`;
-    if (toggledOff === changed) toast(`${label}-Geschmack für ${name} zurückgesetzt`);
-    else toast(`${value > 0 ? 'Mehr davon' : 'Weniger davon'}: ${name}`);
+          : t('tst.trackCount', { count: list.length });
+    if (toggledOff === changed) toast(t('tst.tasteReset', { label, name }));
+    else toast(t(value > 0 ? 'tst.tasteMore' : 'tst.tasteLess', { name }));
     if (state.view === 'mixes') renderMixes();
     renderHomeMixes();
     scheduleRecsRefresh(1200);
@@ -2494,6 +2608,16 @@
 
         <section class="home-section" id="home-friends" hidden></section>
 
+        <section class="home-section" id="home-resume-section" hidden>
+          <div class="home-section-head">
+            <div class="home-section-title">
+              <h2>${t('home.resumeTitle')}</h2>
+              <span class="muted small">${t('home.resumeSub')}</span>
+            </div>
+          </div>
+          <div id="home-resume" class="resume-row"></div>
+        </section>
+
         <section class="home-section">
           <div class="home-section-head">
             <div class="home-section-title">
@@ -2584,6 +2708,7 @@
       </div>`;
 
     updateStatusChips();
+    renderHomeResume();
     renderHomeRecs();
     renderHomeMixes();
     renderHomeFriends();
@@ -3285,7 +3410,7 @@
     const list = mixById(id);
     const def = mixDef(id);
     if (!list.length || !def) {
-      toast('Dieser Mix ist noch leer.');
+      toast(t('status.mixEmpty'));
       return;
     }
     const date = new Date();
@@ -3297,16 +3422,16 @@
     addToPlaylist(playlist.id, list, { quiet: true });
     toast(
       existing
-        ? `„${name}“ aktualisiert (${list.length} Titel)`
-        : `„${name}“ gespeichert (${list.length} Titel)`
+        ? t('mixes.updatedToast', { name, count: list.length })
+        : t('mixes.savedToast', { name, count: list.length })
     );
   }
 
   async function resetTasteProfile() {
     const ok = await askConfirm({
-      title: 'Geschmack zurücksetzen?',
-      message: 'Mehr/weniger-davon, Skips und die daraus gebauten Mixes werden gelöscht. Favoriten und Verlauf bleiben.',
-      confirm: 'Zurücksetzen',
+      title: t('taste.resetTitle'),
+      message: t('taste.resetText'),
+      confirm: t('taste.resetConfirm'),
       danger: true,
     });
     if (!ok) return;
@@ -3790,7 +3915,7 @@
     const label = button ? button.innerHTML : '';
     if (button) {
       button.disabled = true;
-      button.textContent = safe ? 'Sammle freie Titel …' : 'Sammle Titel …';
+      button.textContent = safe ? t('presets.collectingSafe') : t('presets.collecting');
     }
 
     try {
@@ -4455,10 +4580,10 @@
     const el = $('#service-banner');
     el.dataset.service = service.id;
     el.innerHTML = `
-      <span>${esc(service.name)} konnte nicht geladen werden.</span>
-      <button class="btn ghost small" data-banner-reload>Neu laden</button>
-      <button class="btn ghost small" data-banner-external>Im Browser öffnen</button>
-      <button class="icon-btn" data-banner-close title="Schließen">×</button>`;
+      <span>${esc(t('svc.loadFailed', { name: service.name }))}</span>
+      <button class="btn ghost small" data-banner-reload>${t('svc.reload')}</button>
+      <button class="btn ghost small" data-banner-external>${t('svc.openBrowser')}</button>
+      <button class="icon-btn" data-banner-close title="${esc(t('common.close'))}">×</button>`;
     el.classList.add('show');
   }
 
@@ -4532,7 +4657,7 @@
     renderLocal();
     renderHomeLocal();
     updateStatusChips();
-    toast(added.length ? `${added.length} Titel hinzugefügt` : 'Keine neuen Audiodateien gefunden');
+    toast(added.length ? t('tst.folderAdded', { count: added.length }) : t('tst.folderNone'));
   }
 
   function clearLibrary() {
@@ -4698,7 +4823,7 @@
 
   async function resolveFull(item, force) {
     const plugin = matchPlugin();
-    if (!plugin) throw new Error('Kein Plugin für volle Titel aktiv');
+    if (!plugin) throw new Error(t('status.noPluginFull'));
 
     const key = `${plugin.id}|${matchKey(item)}`;
     const known = state.matches[key];
@@ -4721,11 +4846,11 @@
     });
 
     if (!result || !result.ok) {
-      throw new Error((result && result.error) || 'Kein voller Titel gefunden');
+      throw new Error((result && result.error) || t('status.noFullFound'));
     }
     // An older plugin ignores `exclude` and may hand the muted upload back.
     if (result.stream.refId && silentRefs.has(result.stream.refId)) {
-      throw new Error('Kein voller Titel mit Ton gefunden');
+      throw new Error(t('status.noFullAudible'));
     }
 
     if (result.stream.refId) rememberMatch(key, result.stream.refId);
@@ -4743,7 +4868,7 @@
       if (roomPreviewOnly() && (item.title || item.artist)) {
         const found = await findRequestTrack(`${item.artist || ''} ${item.title || ''}`.trim(), 'preview', 0).catch(() => null);
         const preview = found ? await freshPreview(found, force).catch(() => null) : null;
-        if (preview) return { url: preview, mode: 'preview', notice: 'Raum: 30-s-Vorschau (ohne Plugin).' };
+        if (preview) return { url: preview, mode: 'preview', notice: t('status.roomPreview') };
       }
       const plugin = pluginById(item.pluginId);
       if (!isPluginReady(plugin) || !plugin.capabilities.resolve) {
@@ -4751,11 +4876,13 @@
         const preview = await findRequestTrack(`${item.artist || ''} ${item.title || ''}`.trim(), 'preview', 0).catch(() => null);
         const url = preview ? await freshPreview(preview, force).catch(() => null) : null;
         if (url) {
-          return { url, mode: 'preview', notice: `Plugin „${plugin ? plugin.name : item.pluginId}“ nicht aktiv – 30-s-Vorschau läuft.` };
+          return {
+            url,
+            mode: 'preview',
+            notice: t('status.pluginInactive', { name: plugin ? plugin.name : item.pluginId }),
+          };
         }
-        throw new Error(
-          `Für diesen Titel braucht es das Plugin „${plugin ? plugin.name : item.pluginId}“ – Einstellungen → Plugins.`
-        );
+        throw new Error(t('status.pluginNeeded', { name: plugin ? plugin.name : item.pluginId }));
       }
       const result = await bridge.pluginResolve(plugin.id, item.refId, force);
       if (!result || !result.ok) {
@@ -4766,10 +4893,18 @@
           return {
             url: preview,
             mode: 'preview',
-            notice: `${plugin.name}: ${(result && result.error) || 'Stream nicht verfügbar'} – 30-s-Vorschau läuft.`,
+            notice: t('status.pluginPreview', {
+              plugin: plugin.name,
+              error: (result && result.error) || t('status.streamUnavailable'),
+            }),
           };
         }
-        throw new Error(`${plugin.name}: ${(result && result.error) || 'Stream nicht verfügbar'}`);
+        throw new Error(
+          t('status.pluginError', {
+            plugin: plugin.name,
+            error: (result && result.error) || t('status.streamUnavailable'),
+          })
+        );
       }
       return { url: result.stream.url, mode: 'plugin', stream: result.stream, label: plugin.source.label };
     }
@@ -4779,12 +4914,12 @@
       try {
         return await resolveFull(item, force);
       } catch (error) {
-        notice = `Kein voller Titel gefunden – spiele die 30-s-Vorschau.`;
+        notice = t('status.noFullTrack');
       }
     }
 
     const url = await freshPreview(item, force);
-    if (!url) throw new Error('Für diesen Titel gibt es keine Vorschau.');
+    if (!url) throw new Error(t('status.noPreview'));
     return { url, mode: 'preview', notice };
   }
 
@@ -4816,6 +4951,7 @@
   async function playFromQueue(index, options = {}) {
     const item = state.queue.items[index];
     if (!item) return;
+    cancelSleepFade();
     previewStop();
 
     state.queue.index = index;
@@ -4861,7 +4997,7 @@
     } catch (error) {
       if (token !== playToken) return;
       setPlayLoading(false);
-      failPlayback(item, error.message || 'Titel konnte nicht geladen werden');
+      failPlayback(item, error.message || t('status.loadFailed'));
       return;
     }
 
@@ -4878,9 +5014,11 @@
     }
 
     audio.src = source.url;
+    // Only local files can continue where they stopped (core/resume.js).
+    resumeFor = source.mode === 'local' ? item.id : null;
     audio.play().catch((error) => {
       if (error && (error.name === 'AbortError' || error.name === 'NotSupportedError')) return;
-      toast(`Konnte nicht abspielen: ${error.message}`);
+      toast(t('status.cannotPlay', { error: error.message }));
     });
 
     setNowPlaying(item);
@@ -5084,21 +5222,21 @@
     if (item) {
       if (mode === 'loading') {
         const plugin = item.kind === 'plugin' ? pluginById(item.pluginId) : null;
-        text = plugin ? `${plugin.name} lädt …` : 'Voller Titel wird gesucht …';
+        text = plugin ? t('status.loadingPlugin', { name: plugin.name }) : t('status.loadingFull');
         tone = 'loading';
       } else if (mode === 'error') {
-        text = 'Nicht verfügbar';
+        text = t('status.unavailable');
         tone = 'error';
       } else if (item.kind === 'radio') {
         text = 'Radio · LIVE';
       } else if (item.kind === 'stream') {
-        text = `Voll · ${item.license || item.sourceLabel || 'frei'}`;
+        text = t('status.full', { label: item.license || item.sourceLabel || t('status.free') });
         tone = 'free';
       } else if (mode === 'plugin' || mode === 'matched') {
-        text = `Voll · ${state.nowLabel || item.sourceLabel || 'Plugin'}`;
+        text = t('status.full', { label: state.nowLabel || item.sourceLabel || t('status.plugin') });
         tone = 'ext';
       } else if (mode === 'preview' || item.kind === 'preview') {
-        text = '30 s Vorschau';
+        text = t('status.preview30');
       }
     }
 
@@ -5344,11 +5482,11 @@
       } catch {
         /* nothing was loaded */
       }
-      toast('Mehrere Titel nicht abspielbar – Plugin/Internet prüfen');
+      toast(t('tst.severalUnplayable'));
       return true;
     }
 
-    toast(`„${(item && item.title) || 'Titel'}“ – nächster Titel`);
+    toast(t('tst.nextTrack', { title: (item && item.title) || t('tst.title') }));
     clearTimeout(failGuard.timer);
     failGuard.timer = setTimeout(() => {
       failGuard.timer = null;
@@ -5425,14 +5563,14 @@
             setNowPlaying(item);
             audio.src = url;
             audio.play().catch(() => {});
-            toast('Voller Titel nicht verfügbar – 30-s-Vorschau läuft.');
+            toast(t('tst.previewFallback'));
             return;
           }
-          failPlayback(item, 'Der Titel konnte nicht abgespielt werden.');
+          failPlayback(item, t('status.playFailed'));
         })
         .catch(() => {
           if (token !== playToken) return;
-          failPlayback(item, 'Der Titel konnte nicht abgespielt werden.');
+          failPlayback(item, t('status.playFailed'));
         });
       return;
     }
@@ -5440,10 +5578,10 @@
     failPlayback(
       item,
       item.kind === 'radio'
-        ? 'Der Sender ist gerade nicht erreichbar.'
+        ? t('status.stationOffline')
         : item.kind === 'local'
-          ? 'Die Datei ist nicht lesbar oder wurde verschoben.'
-          : 'Der Titel konnte nicht abgespielt werden.'
+          ? t('status.fileUnreadable')
+          : t('status.playFailed')
     );
   }
 
@@ -5553,6 +5691,7 @@
     const playButton = $('#btn-play');
 
     playButton.addEventListener('click', () => {
+      cancelSleepFade();
       if (!audio.src) return;
       if (audio.paused) audio.play().catch(() => {});
       else {
@@ -5573,7 +5712,7 @@
     $('#btn-next').addEventListener('click', () => stepQueue(1));
     $('#btn-mini').addEventListener('click', async () => {
       const opened = await bridge.miniOpen();
-      if (!opened) toast('Mini-Player konnte nicht geöffnet werden.');
+      if (!opened) toast(t('tst.miniFailed'));
     });
 
     $('#btn-shuffle').addEventListener('click', () => {
@@ -5621,9 +5760,11 @@
     audio.addEventListener('seeked', () => pushPresence());
 
     audio.addEventListener('ended', () => {
+      const endedItem = currentItem();
+      if (endedItem) forgetResume(endedItem.id);
       if (sleepTimer.endOfTrack) {
         setSleepTimer(null);
-        toast('Schlaf-Timer: Wiedergabe angehalten. Gute Nacht!');
+        toast(t('sleep.stopped'));
         return;
       }
       // "Gemeinsam hören": the host decides what comes next.
@@ -5650,6 +5791,15 @@
     audio.addEventListener('loadedmetadata', () => {
       pushPresence();
       const item = currentItem();
+      // "Continue listening": jump to the saved spot once per title.
+      if (RESUME && resumeFor && item && item.id === resumeFor) {
+        const point = RESUME.pointFor(state.resume, item, audio.duration);
+        resumeFor = null;
+        if (point && point < audio.duration - RESUME.TAIL) {
+          audio.currentTime = point;
+          toast(t('resume.continued', { time: fmtTime(point) }));
+        }
+      }
       if ((item && item.kind === 'radio') || !Number.isFinite(audio.duration)) {
         $('#seek').disabled = true;
         $('#seek').max = '0';
@@ -5702,6 +5852,17 @@
 
     audio.addEventListener('timeupdate', checkSilence);
 
+    // "Continue listening": remember the spot of a long local file while it plays.
+    audio.addEventListener('timeupdate', () => {
+      if (!RESUME || audio.paused) return;
+      if (Date.now() - resumeSaveAt < 5000) return;
+      saveResumeNow();
+    });
+    window.addEventListener('beforeunload', saveResumeNow);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) saveResumeNow();
+    });
+
     // The stall guard needs its own clock: a stuck title sends no timeupdate.
     setInterval(tickStallGuard, 2000);
 
@@ -5736,6 +5897,13 @@
    * ---------------------------------------------------------------- */
 
   const WHATS_NEW = {
+    '2.5.0': [
+      'Englisch komplett (Beta): Cutter-Modus, Studio, Plugins, Freunde/Gruppen/Räume, Rückblick, Erste Schritte, „Neu in dieser Version“, Tastenkürzel, Support-, Update-, Discord- und System-Panels sind jetzt übersetzt – inklusive Relativzeiten („vor 5 Min.“), Datumsformaten, Kategorie-Namen im Cutter und den Rückblick-Bildern.',
+      'Auch die kleinen Texte folgen der Sprache: Player-Status und Fehlermeldungen, Dienst-Banner, Zufallsnamen, Melde-Gründe und alle Toasts (Schlaf-Timer, Backup, Startmenü, Plugins, Freunde).',
+      'Und außerhalb des Fensters: Systemdialoge (Datei- und Ordnerauswahl, Plugin überschreiben), Tray-Menü, Taskleisten-Knöpfe, Windows-Update-Benachrichtigung, Mini-Player und die Handy-Fernbedienung folgen der Sprache.',
+      'Weiterhören: Lange lokale Titel (ab 10 Minuten) starten dort, wo du aufgehört hast – die Startseite zeigt sie mit Fortschritt und Restzeit. Normale Songs beginnen weiterhin von vorn.',
+      'Schlaf-Timer: Die Musik blendet vor dem Stoppen 12 Sekunden lang sanft aus, und im Timer-Menü gibt es „5 Minuten mehr“. Play oder ein neuer Titel bricht das Ausblenden ab.',
+    ],
     '2.4.0': [
       'Englische Oberfläche (Beta): Unter Einstellungen → System → Sprache stellst du die App auf Englisch um – nach einem Neustart. Seitenleiste, Player, Startseite, Suche, Bibliothek, Einstellungen, Songtext-Werkzeuge, Effekt-Menü und „Warum läuft das?“ sind übersetzt; Cutter, Plugins, Social und einige Systemdialoge bleiben vorerst deutsch.',
       'Stabiles Spektrum: Mit Klang-Kette (EQ, Bass/Höhen, Angleichen, Boost) verbindet sich der Visualizer nach einem Gerätewechsel oder einer Weiterleitung jetzt selbst neu. OBS-Overlays bekommen auch im Hintergrund frische Werte, und eine hängende Zeichenschleife startet nach dem Zurückkehren wieder.',
@@ -6000,6 +6168,82 @@
     ],
   };
 
+  // English release notes for the versions since the English interface became
+  // part of the app (2.0.0). Older entries fall back to German – they describe
+  // versions that only ever existed in German.
+  const WHATS_NEW_EN = {
+    '2.5.0': [
+      'English complete (beta): cutter mode, studio, plugins, friends/groups/rooms, recap, first steps, “New in this version”, keyboard shortcuts, support, update, Discord and system panels are translated now – including relative times (“5 min ago”), date formats, cutter category names and the recap images.',
+      'The small texts follow the language too: player status and error messages, service banners, random names, report reasons and every toast (sleep timer, backup, Start menu, plugins, friends).',
+      'And outside the window: system dialogs (file and folder pickers, plugin overwrite), tray menu, taskbar buttons, the Windows update notification, the mini player and the phone remote follow the language.',
+      'Continue listening: long local tracks (10 minutes and up) pick up where you stopped – the home page shows them with progress and time left. Normal songs still start from the beginning.',
+      'Sleep timer: the music fades out gently for 12 seconds before it stops, and the timer menu offers “5 more minutes”. Play or a new track cancels the fade.',
+    ],
+    '2.4.0': [
+      'English interface (beta): under Settings → System → Language you can switch the app to English – after a restart. Sidebar, player, home, search, library, settings, lyric tools, effect menu and “Why is this playing?” are translated; cutter, plugins, social and some system dialogs stay German for now.',
+      'Stable spectrum: with the audio chain (EQ, bass/treble, levelling, boost) the visualizer now reconnects by itself after a device change or a redirect. OBS overlays also get fresh values in the background, and a stuck drawing loop starts again when you return.',
+      'Lyrics: when LRCLIB has nothing, CleanMusic asks the free fallback lyrics.ovh and shows plain text without timings – with the source named.',
+    ],
+    '2.3.2': [
+      'Sort and search playlists: “Recently added”, “Oldest first”, title or artist A–Z and a search field. This is only a view – your own order stays saved, playback follows the view.',
+      '“Cinema” lyric style: the red heart behind love lines is now off by default and can be switched on in the lyric settings or in fullscreen (“♥ Heart”).',
+    ],
+    '2.3.1': [
+      'Four new motion lyrics: “Chat” (the lyrics as a message thread with bubbles and typing dots, each line answers from the other side), “Aurora” (soft colour veils from the cover, words emerge from blur), “Stage” (light beams sweep over a crowd to the beat) and “Grid” (Swiss poster typography with grid, line number and red shape).',
+      'Like the other motion styles, the four new ones are supporter extras (♥) and appear with a preview image in the effect menu.',
+      'The effect menu is sorted by categories – type & poster, playful, neon & night, scenes & light and simple. A chip at the top shows only that group; the dot marks where your current effect lives.',
+      'Tap lyrics: in the fullscreen player the song jumps to the line you click – like Spotify. The time offset is taken into account.',
+      'Fixed: some tracks played silently or with a frozen spectrum with the audio chain on (EQ, bass/treble, levelling, boost) when the server redirected them to another server. CleanMusic now loads the target directly.',
+      'Fixed: the backgrounds under Settings → Appearance (Aurora, gradient, ocean, synthwave grid, particle nebula, rain on glass, own video) were covered – now they are visible again.',
+    ],
+    '2.3.0': [
+      'Three styles that read the lyrics: “Cards” lays out tarot/playing cards with a heart for love, a coin for money or a moon for the night; “Revolt” turns fire, fight and love lines into a red poster with a star; “Storyboard” draws a flat scene from the line (city and car for “Drive”, moon for “Night”, heart for “Love”).',
+      'Four more motion styles: “Diary” (lined paper, handwriting, a glued-in cover and a doodle), “Newspaper” (headline, columns, halftone photo), “Terminal” (CRT window with prompt and command) and “Tunnel” (neon rings into the depth). They also take their motif from the line.',
+      'The effect button now opens a menu with preview images of all motion styles – one click applies a style instead of clicking through. The settings offer the same picture picker.',
+      'All fifteen motion styles take colours from the cover when they fit the style and otherwise use a fixed palette. They fill the whole screen, work in portrait, respect “reduce motion” and the saver mode and can be scaled with A−/A+.',
+      'Like poster, brush and cinema, the new styles count as supporter extras (♥): free during the trial, afterwards with the free code. A donation is still voluntary.',
+      'On Windows, CleanMusic can now be pinned to Start and the taskbar reliably: Settings → System → “Create in Start menu” writes the shortcut (also for the portable EXE, which otherwise has no Start menu entry) and shows it in Explorer – right-click → “Pin to Start”.',
+      'Listen together with Jam: in a room everyone can now put tracks into a shared queue, the host plays them in order. “Algorithm off” stops autoplay in the room, “Only previews in the room” makes everyone without a plugin hear the same, and the friend list refreshes every 10 seconds in the open tab.',
+      'XENEON EDGE: the iCUE widget has six styles – automatic (cover colours), night, neon, glass, light and retro – selectable in iCUE under the widget properties. New widget file with the release on GitHub.',
+    ],
+    '2.2.0': [
+      'Four new motion lyrics for the fullscreen player: “Glitch” (RGB offset, scanlines and timecode – calm instead of flickering), “Collage” (every letter its own paper scrap with tape), “Synthwave” (chrome type over a grid horizon and striped sun) and “Comic” (pop-art letters with speech bubble, star and halftone dots).',
+      'All eight motion styles take colours from the cover when they fit the style and otherwise use a fixed palette. They fill the whole screen, work in portrait, respect “reduce motion” and the saver mode and can be scaled with A−/A+.',
+      'Like poster, brush and cinema, the four new styles count as supporter extras (♥): free during the trial, afterwards with the free code. A donation is still voluntary.',
+      'New as an optional plugin: CleanMusic on the CORSAIR XENEON EDGE (unofficial). The iCUE widget shows cover, title, lyrics and large touch buttons; pairing works with a 4-digit code under Settings → Plugins. Widget and plugin file ship with the release on GitHub.',
+    ],
+    '2.1.1': [
+      'Friends who are listening now appear as big cards with a cover – with “Listen along” and the emoji reactions right on the card, plus small live effects (none with “reduce motion” and in saver mode).',
+      'Motion lyrics across the whole screen: with “Lyric video” and the new styles the lyrics fill the entire screen in the fullscreen player – controls, title and “Up next” fade out and return on mouse movement, a tap or a key.',
+      'Three new lyric styles: “Poster” (pastel giant type with shapes, colours change per word group), “Brush” (painted letters on a strong background) and “Cinema” (dark glow, words glide in with motion blur, a real spectrum at the bottom). Colours come from the cover where possible; A−/A+ changes the size.',
+    ],
+    '2.1.0': [
+      'Friend requests: whoever redeems your friend code now sends you a request – you are friends only when you press “Accept”. Declining is silent, open requests expire after 7 days.',
+      'Online status (voluntary): with “Show me as online” your friends see when CleanMusic is active on your device. Off by default – the server only stores a timestamp rounded to the minute.',
+      'A short “ … is now online” message when a friend comes online – at most once per friend in 30 minutes and never for everyone at once on start. Can be switched off in the friends view settings.',
+      'New friends view: requests at the top with a counter, “Online · listening now”, all friends with online first and a “⋯” menu per friend (remove, block, report). Open requests are also counted by “Friends” in the sidebar.',
+      'Listen together: start a room under “Friends” and send the code to up to 19 people. What you play runs for everyone – including track changes, pause and seeking.',
+      'Every device looks the songs up itself and plays them: full tracks follow to the second, 30-second previews roughly. Only which song plays where goes through the server – never audio, local files or radio.',
+      'In a room there are only emoji reactions, no chat. If you pause or seek yourself, you keep listening on your own – “Sync again” brings you back. If the host leaves, the oldest member takes over.',
+      'Tracks that hang or fail to load are skipped – after three failures in a row CleanMusic stops and asks you to check the plugin and the internet.',
+    ],
+    '2.0.1': [
+      'Fixed: CleanMusic 2.0.0 stayed empty for many existing profiles – home, search and player did not respond. Your data was never affected, it is all back.',
+      'Fixed: the visualizer could freeze in a very narrow window.',
+    ],
+    '2.0.0': [
+      'Friends: you now see what your friends are listening to and react with an emoji. Contact only by friend code – no chat, no searching for people.',
+      'Groups: a shared week card (who listens the most?) and a shared group playlist – join only with a group code.',
+      'No account with email or password at all: your device creates a key, the private part stays encrypted on this PC. More under “Privacy for social” – can be switched off.',
+      'Studio in the cutter mode: the cutting project is now a timeline with several clips – start/end, fades, normalising, loop and transitions per clip, preview and export as WAV with a credit .txt. The originals stay untouched.',
+      'Recipes with a licence filter: smart playlists now also filter by licence (CC0/public domain, CC BY, NCS, others).',
+      'New “Lyric video” effect: kinetic typography in TikTok/Shorts style – stacked words in condensed capitals, a keyword in the cover colour, light/dark changes on the beat.',
+      'Try the supporter extras: new installations have all extras marked with ♥ free for 7 days. Anyone who had not unlocked in 1.27.0 gets the 7 days from now.',
+      'After the trial, theme, background, lyric effect and visualizer style jump back to the default. The unlock code is free on Ko-fi and in Discord – a donation is voluntary and buys nothing exclusive.',
+      'New in the sidebar: “Support” with ♥ – leads to Ko-fi or to the unlock dialog.',
+    ],
+  };
+
   const ONBOARDING_STEPS = 5;
   let onboardingStep = 0;
   const onboardingMusic = window.CMOnboardingMusic || null;
@@ -6041,50 +6285,50 @@
           <div class="ob-hero">
             <img class="ob-logo" src="assets/logo.svg" alt="" />
             <div>
-              <h2>Willkommen bei CleanMusic</h2>
-              <p>Alle Musikdienste an einem Ort, eigene Musik, Radio – und ein Cutter-Modus mit Musik und Sounds für deine Videos. Such dir zuerst einen Look aus:</p>
+              <h2>${t('ob.welcomeTitle')}</h2>
+              <p>${t('ob.welcomeText')}</p>
             </div>
           </div>
           <div class="theme-grid ob-themes">${onboardingThemes()}</div>
-          <p class="ob-credit">Musik: „Thinking Music“ – Kevin MacLeod (CC BY 4.0)</p>`;
+          <p class="ob-credit">${t('ob.musicCredit')}</p>`;
       case 1: {
         const count = state.library.entries.length;
         return `
-          <h2>Deine Musik</h2>
-          <p>MP3, FLAC, WAV, M4A … aus deinen Ordnern laufen direkt in CleanMusic – ohne Login, ohne Internet.</p>
+          <h2>${t('ob.localTitle')}</h2>
+          <p>${t('ob.localText')}</p>
           <div class="ob-folder">
-            <button class="btn primary" data-ob-action="folder">${ICONS.folder} Musikordner hinzufügen</button>
-            <span class="muted small" id="ob-folder-count">${count ? `${count} Titel in deiner Bibliothek` : 'Optional – geht auch später unter „Lokale Musik“.'}</span>
+            <button class="btn primary" data-ob-action="folder">${ICONS.folder} ${t('ob.addFolder')}</button>
+            <span class="muted small" id="ob-folder-count">${count ? t('ob.libraryCount', { count }) : t('ob.localOptional')}</span>
           </div>`;
       }
       case 2:
         return `
-          <h2>So spielt CleanMusic</h2>
+          <h2>${t('ob.playTitle')}</h2>
           <div class="ob-tiles">
-            <div class="ob-tile">${ICONS.search}<strong>Suchen & reinhören</strong><span>30-Sekunden-Vorschauen aus Apple Music und Deezer, danach Autoplay mit Vorschlägen. ♥ und + sammeln alles in Favoriten und Playlists.</span></div>
-            <div class="ob-tile">${ICONS.radio}<strong>Radio</strong><span>Tausende Sender live, volle Songs, ohne Login.</span></div>
-            <div class="ob-tile">${ICONS.spark}<strong>Deine Dienste</strong><span>Spotify, YouTube Music, Apple Music & Co. laufen als offizielle Web-Player eingebettet – dein Login bleibt.</span></div>
-            <div class="ob-tile">${ICONS.scissors}<strong>Cutter-Modus</strong><span>Musik und Sounds für Videos mit Lizenz und fertigem Credit – plus Epidemic Sound und Artlist mit deinem Abo.</span></div>
+            <div class="ob-tile">${ICONS.search}<strong>${t('ob.tileSearchTitle')}</strong><span>${t('ob.tileSearchText')}</span></div>
+            <div class="ob-tile">${ICONS.radio}<strong>${t('ob.tileRadioTitle')}</strong><span>${t('ob.tileRadioText')}</span></div>
+            <div class="ob-tile">${ICONS.spark}<strong>${t('ob.tileServicesTitle')}</strong><span>${t('ob.tileServicesText')}</span></div>
+            <div class="ob-tile">${ICONS.scissors}<strong>${t('ob.tileCutterTitle')}</strong><span>${t('ob.tileCutterText')}</span></div>
           </div>`;
       case 3:
         return `
-          <h2>Deine Einstellungen</h2>
-          <p>Alles lässt sich später unter Einstellungen ändern.</p>
+          <h2>${t('ob.settingsTitle')}</h2>
+          <p>${t('ob.settingsText')}</p>
           <div class="ob-options">
-            ${onboardingToggle('autoplay', 'Autoplay', 'Wenn die Warteschlange zu Ende ist, laufen passende Vorschläge weiter.', autoplayOn())}
-            ${onboardingToggle('updates', 'Beim Start nach Updates suchen', 'Neue Versionen mit einem Klick installieren.', updateInfo ? updateInfo.auto : true)}
-            ${onboardingToggle('downloads', 'Downloads „Nur Cutting“', 'Freie Musik und Sounds (CC0, CC BY) mit Credit-Datei herunterladen.', state.settings.downloads === 'cutting')}
-            ${onboardingToggle('visualizer', 'Visualizer', 'Tanzt im Vollbild-Player zur Musik.', state.settings.visualizer)}
-            ${onboardingToggle('tray', 'Beim Schließen im Infobereich weiterlaufen', 'Das X versteckt nur das Fenster, die Musik läuft weiter.', Boolean(state.closeToTray))}
+            ${onboardingToggle('autoplay', t('ob.optAutoplayTitle'), t('ob.optAutoplayText'), autoplayOn())}
+            ${onboardingToggle('updates', t('ob.optUpdatesTitle'), t('ob.optUpdatesText'), updateInfo ? updateInfo.auto : true)}
+            ${onboardingToggle('downloads', t('ob.optDownloadsTitle'), t('ob.optDownloadsText'), state.settings.downloads === 'cutting')}
+            ${onboardingToggle('visualizer', t('ob.optVisualizerTitle'), t('ob.optVisualizerText'), state.settings.visualizer)}
+            ${onboardingToggle('tray', t('ob.optTrayTitle'), t('ob.optTrayText'), Boolean(state.closeToTray))}
           </div>`;
       default:
         return `
-          <h2>Plugins & los geht's</h2>
-          <p>CleanMusic bringt keine Plugins mit. Du kannst unter Einstellungen → Plugins selbst welche hinzufügen – etwa das OBS-Overlay oder Streamer.bot für Streams. Plugins starten nie von allein, erst wenn du sie einschaltest.</p>
+          <h2>${t('ob.pluginsTitle')}</h2>
+          <p>${t('ob.pluginsText')}</p>
           <ul class="ob-tips">
-            <li><kbd>Strg K</kbd> sucht, <kbd>F</kbd> öffnet den Vollbild-Player, <kbd>M</kbd> schaltet stumm.</li>
-            <li>Rechtsklick auf einen Titel: „Als Nächstes abspielen“ oder in eine Playlist.</li>
-            <li>Dieser Assistent: Einstellungen → System → „Erste Schritte“.</li>
+            <li>${t('ob.tip1')}</li>
+            <li>${t('ob.tip2')}</li>
+            <li>${t('ob.tip3')}</li>
           </ul>`;
     }
   }
@@ -6095,17 +6339,17 @@
     const step = onboardingStep;
     const last = step === ONBOARDING_STEPS - 1;
     root.innerHTML = `
-      <div class="ob-card" role="dialog" aria-modal="true" aria-label="Erste Schritte">
+      <div class="ob-card" role="dialog" aria-modal="true" aria-label="${esc(t('ob.aria'))}">
         <div class="ob-progress">${Array.from({ length: ONBOARDING_STEPS }, (_, i) => `<i class="${i <= step ? 'on' : ''}"></i>`).join('')}</div>
         <div class="ob-body">${onboardingBody(step)}</div>
         <div class="ob-actions">
-          <button class="btn ghost small ob-music ${onboardingMusicPlaying() ? 'on' : ''}" data-ob-action="music" title="Hintergrundmusik an/aus">
-            ${ICONS.note}<span>Musik ${onboardingMusicPlaying() ? 'an' : 'aus'}</span>
+          <button class="btn ghost small ob-music ${onboardingMusicPlaying() ? 'on' : ''}" data-ob-action="music" title="${esc(t('ob.musicToggle'))}">
+            ${ICONS.note}<span>${onboardingMusicPlaying() ? t('ob.musicOn') : t('ob.musicOff')}</span>
           </button>
-          <button class="btn ghost small" data-ob-action="skip">${last ? 'Zu den Einstellungen' : 'Überspringen'}</button>
+          <button class="btn ghost small" data-ob-action="skip">${last ? t('ob.skipLast') : t('ob.skip')}</button>
           <span class="ob-spacer"></span>
-          ${step > 0 ? '<button class="btn ghost small" data-ob-action="back">Zurück</button>' : ''}
-          <button class="btn primary small" data-ob-action="next">${last ? 'Los geht\'s' : 'Weiter'}</button>
+          ${step > 0 ? `<button class="btn ghost small" data-ob-action="back">${t('ob.back')}</button>` : ''}
+          <button class="btn primary small" data-ob-action="next">${last ? t('ob.start') : t('ob.next')}</button>
         </div>
       </div>`;
   }
@@ -6250,12 +6494,14 @@
     const card = $('#whatsnew-card');
     if (!versions.length || !card) return false;
     const since = previous && versionCompare(previous, target) < 0 ? previous : '';
+    const notesFor = (entry) =>
+      CMI18n.lang() === 'en' && WHATS_NEW_EN[entry] ? WHATS_NEW_EN[entry] : WHATS_NEW[entry] || [];
     const groups = versions
       .map(
         (entry) => `
           <div class="whatsnew-group">
-            ${since ? `<div class="whatsnew-version">Version ${esc(entry)}</div>` : ''}
-            <ul class="whatsnew-list">${(WHATS_NEW[entry] || [])
+            ${since ? `<div class="whatsnew-version">${t('wn.version', { version: esc(entry) })}</div>` : ''}
+            <ul class="whatsnew-list">${notesFor(entry)
               .map((line) => `<li>${esc(line)}</li>`)
               .join('')}</ul>
           </div>`
@@ -6264,13 +6510,13 @@
     card.innerHTML = `
       <span class="update-icon">${ICONS.spark}</span>
       <div class="update-text">
-        <strong>${since ? `Neu seit CleanMusic ${esc(since)}` : `Neu in CleanMusic ${esc(target)}`}</strong>
+        <strong>${since ? t('wn.since', { version: esc(since) }) : t('wn.title', { version: esc(target) })}</strong>
         ${groups}
-        <p class="whatsnew-kofi">${ICONS.heart} CleanMusic bleibt kostenlos. Wenn du magst: <button type="button" class="link-btn" data-whatsnew="kofi">auf Ko-fi unterstützen</button> – freiwillig.</p>
+        <p class="whatsnew-kofi">${ICONS.heart} ${t('wn.kofi')}</p>
       </div>
       <div class="update-actions">
-        <button class="btn primary small" data-whatsnew="ok">Alles klar</button>
-        <button class="btn ghost small" data-whatsnew="tour">Erste Schritte ansehen</button>
+        <button class="btn primary small" data-whatsnew="ok">${t('wn.ok')}</button>
+        <button class="btn ghost small" data-whatsnew="tour">${t('wn.tour')}</button>
       </div>`;
     card.hidden = false;
     return true;
@@ -6298,7 +6544,7 @@
         if (!button) return;
         button.classList.toggle('on', playing);
         const label = button.querySelector('span');
-        if (label) label.textContent = `Musik ${playing ? 'an' : 'aus'}`;
+        if (label) label.textContent = playing ? t('ob.musicOn') : t('ob.musicOff');
       });
     }
     $('#onboarding').addEventListener('click', onOnboardingClick);
@@ -6462,10 +6708,8 @@
     if (!on) return;
     const safe = streamSafe(item);
     badge.dataset.safe = safe ? 'yes' : 'no';
-    badge.textContent = safe ? '✓ Stream-sicher' : '⚠ Nicht stream-sicher';
-    badge.title = safe
-      ? 'Freie Lizenz (NCS, CC0, CC BY) – mit Credit im Stream nutzbar.'
-      : 'Keine freie Lizenz bekannt – kann auf Twitch oder YouTube stummgeschaltet oder gemeldet werden.';
+    badge.textContent = safe ? t('streamSafe.safeBadge') : t('streamSafe.unsafeBadge');
+    badge.title = safe ? t('streamSafe.safeTitle') : t('streamSafe.unsafeTitle');
   }
 
   function setStreamSafe(on) {
@@ -6473,7 +6717,7 @@
     saveSettings();
     updateStreamBadge();
     renderSettings();
-    toast(on ? 'Stream-sicher-Modus an – Songwünsche nur noch aus freier Musik' : 'Stream-sicher-Modus aus');
+    toast(on ? t('tst.streamSafeOn') : t('tst.streamSafeOff'));
   }
 
   // Song requests while streaming: only free music (CC on the source plugin, Openverse).
@@ -6600,18 +6844,20 @@
     renderLyricsTools();
     if (host.hidden) return;
     if (lyricsState.loading) {
-      host.innerHTML = '<p class="lyrics-note">Songtext wird gesucht …</p>';
+      host.innerHTML = `<p class="lyrics-note">${t('lyrics.searching')}</p>`;
       return;
     }
     if (lyricsState.lines.length && !lyricsSynced()) {
       host.innerHTML =
-        '<p class="lyrics-note">30-Sekunden-Vorschau – sie beginnt mitten im Song, deshalb läuft der Songtext nur bei vollen Titeln und eigenen Dateien mit.</p>' +
+        `<p class="lyrics-note">${t('lyrics.previewNote')}</p>` +
         lyricsState.lines.map((line) => `<p class="static">${esc(line.text) || '♪'}</p>`).join('') +
-        '<p class="lyrics-note">Songtext: LRCLIB</p>';
+        `<p class="lyrics-note">${t('lyrics.sourceLabel', { source: 'LRCLIB' })}</p>`;
       return;
     }
     if (lyricsState.lines.length && BIG_EFFECTS.includes(lyricsEffect())) {
-      host.innerHTML = '<div class="ly-kinetic"></div><p class="lyrics-note">Songtext: LRCLIB</p>';
+      host.innerHTML = `<div class="ly-kinetic"></div><p class="lyrics-note">${t('lyrics.sourceLabel', {
+        source: 'LRCLIB',
+      })}</p>`;
       lyricsState.index = -2;
       updateLyricLine(true);
       return;
@@ -6619,7 +6865,7 @@
     if (lyricsState.lines.length) {
       host.innerHTML =
         lyricsState.lines.map((line, index) => `<p data-ly="${index}">${esc(line.text) || '♪'}</p>`).join('') +
-        '<p class="lyrics-note">Songtext: LRCLIB · Zeile antippen, um dorthin zu springen</p>';
+        `<p class="lyrics-note">${t('lyrics.tapHint', { source: 'LRCLIB' })}</p>`;
       lyricsState.index = -1;
       updateLyricLine(true);
       return;
@@ -6635,7 +6881,7 @@
         })}</p>`;
       return;
     }
-    host.innerHTML = `<p class="lyrics-note">${esc(lyricsState.error || 'Kein Songtext gefunden.')}</p>`;
+    host.innerHTML = `<p class="lyrics-note">${esc(lyricsState.error || t('lyrics.none'))}</p>`;
   }
 
   function lyricsOffset() {
@@ -7809,11 +8055,11 @@
     const below = document.createElement('div');
     below.className = 'unlock-below';
     below.innerHTML = `
-      <p>Den Code findest du kostenlos auf meiner Ko-fi-Seite und im Discord – eine Spende ist freiwillig.</p>
+      <p>${t('sup.findCode')}</p>
       <p class="unlock-links">
-        <button type="button" class="link-btn" data-unlock="code">Code kostenlos auf Ko-fi ansehen</button>
+        <button type="button" class="link-btn" data-unlock="code">${t('sup.codeOnKofi')}</button>
         <span aria-hidden="true">·</span>
-        <button type="button" class="link-btn" data-unlock="discord">Zum Discord</button>
+        <button type="button" class="link-btn" data-unlock="discord">${t('sup.toDiscord')}</button>
       </p>`;
     const onClick = (event) => {
       const button = event.target.closest('[data-unlock]');
@@ -7823,22 +8069,21 @@
     };
     form.addEventListener('click', onClick);
     field.insertAdjacentElement('afterend', below);
-    field.placeholder = 'Freischalt-Code';
+    field.placeholder = t('sup.codePlaceholder');
     const intro = label
-      ? `<p><strong>${esc(label)}</strong> gehört zu den Supporter-Extras (mit ♥ markiert).</p>`
-      : '<p>Die mit ♥ markierten Supporter-Extras schaltest du einmal mit einem Code frei.</p>';
+      ? `<p>${t('sup.introExtra', { label: esc(label) })}</p>`
+      : `<p>${t('sup.introAll')}</p>`;
     let answer = null;
     try {
       answer = await openDialog({
-        title: label ? 'Supporter-Extra' : 'CleanMusic unterstützen',
+        title: label ? t('sup.titleExtra') : t('sup.titleSupport'),
         className: 'dialog-unlock',
         html: `
           ${intro}
-          <p>CleanMusic ist kostenlos und bleibt es – ohne Werbung und ohne Konto. Wenn dir die App
-          gefällt, freue ich mich über eine Unterstützung auf Ko-fi.</p>
-          <button type="button" class="btn primary unlock-kofi" data-unlock="kofi">${ICONS.heart} Auf Ko-fi unterstützen</button>`,
+          <p>${t('sup.body')}</p>
+          <button type="button" class="btn primary unlock-kofi" data-unlock="kofi">${ICONS.heart} ${t('sup.kofi')}</button>`,
         value: '',
-        confirm: 'Freischalten',
+        confirm: t('sup.unlock'),
       });
     } finally {
       form.removeEventListener('click', onClick);
@@ -7847,12 +8092,12 @@
     }
     if (answer === null) return false;
     if (!S.checkCode(answer)) {
-      toast('Der Code passt nicht. Du findest ihn kostenlos auf ko-fi.com/belloccc und im Discord.');
+      toast(t('sup.wrongCode'));
       return false;
     }
     setSupporter(S.unlock('code', Date.now()));
     if ($('#support-card').dataset.kind === 'trial') hideSupportCard();
-    toast('Alle Supporter-Extras sind freigeschaltet – danke, dass du CleanMusic nutzt ♥');
+    toast(t('sup.unlocked'));
     return true;
   }
 
@@ -7864,10 +8109,13 @@
   function supportStatusText() {
     const S = window.CMSupporter;
     const current = supporterState();
-    if (current.unlocked) return `♥ Supporter-Extras sind freigeschaltet${current.how === 'legacy' ? ' – du warst schon vorher dabei' : ''}.`;
+    if (current.unlocked) return current.how === 'legacy' ? t('sup.statusLegacy') : t('sup.statusUnlocked');
     const days = S ? S.trialDaysLeft(current, Date.now()) : 0;
-    if (days) return `Probezeit: Alle Supporter-Extras sind noch ${days === 1 ? 'einen Tag' : `${days} Tage`} frei. Danach fragen sie einmal nach dem kostenlosen Code.`;
-    return `${S ? S.lockedCount() : 0} Supporter-Extras (Themes, Live-Hintergründe, Songtext-Effekte, Visualizer-Stile) warten auf den kostenlosen Code.`;
+    if (days)
+      return t('sup.statusTrial', {
+        days: days === 1 ? t('sup.dayOne') : t('sup.days', { count: days }),
+      });
+    return t('sup.statusLocked', { count: S ? S.lockedCount() : 0 });
   }
 
   // ♥ in the sidebar: unlocked → straight to Ko-fi, otherwise the dialog.
@@ -7928,20 +8176,20 @@
     const content =
       kind === 'trial'
         ? {
-            title: 'Deine 7 Tage Supporter-Extras sind vorbei',
-            text: 'Danke fürs Ausprobieren! Themes, Hintergründe und Effekte mit ♥ sind wieder auf dem Standard. Den Code gibt’s kostenlos auf Ko-fi – eine Spende ist freiwillig.',
+            title: t('sup.cardTrialTitle'),
+            text: t('sup.cardTrialText'),
             actions: `
-              <button class="btn primary small" data-support-card="kofi">${ICONS.heart} Code auf Ko-fi holen</button>
-              <button class="btn ghost small" data-support-card="code">Code eingeben</button>
-              <button class="btn ghost small" data-support-card="close">Schließen</button>`,
+              <button class="btn primary small" data-support-card="kofi">${ICONS.heart} ${t('sup.cardTrialKofi')}</button>
+              <button class="btn ghost small" data-support-card="code">${t('sup.cardCode')}</button>
+              <button class="btn ghost small" data-support-card="close">${t('sup.cardClose')}</button>`,
           }
         : {
-            title: `Schon ${hours} Stunden mit CleanMusic ♥`,
-            text: 'CleanMusic ist kostenlos, ohne Werbung und ohne Konto – und das bleibt so. Wenn du magst, kannst du die Weiterentwicklung auf Ko-fi unterstützen. Ganz freiwillig.',
+            title: t('sup.cardHintTitle', { hours }),
+            text: t('sup.cardHintText'),
             actions: `
-              <button class="btn primary small" data-support-card="kofi">${ICONS.heart} Auf Ko-fi unterstützen</button>
-              <button class="btn ghost small" data-support-card="close">Später</button>
-              <button class="btn ghost small" data-support-card="never">Nicht mehr zeigen</button>`,
+              <button class="btn primary small" data-support-card="kofi">${ICONS.heart} ${t('sup.cardSupport')}</button>
+              <button class="btn ghost small" data-support-card="close">${t('sup.cardLater')}</button>
+              <button class="btn ghost small" data-support-card="never">${t('sup.cardNever')}</button>`,
           };
     card.innerHTML = `
       <span class="update-icon">${ICONS.heart}</span>
@@ -8144,7 +8392,7 @@
       result = null;
     }
     if (!result || !result.ok) {
-      const message = (result && result.message) || 'Die Social-Anfrage hat nicht geklappt.';
+      const message = (result && result.message) || t('soc.callFailed');
       socialRt.error = message;
       if (result && result.error === 'kein-konto') {
         // The server no longer knows this key (deleted after 12 months without use).
@@ -8161,39 +8409,44 @@
 
   function socialIntroHtml(host) {
     return `
-      <p>Mit Social siehst du, was deine Freunde gerade hören, und kannst mit einem Emoji reagieren.</p>
+      <p>${t('soc.introLead')}</p>
       <ul class="social-facts">
-        <li><strong>Kein Konto mit E-Mail oder Passwort.</strong> Dein Gerät erzeugt einen Schlüssel – der öffentliche Teil ist dein Konto, der private bleibt verschlüsselt auf diesem PC.</li>
-        <li><strong>Zufallsname</strong> wie „Leiser Komet 42“. Einen eigenen Namen kannst du später setzen.</li>
-        <li><strong>Kontakt nur per Freundescode.</strong> Niemand kann dich suchen oder anschreiben, es gibt keinen Chat.</li>
-        <li><strong>„Meine Aktivität zeigen“ bleibt aus</strong>, bis du es einschaltest. Geteilt werden dann nur Titel, Artist und eine Such-Referenz – nie lokale Dateien oder Radio.</li>
-        <li>Gespeichert wird auf <strong>${esc(host)}</strong>. „Konto löschen“ entfernt dort sofort alles.</li>
+        <li>${t('soc.introNoAccount')}</li>
+        <li>${t('soc.introName')}</li>
+        <li>${t('soc.introCode')}</li>
+        <li>${t('soc.introActivity')}</li>
+        <li>${t('soc.introStored', { host: esc(host) })}</li>
       </ul>
-      <p class="muted small">Mindestalter: ${SOCIAL_MIN_AGE} Jahre. Mehr dazu: <a href="${SOCIAL_PRIVACY_URL}" target="_blank" rel="noreferrer">Datenschutz für Social</a>.</p>`;
+      <p class="muted small">${t('soc.introAge', { age: SOCIAL_MIN_AGE, link: SOCIAL_PRIVACY_URL })}</p>`;
   }
 
   async function enableSocial(options = {}) {
     if (!socialAvailable()) {
-      toast('Freunde gibt es vorerst nur in der Desktop-App.');
+      toast(t('soc.onlyDesktop'));
       return false;
     }
     const info = await refreshSocialInfo();
     if (!info || !info.server) {
-      toast('Es ist noch kein Social-Server eingetragen.');
+      toast(t('soc.noServerSet'));
       if (state.view !== 'friends') showView('friends');
       return false;
     }
     if (!info.available) {
-      toast('Auf diesem System gibt es keinen sicheren Schlüsselspeicher – Social bleibt aus.');
+      toast(t('soc.noKeychain'));
       return false;
     }
     if (!options.confirm) {
-      const ok = await openDialog({ title: 'Social einschalten?', input: false, confirm: 'Einschalten', html: socialIntroHtml(info.server.replace(/^https?:\/\//, '')) });
+      const ok = await openDialog({
+        title: t('soc.enableTitle'),
+        input: false,
+        confirm: t('soc.enableConfirm'),
+        html: socialIntroHtml(info.server.replace(/^https?:\/\//, '')),
+      });
       if (!ok) return false;
     }
     socialRt.busy = 'setup';
     renderFriends();
-    toast('Social wird eingerichtet – das dauert ein paar Sekunden …');
+    toast(t('soc.enableSetup'));
     let result = null;
     try {
       result = await bridge.socialSetup();
@@ -8202,7 +8455,7 @@
     }
     socialRt.busy = '';
     if (!result || !result.ok) {
-      toast((result && result.message) || 'Social konnte nicht eingerichtet werden.');
+      toast((result && result.message) || t('soc.enableFailed'));
       renderFriends();
       return false;
     }
@@ -8211,7 +8464,7 @@
     await refreshSocialInfo();
     await refreshFriends({ quiet: true });
     startSocialTimers();
-    toast(socialRt.me ? `Social ist an – du heißt „${SOC.display(socialRt.me)}“.` : 'Social ist an.');
+    toast(socialRt.me ? t('soc.enabledAs', { name: SOC.display(socialRt.me) }) : t('soc.enabled'));
     renderFriends();
     return true;
   }
@@ -8231,7 +8484,7 @@
     renderFriends();
     renderHomeFriends();
     updateFriendsCount();
-    toast('Social ist aus. Dein Konto bleibt bestehen, bis du es löschst.');
+    toast(t('soc.disabled'));
   }
 
   async function refreshFriends(options = {}) {
@@ -8402,7 +8655,7 @@
     const name = value != null ? value : field ? field.value : '';
     const check = await bridge.socialNameCheck(name);
     if (!check || !check.ok) {
-      socialRt.nameMsg = (check && check.reason) || 'Dieser Name geht nicht.';
+      socialRt.nameMsg = (check && check.reason) || t('soc.nameInvalid');
       renderFriends();
       return false;
     }
@@ -8410,7 +8663,7 @@
     if (!data || !data.account) return false;
     socialRt.me = SOC.normalizeFriends({ me: data.account }, Date.now()).me;
     socialRt.nameMsg = '';
-    toast(`Du heißt jetzt „${SOC.display(socialRt.me)}“.`);
+    toast(t('tst.nowNamed', { name: SOC.display(socialRt.me) }));
     renderFriends();
     return true;
   }
@@ -8430,9 +8683,9 @@
     if (!data || !SOC.CODE_RE.test(String(data.code || ''))) return null;
     socialRt.code = { code: data.code, link: data.link || SOC.friendLink(data.code), qr: data.qr || '', expires: Number(data.expires) || 0, requests: data.requests === true };
     renderFriends();
-    const text = `🎧 Lass uns in CleanMusic Freunde sein! Link öffnen oder Code eingeben (gilt 24 Stunden für eine Person):\n${socialRt.code.link}\n${data.code}`;
+    const text = t('soc.inviteText', { link: socialRt.code.link, code: data.code });
     const copied = await bridge.copyText(text);
-    toast(copied ? 'Freundescode kopiert – schick ihn an eine Person.' : 'Freundescode erstellt.');
+    toast(copied ? t('soc.copiedCode') : t('soc.createdCode'));
     return socialRt.code;
   }
 
@@ -8441,7 +8694,7 @@
     if (SOC.parseGroupCode(text) && !SOC.parseFriendCode(text)) return joinGroupCode(text, options);
     const code = SOC.parseFriendCode(text);
     if (!code) {
-      toast('Das ist kein gültiger Freundescode (F1-XXXX-XXXX-XXXX).');
+      toast(t('tst.badFriendCode'));
       return null;
     }
     if (!socialLocal.enabled && !(await enableSocial({ confirm: options.confirm }))) return null;
@@ -8465,14 +8718,14 @@
     if (SOC.parseRoomCode(code)) return joinRoomCode(code, options);
     if (SOC.parseGroupCode(code)) return joinGroupCode(code, options);
     if (!socialAvailable()) {
-      toast('Freunde gibt es vorerst nur in der Desktop-App.');
+      toast(t('soc.onlyDesktop'));
       return null;
     }
     if (!options.confirm) {
       const ok = await askConfirm({
-        title: 'Freund hinzufügen?',
-        text: `Mit dem Code ${code} fragst du die Person, die ihn dir geschickt hat, ob ihr Freunde sein wollt (bei Codes aus älteren Versionen seid ihr sofort befreundet). Ihr seht dann eure Namen und – nur wenn eingeschaltet – was ihr gerade hört und ob ihr online seid.`,
-        confirm: 'Hinzufügen',
+        title: t('soc.addFriendTitle'),
+        text: t('soc.addFriendText', { code }),
+        confirm: t('soc.redeem'),
       });
       if (!ok) return null;
     }
@@ -8498,7 +8751,7 @@
 
   async function declineFriendRequest(id, options = {}) {
     const request = socialRequest(id);
-    if (!options.confirm && !(await askConfirm({ title: 'Anfrage ablehnen?', text: `Die Anfrage von ${SOC.display(request && request.from)} verschwindet. Die Person wird nicht benachrichtigt – für sie wartet die Anfrage einfach, bis sie nach 7 Tagen abläuft.`, confirm: 'Ablehnen' }))) return false;
+    if (!options.confirm && !(await askConfirm({ title: t('soc.declineTitle'), text: t('soc.declineText', { name: SOC.display(request && request.from) }), confirm: t('soc.decline') }))) return false;
     if (!(await socialCall('POST', '/v1/friend/decline', { id }))) return false;
     await refreshFriends({ quiet: true });
     return true;
@@ -8506,7 +8759,7 @@
 
   async function withdrawFriendRequest(id) {
     if (!(await socialCall('POST', '/v1/friend/decline', { id, withdraw: true }))) return false;
-    toast('Anfrage zurückgezogen.');
+    toast(t('tst.requestWithdrawn'));
     await refreshFriends({ quiet: true });
     return true;
   }
@@ -8551,18 +8804,18 @@
   async function joinGroupCode(text, options = {}) {
     const code = SOC.parseGroupCode(text);
     if (!code) {
-      toast('Das ist kein gültiger Gruppencode (G1-XXXX-XXXX-XXXX).');
+      toast(t('tst.badGroupCode'));
       return null;
     }
     if (!socialAvailable()) {
-      toast('Freunde gibt es vorerst nur in der Desktop-App.');
+      toast(t('soc.onlyDesktop'));
       return null;
     }
     if (!options.confirm) {
       const ok = await askConfirm({
-        title: 'Gruppe beitreten?',
-        text: `Mit dem Code ${code} trittst du einer Gruppe bei. Alle in der Gruppe sehen deinen Namen und deine Wochenkarte (Hörzeit, Anzahl Titel, Top-3-Artists) und können Songs zur Gruppen-Playlist hinzufügen.`,
-        confirm: 'Beitreten',
+        title: t('soc.joinGroupTitle'),
+        text: t('soc.joinGroupText', { code }),
+        confirm: t('soc.join'),
       });
       if (!ok) return null;
     }
@@ -8584,7 +8837,7 @@
 
   async function leaveSocialGroup(gid, options = {}) {
     const group = socialGroup(gid);
-    if (!options.confirm && !(await askConfirm({ title: 'Gruppe verlassen?', text: `Du verlässt „${group ? group.name : 'die Gruppe'}“.${group && group.isOwner ? ' Die Leitung geht an das älteste Mitglied.' : ''} Deine Wochenkarte ist dort dann nicht mehr zu sehen.`, confirm: 'Verlassen' }))) return false;
+    if (!options.confirm && !(await askConfirm({ title: t('soc.leaveGroupTitle'), text: t('soc.leaveGroupText', { name: group ? group.name : t('soc.groupFallback'), owner: group && group.isOwner ? t('soc.leaveGroupOwner') : '' }), confirm: t('soc.leaveGroup') }))) return false;
     if (!(await socialCall('POST', '/v1/group/leave', { group: gid }))) return false;
     delete socialRt.groupCodes[gid];
     await refreshFriends({ quiet: true });
@@ -8594,7 +8847,7 @@
   async function kickGroupMember(gid, id, options = {}) {
     const group = socialGroup(gid);
     const member = group ? group.members.find((row) => row.id === id) : null;
-    if (!options.confirm && !(await askConfirm({ title: 'Aus der Gruppe entfernen?', text: `${SOC.display(member)} wird aus „${group ? group.name : 'der Gruppe'}“ entfernt.`, confirm: 'Entfernen', danger: true }))) return false;
+    if (!options.confirm && !(await askConfirm({ title: t('soc.kickGroupTitle'), text: t('soc.kickGroupText', { name: SOC.display(member), group: group ? group.name : t('soc.groupFallback') }), confirm: t('soc.remove'), danger: true }))) return false;
     if (!(await socialCall('POST', '/v1/group/kick', { group: gid, id }))) return false;
     await refreshFriends({ quiet: true });
     return true;
@@ -8604,7 +8857,7 @@
     const entry = currentItem();
     const ref = entry && window.CMShare ? window.CMShare.refOf(entry) : null;
     if (!ref) {
-      toast(entry ? 'Lokale Dateien und Radio lassen sich nicht teilen.' : 'Gerade läuft kein Song.');
+      toast(entry ? t('tst.cannotShare') : t('tst.noSong'));
       return false;
     }
     const data = await socialCall('POST', '/v1/group/track', { group: gid, ref });
@@ -8642,7 +8895,7 @@
       toast('Die Gruppen-Playlist ist noch leer.');
       return null;
     }
-    toast(`„${group.name}“ wird übernommen …`);
+    toast(t('tst.groupImporting', { name: group.name }));
     const refs = group.tracks.slice().reverse();
     const found = new Array(refs.length).fill(null);
     let next = 0;
@@ -8662,7 +8915,7 @@
     const playlist = createPlaylist(uniquePlaylistName(group.name, 'Gruppen-Playlist'));
     addToPlaylist(playlist.id, entries, { quiet: true });
     openPlaylist(playlist.id);
-    toast(`„${playlist.name}“ übernommen: ${entries.length} von ${refs.length} Titeln gefunden.`);
+    toast(t('tst.playlistImported', { name: playlist.name, found: entries.length, total: refs.length }));
     return { id: playlist.id, count: entries.length, total: refs.length };
   }
 
@@ -8675,48 +8928,54 @@
         const ranking = SOC.groupRanking(group.members)
           .map((row) => `<li class="${row.self ? 'self' : ''}">
             <span class="rv-rank">${row.rank}</span>
-            <span class="rv-who"><strong>${esc(row.name)}${row.self ? ' (du)' : ''}</strong> <span class="social-tag">· ${esc(row.tag)}</span>${row.owner ? ' <span class="chip">leitet</span>' : ''}
-              <small>${row.week ? `${esc(hoursMinutes(row.week.secs))} · ${row.week.plays.toLocaleString('de-DE')} Titel${row.week.artists.length ? ` · ${esc(row.week.artists[0])}` : ''}` : 'noch keine Wochenkarte'}</small></span>
-            ${group.isOwner && !row.self ? `<button class="icon-btn small" data-social="group-kick" data-gid="${esc(group.id)}" data-id="${esc(row.id)}" title="Aus der Gruppe entfernen" aria-label="${esc(row.name)} entfernen">×</button>` : ''}
+            <span class="rv-who"><strong>${esc(row.name)}${row.self ? ` ${t('soc.you')}` : ''}</strong> <span class="social-tag">· ${esc(row.tag)}</span>${row.owner ? ` <span class="chip">${t('soc.leads')}</span>` : ''}
+              <small>${row.week
+                ? t('soc.weekRow', {
+                    secs: esc(hoursMinutes(row.week.secs)),
+                    plays: row.week.plays.toLocaleString(CMI18n.locale()),
+                    artists: row.week.artists.length ? ` · ${esc(row.week.artists[0])}` : '',
+                  })
+                : t('soc.noWeek')}</small></span>
+            ${group.isOwner && !row.self ? `<button class="icon-btn small" data-social="group-kick" data-gid="${esc(group.id)}" data-id="${esc(row.id)}" title="${esc(t('soc.kickTitle'))}" aria-label="${esc(t('soc.removeName', { name: row.name }))}">×</button>` : ''}
           </li>`)
           .join('');
         const tracks = group.tracks
           .slice(0, 50)
           .map((track) => `<li class="social-friend">
-            <button class="social-listen-play" data-social="group-play" data-gid="${esc(group.id)}" data-rid="${track.rid}" title="Abspielen"><strong>${esc(track.ref.title)}</strong><small>${track.ref.artist ? `${esc(track.ref.artist)} · ` : ''}von ${esc(track.by.name)}</small></button>
-            ${group.isOwner || track.mine ? `<button class="icon-btn small" data-social="group-untrack" data-gid="${esc(group.id)}" data-rid="${track.rid}" title="Aus der Gruppen-Playlist entfernen" aria-label="Entfernen">×</button>` : ''}
+            <button class="social-listen-play" data-social="group-play" data-gid="${esc(group.id)}" data-rid="${track.rid}" title="${esc(t('soc.play'))}"><strong>${esc(track.ref.title)}</strong><small>${track.ref.artist ? `${esc(track.ref.artist)} · ` : ''}${t('soc.byName', { name: esc(track.by.name) })}</small></button>
+            ${group.isOwner || track.mine ? `<button class="icon-btn small" data-social="group-untrack" data-gid="${esc(group.id)}" data-rid="${track.rid}" title="${esc(t('soc.untrackTitle'))}" aria-label="${esc(t('soc.remove'))}">×</button>` : ''}
           </li>`)
           .join('');
-        const week = socialRt.groupWeek.replace(/^(\d{4})-W0?(\d+)$/, 'KW $2/$1');
+        const week = socialRt.groupWeek.replace(/^(\d{4})-W0?(\d+)$/, CMI18n.lang() === 'en' ? 'Wk $2/$1' : 'KW $2/$1');
         return `<div class="social-group" data-group="${esc(group.id)}">
           <div class="home-section-head"><h4>${esc(group.name)} <span class="muted small">· ${group.members.length}/30</span></h4>
             <span class="social-friend-actions">
-              <button class="btn ghost small" data-social="group-code" data-gid="${esc(group.id)}">Einladen</button>
-              <button class="btn ghost small" data-social="group-leave" data-gid="${esc(group.id)}">Verlassen</button>
+              <button class="btn ghost small" data-social="group-code" data-gid="${esc(group.id)}">${t('soc.inviteGroup')}</button>
+              <button class="btn ghost small" data-social="group-leave" data-gid="${esc(group.id)}">${t('soc.leaveGroup')}</button>
             </span></div>
-          ${code ? `<p class="small">Gruppencode <strong class="social-code-text">${esc(code.code)}</strong> · <a href="${esc(code.link)}" target="_blank" rel="noreferrer">Link</a> · gilt 24 Stunden für alle, die ihn bekommen.</p>` : ''}
-          <h5>Diese Woche${week ? ` · ${esc(week)}` : ''}</h5>
+          ${code ? `<p class="small">${t('soc.groupCode', { code: esc(code.code), link: esc(code.link) })}</p>` : ''}
+          <h5>${t('soc.thisWeek')}${week ? ` · ${esc(week)}` : ''}</h5>
           <ol class="rv-group-list">${ranking}</ol>
-          <div class="home-section-head"><h5>Gruppen-Playlist · ${group.tracks.length}/200</h5>
+          <div class="home-section-head"><h5>${t('soc.groupPlaylist', { count: group.tracks.length })}</h5>
             <span class="social-friend-actions">
-              <button class="btn ghost small" data-social="group-add" data-gid="${esc(group.id)}">Aktuellen Song hinzufügen</button>
-              ${group.tracks.length ? `<button class="btn ghost small" data-social="group-import" data-gid="${esc(group.id)}">Als Playlist übernehmen</button>` : ''}
+              <button class="btn ghost small" data-social="group-add" data-gid="${esc(group.id)}">${t('soc.addCurrent')}</button>
+              ${group.tracks.length ? `<button class="btn ghost small" data-social="group-import" data-gid="${esc(group.id)}">${t('soc.importPlaylist')}</button>` : ''}
             </span></div>
-          <ul class="social-list">${tracks || '<li class="muted small">Noch leer – füge den Song hinzu, der gerade läuft.</li>'}</ul>
+          <ul class="social-list">${tracks || `<li class="muted small">${t('soc.groupEmpty')}</li>`}</ul>
         </div>`;
       })
       .join('');
     return `<div class="panel social-groups">
-        <h3>Gruppen</h3>
-        <p class="muted small">Eure Wochenkarten aktualisieren sich von selbst, dazu gibt es eine gemeinsame Playlist. Beitreten geht nur per Gruppencode. Die Gruppe sieht deinen Namen und deine Wochenkarte (Hörzeit, Anzahl Titel, Top-3-Artists).</p>
+        <h3>${t('soc.groups')}</h3>
+        <p class="muted small">${t('soc.groupsHint')}</p>
         ${groups}
         <div class="rv-group-row" style="margin-top:10px">
-          <input id="social-group-name" type="text" maxlength="20" placeholder="Name für eine neue Gruppe" spellcheck="false" />
-          <button class="btn ghost small" data-social="group-create">Gruppe erstellen</button>
+          <input id="social-group-name" type="text" maxlength="20" placeholder="${esc(t('soc.newGroupPlaceholder'))}" spellcheck="false" />
+          <button class="btn ghost small" data-social="group-create">${t('soc.createGroup')}</button>
         </div>
         <div class="rv-group-row">
-          <input id="social-group-code" type="text" placeholder="Gruppencode oder Link (G1-…)" spellcheck="false" />
-          <button class="btn ghost small" data-social="group-join">Beitreten</button>
+          <input id="social-group-code" type="text" placeholder="${esc(t('soc.groupCodePlaceholder'))}" spellcheck="false" />
+          <button class="btn ghost small" data-social="group-join">${t('soc.join')}</button>
         </div>
       </div>`;
   }
@@ -8746,7 +9005,7 @@
   async function playFriend(id) {
     const friend = socialFriend(id);
     if (!friend || !friend.activity) {
-      toast('Dein Freund hört gerade nichts.');
+      toast(t('tst.friendSilent'));
       return false;
     }
     const ref = friend.activity.ref;
@@ -8764,13 +9023,13 @@
   async function reactToFriend(id, emoji) {
     if (!SOC.EMOJIS.includes(emoji)) return false;
     const ok = await socialCall('POST', '/v1/react', { to: id, emoji });
-    if (ok) toast(`${emoji} an ${SOC.display(socialFriend(id))} gesendet`);
+    if (ok) toast(t('soc.reactionSent', { emoji, name: SOC.display(socialFriend(id)) }));
     return Boolean(ok);
   }
 
   async function removeFriend(id, options = {}) {
     const friend = socialFriend(id);
-    if (!options.confirm && !(await askConfirm({ title: 'Freund entfernen?', text: `${SOC.display(friend)} verschwindet aus deiner Liste (und du aus der anderen). Ihr könnt euch später per Code wieder hinzufügen.`, confirm: 'Entfernen' }))) return false;
+    if (!options.confirm && !(await askConfirm({ title: t('soc.removeFriendTitle'), text: t('soc.removeFriendText', { name: SOC.display(friend) }), confirm: t('soc.remove') }))) return false;
     if (!(await socialCall('POST', '/v1/friend/remove', { id }))) return false;
     await refreshFriends({ quiet: true });
     return true;
@@ -8778,9 +9037,9 @@
 
   async function blockFriend(id, options = {}) {
     const friend = socialFriend(id);
-    if (!options.confirm && !(await askConfirm({ title: 'Blockieren?', text: `${SOC.display(friend)} wird sofort aus deiner Freundesliste entfernt und kann deine Codes nicht mehr nutzen. Die Person wird nicht benachrichtigt.`, confirm: 'Blockieren', danger: true }))) return false;
+    if (!options.confirm && !(await askConfirm({ title: t('soc.blockTitle'), text: t('soc.blockText', { name: SOC.display(friend) }), confirm: t('soc.block'), danger: true }))) return false;
     if (!(await socialCall('POST', '/v1/block', { id, block: true }))) return false;
-    toast(`${SOC.display(friend)} ist blockiert.`);
+    toast(t('soc.blockedToast', { name: SOC.display(friend) }));
     await refreshFriends({ quiet: true });
     return true;
   }
@@ -8797,13 +9056,13 @@
     let alsoBlock = Boolean(options.block);
     if (!reason) {
       const ok = await openDialog({
-        title: `${SOC.display(friend)} melden`,
+        title: t('soc.reportTitle', { name: SOC.display(friend) }),
         input: false,
-        confirm: 'Melden',
+        confirm: t('soc.report'),
         danger: true,
-        html: `<div class="social-report">${SOC.REPORT_REASONS.map((item, index) => `<label><input type="radio" name="social-reason" value="${item.id}" ${index ? '' : 'checked'} /> ${esc(item.label)}</label>`).join('')}
-          <label><input type="checkbox" id="social-report-block" checked /> Außerdem blockieren</label>
-          <p class="muted small">Nach drei Meldungen von verschiedenen Personen wird ein anstößiger Name automatisch durch einen Zufallsnamen ersetzt.</p></div>`,
+        html: `<div class="social-report">${SOC.reportReasons().map((item, index) => `<label><input type="radio" name="social-reason" value="${item.id}" ${index ? '' : 'checked'} /> ${esc(item.label)}</label>`).join('')}
+          <label><input type="checkbox" id="social-report-block" checked /> ${t('soc.reportBlock')}</label>
+          <p class="muted small">${t('soc.reportNote')}</p></div>`,
       });
       if (!ok) return false;
       const picked = document.querySelector('input[name="social-reason"]:checked');
@@ -8818,7 +9077,7 @@
   }
 
   async function deleteSocialAccount(options = {}) {
-    if (!options.confirm && !(await askConfirm({ title: 'Social-Konto löschen?', text: 'Dein Konto, dein Name, deine Freundesliste, Blockierungen, Codes, Aktivität und Reaktionen werden auf dem Server sofort gelöscht, der Schlüssel auf diesem PC ebenso. Das lässt sich nicht rückgängig machen.', confirm: 'Endgültig löschen', danger: true }))) return false;
+    if (!options.confirm && !(await askConfirm({ title: t('soc.deleteTitle'), text: t('soc.deleteText'), confirm: t('soc.deleteConfirm'), danger: true }))) return false;
     if (!(await socialCall('DELETE', '/v1/account', null))) return false;
     stopSocialTimers();
     roomForget();
@@ -8829,7 +9088,7 @@
     renderFriends();
     renderHomeFriends();
     updateFriendsCount();
-    toast('Dein Social-Konto ist gelöscht – auf dem Server und auf diesem PC.');
+    toast(t('tst.accountDeleted'));
     return true;
   }
 
@@ -8956,10 +9215,10 @@
   function socialListenCard(friend, compact, fresh) {
     const act = friend.activity;
     const ago = SOC.ago(act.at, Date.now() + socialRt.skew);
-    const emojis = SOC.EMOJIS.map((emoji) => `<button class="social-emoji" data-social="react" data-id="${esc(friend.id)}" data-emoji="${esc(emoji)}" title="Reagieren mit ${esc(emoji)}" aria-label="Reagieren mit ${esc(emoji)}">${emoji}</button>`).join('');
+    const emojis = SOC.EMOJIS.map((emoji) => `<button class="social-emoji" data-social="react" data-id="${esc(friend.id)}" data-emoji="${esc(emoji)}" title="${esc(t('soc.reactWith', { emoji }))}" aria-label="${esc(t('soc.reactWith', { emoji }))}">${emoji}</button>`).join('');
     if (compact) {
       return `<div class="social-listen compact">
-        <button class="social-listen-play" data-social="play" data-id="${esc(friend.id)}" title="Diesen Song abspielen">
+        <button class="social-listen-play" data-social="play" data-id="${esc(friend.id)}" title="${esc(t('soc.playSong'))}">
           ${socialCoverHtml(act.ref)}
           <span class="social-listen-text">
             <span class="social-who">${esc(friend.name)} <span class="social-tag">· ${esc(friend.tag)}</span>${act.playing ? SOCIAL_EQ : ''}</span>
@@ -8971,21 +9230,21 @@
       </div>`;
     }
     return `<article class="social-listen social-card${fresh ? ' is-new' : ''}" data-card="${esc(friend.id)}">
-        <button class="social-card-cover" data-social="play" data-id="${esc(friend.id)}" title="Mithören: „${esc(act.ref.title)}“ bei dir abspielen" aria-label="Mithören: ${esc(act.ref.title)}">
+        <button class="social-card-cover" data-social="play" data-id="${esc(friend.id)}" title="${esc(t('soc.listenAlongAction', { title: act.ref.title }))}" aria-label="${esc(t('soc.listenAlongAria', { title: act.ref.title }))}">
           ${socialCoverHtml(act.ref)}
-          <span class="social-card-badge">${act.playing ? `${SOCIAL_EQ} hört gerade` : 'zuletzt gehört'}</span>
+          <span class="social-card-badge">${act.playing ? `${SOCIAL_EQ} ${t('soc.hearingNow')}` : t('soc.lastHeard')}</span>
           <span class="social-card-play" aria-hidden="true">${ICONS.play || '▶'}</span>
         </button>
         <div class="social-card-body">
           <div class="social-card-who">
             ${socialAvatar(friend, 'listening')}
-            <span class="social-card-name"><strong>${esc(friend.name)}</strong> <span class="social-tag">· ${esc(friend.tag)}</span><small title="Zuletzt gemeldet" data-ago="${act.at}">${esc(ago)}</small></span>
-            <button class="icon-btn small social-more" data-social="menu" data-kind="friend" data-id="${esc(friend.id)}" title="Mehr" aria-label="Mehr zu ${esc(friend.name)}">⋯</button>
+            <span class="social-card-name"><strong>${esc(friend.name)}</strong> <span class="social-tag">· ${esc(friend.tag)}</span><small title="${esc(t('soc.lastReported'))}" data-ago="${act.at}">${esc(ago)}</small></span>
+            <button class="icon-btn small social-more" data-social="menu" data-kind="friend" data-id="${esc(friend.id)}" title="${esc(t('soc.more'))}" aria-label="${esc(t('soc.moreAbout', { name: friend.name }))}">⋯</button>
           </div>
           <strong class="social-card-title" title="${esc(act.ref.title)}">${esc(act.ref.title)}</strong>
           <span class="social-card-artist">${esc(act.ref.artist || '\u00a0')}</span>
           <div class="social-card-actions">
-            <button class="btn primary small" data-social="play" data-id="${esc(friend.id)}">Mithören</button>
+            <button class="btn primary small" data-social="play" data-id="${esc(friend.id)}">${t('soc.listenAlong')}</button>
             <div class="social-emojis">${emojis}</div>
           </div>
         </div>
@@ -8999,8 +9258,8 @@
     host.hidden = !live.length;
     host.innerHTML = live.length
       ? `<div class="home-section-head">
-          <div class="home-section-title"><h2>Freunde hören gerade</h2><span class="muted small">Antippen spielt den Song bei dir</span></div>
-          <button class="btn ghost small" data-social="open">Alle Freunde</button>
+          <div class="home-section-title"><h2>${t('soc.homeTitle')}</h2><span class="muted small">${t('soc.homeHint')}</span></div>
+          <button class="btn ghost small" data-social="open">${t('soc.allFriends')}</button>
         </div>
         <div class="social-listen-row">${live.slice(0, 8).map((friend) => socialListenCard(friend, true)).join('')}</div>`
       : '';
@@ -9037,46 +9296,54 @@
 
   function friendsHtml() {
     const info = socialRt.info || {};
-    const head = `<div class="page-head"><div><div class="eyebrow">Social · Beta</div><h2>Freunde</h2>
-      <p>Sieh, was deine Freunde gerade hören, und reagiere mit einem Emoji. Kontakt nur per Code – niemand kann dich suchen oder anschreiben.</p></div></div>`;
+    const head = `<div class="page-head"><div><div class="eyebrow">${t('soc.eyebrow')}</div><h2>${t('soc.title')}</h2>
+      <p>${t('soc.headText')}</p></div></div>`;
     if (!socialAvailable()) {
-      return `<div class="page narrow social-page">${head}<div class="panel"><p>Freunde gibt es vorerst nur in der Desktop-App.</p></div></div>`;
+      return `<div class="page narrow social-page">${head}<div class="panel"><p>${t('soc.onlyDesktop')}</p></div></div>`;
     }
     // Normal case: the built-in CleanMusic server, nothing to set. The address
     // field is only for developers (own worker / local test) and stays folded.
     const hostOf = (url) => String(url || '').replace(/^https?:\/\//, '');
     const serverStatus = info.custom
-      ? `<p class="social-server-status custom"><strong>Eigener Server:</strong> <code>${esc(hostOf(info.server))}</code></p>
-        <p class="muted small">Konto und Freundesliste liegen auf diesem Server, nicht beim CleanMusic-Server.${info.defaultServer ? ' <button class="btn ghost small" data-social="server-reset">Zurück zum CleanMusic-Server</button>' : ''}</p>`
+      ? `<p class="social-server-status custom">${t('soc.customServer', { host: esc(hostOf(info.server)) })}</p>
+        <p class="muted small">${t('soc.customText')}${
+          info.defaultServer
+            ? ` <button class="btn ghost small" data-social="server-reset">${t('soc.backToServer')}</button>`
+            : ''
+        }</p>`
       : info.server
-        ? `<p class="social-server-status ok">✓ Verbunden mit dem CleanMusic-Server <span class="muted small">(${esc(hostOf(info.server))})</span></p>
-        <p class="muted small">Hier musst du nichts einstellen.</p>`
+        ? `<p class="social-server-status ok">${t('soc.connected', { host: esc(hostOf(info.server)) })}</p>
+        <p class="muted small">${t('soc.nothingToSet')}</p>`
         : '';
     const serverPanel = `<div class="panel advanced-only social-server-panel">
-        <h3>Social-Server</h3>
+        <h3>${t('soc.serverPanel')}</h3>
         ${serverStatus}
         <details class="social-server-custom"${info.custom || !info.server ? ' open' : ''}>
-          <summary>Eigener Server (nur für Entwickler)</summary>
-          <p class="muted small">Nur nötig, wenn du einen eigenen Cloudflare Worker betreibst (siehe <code>server/social/README.md</code>) oder lokal testest (<code>http://127.0.0.1:8787</code>).${info.defaultServer ? ' Feld leeren und speichern = zurück zum CleanMusic-Server.' : ''}</p>
+          <summary>${t('soc.developer')}</summary>
+          <p class="muted small">${t('soc.developerText', {
+            reset: info.defaultServer ? t('soc.developerReset') : '',
+          })}</p>
           <div class="rv-group-row">
             <input id="social-server" type="url" placeholder="https://mein-server.example.workers.dev" value="${esc(info.custom ? info.server : '')}" spellcheck="false" />
-            <button class="btn ghost small" data-social="server">Speichern</button>
+            <button class="btn ghost small" data-social="server">${t('soc.save')}</button>
           </div>
         </details>
       </div>`;
     if (!info.server) {
       return `<div class="page narrow social-page">${head}
-        <div class="panel"><h3>Noch kein Social-Server</h3><p>Für Freunde braucht CleanMusic einen kleinen Server. Solange keiner eingetragen ist, bleibt Social aus – Playlist-Links und die Wochenkarte im Rückblick funktionieren trotzdem ohne Server.</p></div>
+        <div class="panel"><h3>${t('soc.noServerTitle')}</h3><p>${t('soc.noServerText')}</p></div>
         ${serverPanel.replace('advanced-only ', '')}</div>`;
     }
     if (!socialLocal.enabled) {
       return `<div class="page narrow social-page">${head}
         <div class="panel social-intro">
-          <h3>Social einschalten</h3>
+          <h3>${t('soc.enable')}</h3>
           ${socialIntroHtml(info.server.replace(/^https?:\/\//, ''))}
           <div class="row" style="margin-top:12px">
-            <button class="btn primary" data-social="enable" ${socialRt.busy ? 'disabled' : ''}>${socialRt.busy === 'setup' ? 'Wird eingerichtet …' : 'Social einschalten'}</button>
-            ${info.registered ? '<button class="btn ghost small danger" data-social="delete">Konto löschen</button>' : ''}
+            <button class="btn primary" data-social="enable" ${socialRt.busy ? 'disabled' : ''}>${
+              socialRt.busy === 'setup' ? t('soc.enableBusy') : t('soc.enable')
+            }</button>
+            ${info.registered ? `<button class="btn ghost small danger" data-social="delete">${t('soc.delete')}</button>` : ''}
           </div>
         </div>
         ${serverPanel}</div>`;
@@ -9089,23 +9356,23 @@
     const nameLocked = me && me.nameChangeAt > now;
     const code = socialRt.code && socialRt.code.expires > now ? socialRt.code : null;
     const tag = (person) => `<span class="social-tag">· ${esc(person.tag)}</span>`;
-    const more = (person, kind) => `<button class="icon-btn small social-more" data-social="menu" data-kind="${kind}" data-id="${esc(person.id)}" title="Mehr" aria-label="Mehr zu ${esc(person.name)}">⋯</button>`;
+    const more = (person, kind) => `<button class="icon-btn small social-more" data-social="menu" data-kind="${kind}" data-id="${esc(person.id)}" title="${esc(t('soc.more'))}" aria-label="${esc(t('soc.moreAbout', { name: person.name }))}">⋯</button>`;
 
     const freshRequests = new Set(SOC.freshKeys(socialFx.requests, socialRt.requests.map((row) => row.from.id)));
     const requestRows = socialRt.requests.map((request) => `<li class="social-friend social-request${freshRequests.has(request.from.id) ? ' is-new' : ''}">
         ${socialAvatar(request.from)}
         <span class="social-friend-name"><strong>${esc(request.from.name)}</strong> ${tag(request.from)}
-          <small>möchte mit dir befreundet sein · <span data-ago="${request.at}">${esc(SOC.ago(request.at, now))}</span></small></span>
+          <small>${t('soc.wantsFriend')} · <span data-ago="${request.at}">${esc(SOC.ago(request.at, now))}</span></small></span>
         <span class="social-friend-actions">
-          <button class="btn primary small" data-social="accept" data-id="${esc(request.from.id)}">Annehmen</button>
-          <button class="btn ghost small" data-social="decline" data-id="${esc(request.from.id)}">Ablehnen</button>
+          <button class="btn primary small" data-social="accept" data-id="${esc(request.from.id)}">${t('soc.accept')}</button>
+          <button class="btn ghost small" data-social="decline" data-id="${esc(request.from.id)}">${t('soc.decline')}</button>
           ${more(request.from, 'request')}
         </span>
       </li>`).join('');
     const requestsPanel = requestRows
       ? `<div class="panel social-requests">
-          <h3>Anfragen <span class="social-count">${socialRt.requests.length}</span></h3>
-          <p class="muted small">Erst wenn du annimmst, seid ihr Freunde. Ablehnen ist still – die Person erfährt es nicht.</p>
+          <h3>${t('soc.requests')} <span class="social-count">${socialRt.requests.length}</span></h3>
+          <p class="muted small">${t('soc.requestsHint')}</p>
           <ul class="social-list">${requestRows}</ul>
         </div>`
       : '';
@@ -9114,15 +9381,15 @@
     const freshCards = new Set(SOC.freshKeys(socialFx.cards, live.map(SOC.cardKey)));
     const livePanel = live.length
       ? `<div class="panel social-live">
-          <div class="home-section-head"><h3><span class="social-live-dot" aria-hidden="true"></span>Hört gerade <span class="muted small">· ${live.length}</span></h3>
-            <span class="muted small">„Mithören“ spielt den Song bei dir</span></div>
+          <div class="home-section-head"><h3><span class="social-live-dot" aria-hidden="true"></span>${t('soc.listening')} <span class="muted small">· ${live.length}</span></h3>
+            <span class="muted small">${t('soc.listenHint')}</span></div>
           <div class="social-cards">${live.map((friend) => socialListenCard(friend, false, freshCards.has(SOC.cardKey(friend)))).join('')}</div>
         </div>`
       : '';
     const others = sorted.filter((friend) => statusOf(friend) !== 'listening');
     const onlineCount = others.filter((friend) => statusOf(friend) === 'online').length;
     const friendRows = !socialRt.friends.length
-      ? '<li class="muted small social-empty">Noch keine Freunde. Erzeuge unten einen Freundescode und schick ihn an eine Person – sie schickt dir damit eine Anfrage.</li>'
+      ? `<li class="muted small social-empty">${t('soc.noFriends')}</li>`
       : others
           .map((friend) => {
             const status = statusOf(friend);
@@ -9132,29 +9399,29 @@
             <span class="social-friend-actions">${more(friend, 'friend')}</span>
           </li>`;
           })
-          .join('') || '<li class="muted small social-empty">Alle deine Freunde hören gerade etwas – siehe oben.</li>';
+          .join('') || `<li class="muted small social-empty">${t('soc.allListening')}</li>`;
     const quiet = socialRt.friends.length && !live.length
-      ? '<p class="muted small">Gerade hört niemand etwas. Freunde erscheinen oben als Karte, sobald sie „Meine Aktivität zeigen“ eingeschaltet haben und Musik läuft.</p>'
+      ? `<p class="muted small">${t('soc.nobody')}</p>`
       : '';
 
     const sentRows = socialRt.sent.map((row) => `<li class="social-friend compact">${socialAvatar(row.to)}
-        <span class="social-friend-name"><strong>${esc(row.to.name)}</strong> ${tag(row.to)}<small>wartet auf Bestätigung · ${esc(SOC.expiresIn(row.expires, now))}</small></span>
-        <span class="social-friend-actions"><button class="btn ghost small" data-social="withdraw" data-id="${esc(row.to.id)}">Zurückziehen</button></span></li>`).join('');
-    const reactions = socialRt.reactions.slice(0, 12).map((reaction) => `<li class="social-reaction${socialFx.reactionsAt >= 0 && reaction.at > socialFx.reactionsAt ? ' is-new' : ''}"><span class="social-big-emoji">${reaction.emoji}</span> <strong>${esc(reaction.from.name)}</strong> ${tag(reaction.from)}${reaction.title ? ` zu „${esc(reaction.title)}“` : ''} <small class="muted" data-ago="${reaction.at}">${esc(SOC.ago(reaction.at, now))}</small></li>`).join('');
+        <span class="social-friend-name"><strong>${esc(row.to.name)}</strong> ${tag(row.to)}<small>${t('soc.awaiting')} · ${esc(SOC.expiresIn(row.expires, now))}</small></span>
+        <span class="social-friend-actions"><button class="btn ghost small" data-social="withdraw" data-id="${esc(row.to.id)}">${t('soc.withdraw')}</button></span></li>`).join('');
+    const reactions = socialRt.reactions.slice(0, 12).map((reaction) => `<li class="social-reaction${socialFx.reactionsAt >= 0 && reaction.at > socialFx.reactionsAt ? ' is-new' : ''}"><span class="social-big-emoji">${reaction.emoji}</span> <strong>${esc(reaction.from.name)}</strong> ${tag(reaction.from)}${reaction.title ? t('soc.aboutTitle', { title: esc(reaction.title) }) : ''} <small class="muted" data-ago="${reaction.at}">${esc(SOC.ago(reaction.at, now))}</small></li>`).join('');
     const blocked = socialRt.blocked.map((person) => `<li class="social-friend"><span class="social-friend-name"><strong>${esc(person.name)}</strong> ${tag(person)}</span>
-        <span class="social-friend-actions"><button class="btn ghost small" data-social="unblock" data-id="${esc(person.id)}">Freigeben</button></span></li>`).join('');
+        <span class="social-friend-actions"><button class="btn ghost small" data-social="unblock" data-id="${esc(person.id)}">${t('soc.unblock')}</button></span></li>`).join('');
     const chip = (on, yes, no) => `<span class="chip social-chip${on ? ' on' : ''}">${on ? yes : no}</span>`;
-    const presenceNote = socialRt.features.presence ? '' : ' <em>(Dein Social-Server kennt das noch nicht.)</em>';
+    const presenceNote = socialRt.features.presence ? '' : ` <em>${t('soc.presenceOld').trim()}</em>`;
     return `<div class="page narrow social-page">${head}
       <div class="panel social-me-bar">
         ${me ? socialAvatar(me, socialLocal.showOnline ? 'online' : '') : ''}
         <div class="social-me-text">
-          <div class="social-me">${me ? `<strong>${esc(me.name)}</strong> ${tag(me)}${me.random ? ' <span class="chip">Zufallsname</span>' : ''}` : '<span class="muted">wird geladen …</span>'}</div>
-          <div class="social-chips">${chip(socialLocal.showActivity, 'Aktivität sichtbar', 'Aktivität privat')}${chip(socialLocal.showOnline, 'Online sichtbar', 'Online verborgen')}</div>
+          <div class="social-me">${me ? `<strong>${esc(me.name)}</strong> ${tag(me)}${me.random ? ` <span class="chip">${t('soc.randomName')}</span>` : ''}` : `<span class="muted">${t('soc.loading')}</span>`}</div>
+          <div class="social-chips">${chip(socialLocal.showActivity, t('soc.activityVisible'), t('soc.activityPrivate'))}${chip(socialLocal.showOnline, t('soc.onlineVisible'), t('soc.onlineHidden'))}</div>
         </div>
         <div class="social-me-actions">
-          <button class="btn primary small" data-social="code">Freund einladen</button>
-          <button class="btn ghost small" data-social="goto-settings">Einstellungen</button>
+          <button class="btn primary small" data-social="code">${t('soc.invite')}</button>
+          <button class="btn ghost small" data-social="goto-settings">${t('soc.settings')}</button>
         </div>
       </div>
 
@@ -9162,30 +9429,34 @@
 
       ${livePanel}
 
-      ${reactions ? `<div class="panel social-reactions"><h3>Reaktionen an dich</h3><ul class="social-list">${reactions}</ul></div>` : ''}
+      ${reactions ? `<div class="panel social-reactions"><h3>${t('soc.reactionsTitle')}</h3><ul class="social-list">${reactions}</ul></div>` : ''}
 
       <div class="panel social-all">
-        <div class="home-section-head"><h3>Freunde · ${socialRt.friends.length}/200${onlineCount ? ` <span class="chip social-chip on">${onlineCount} online</span>` : ''}</h3><button class="btn ghost small" data-social="refresh">Aktualisieren</button></div>
+        <div class="home-section-head"><h3>${t('soc.friendsCount', { count: socialRt.friends.length })}${
+          onlineCount ? ` <span class="chip social-chip on">${t('soc.onlineCount', { count: onlineCount })}</span>` : ''
+        }</h3><button class="btn ghost small" data-social="refresh">${t('soc.refresh')}</button></div>
         ${quiet}
         <ul class="social-list">${friendRows}</ul>
         ${socialRt.error ? `<p class="muted small">${esc(socialRt.error)}</p>` : ''}
       </div>
 
       <div class="panel" id="social-add">
-        <h3>Freund hinzufügen</h3>
-        <p class="muted small">Ein Code gilt 24 Stunden für eine Person. Schick ihn per WhatsApp, Discord &amp; Co. – oder lass den QR-Code scannen. Wer ihn einlöst, schickt dir eine Anfrage; erst wenn du annimmst, seid ihr Freunde.</p>
+        <h3>${t('soc.addTitle')}</h3>
+        <p class="muted small">${t('soc.addHint')}</p>
         <div class="row">
-          <button class="btn primary small" data-social="code">Freundescode erzeugen</button>
-          ${code ? '<button class="btn ghost small" data-social="copy-code">Nochmal kopieren</button><button class="btn ghost small" data-social="revoke">Codes widerrufen</button>' : ''}
+          <button class="btn primary small" data-social="code">${t('soc.createCode')}</button>
+          ${code ? `<button class="btn ghost small" data-social="copy-code">${t('soc.copyCode')}</button><button class="btn ghost small" data-social="revoke">${t('soc.revoke')}</button>` : ''}
         </div>
-        ${code ? `<div class="social-code">${code.qr ? `<img src="${esc(code.qr)}" alt="QR-Code für den Freundescode" width="132" height="132" />` : ''}
+        ${code ? `<div class="social-code">${code.qr ? `<img src="${esc(code.qr)}" alt="${esc(t('soc.qrAlt'))}" width="132" height="132" />` : ''}
           <div><strong class="social-code-text">${esc(code.code)}</strong><p class="small"><a href="${esc(code.link)}" target="_blank" rel="noreferrer">${esc(code.link)}</a></p>
-          <p class="muted small">Gültig bis ${esc(new Date(code.expires).toLocaleString('de-DE', { weekday: 'short', hour: '2-digit', minute: '2-digit' }))}.${code.requests ? '' : ' Dein Server kennt noch keine Anfragen – wer den Code einlöst, ist sofort dein Freund.'}</p></div></div>` : ''}
+          <p class="muted small">${t('soc.validUntil', {
+            time: esc(new Date(code.expires).toLocaleString(CMI18n.locale(), { weekday: 'short', hour: '2-digit', minute: '2-digit' })),
+          })}${code.requests ? '' : t('soc.noRequestsYet')}</p></div></div>` : ''}
         <div class="rv-group-row" style="margin-top:10px">
-          <input id="social-redeem" type="text" placeholder="Code oder Link einfügen (F1-…)" spellcheck="false" />
-          <button class="btn ghost small" data-social="redeem">Hinzufügen</button>
+          <input id="social-redeem" type="text" placeholder="${esc(t('soc.redeemPlaceholder'))}" spellcheck="false" />
+          <button class="btn ghost small" data-social="redeem">${t('soc.redeem')}</button>
         </div>
-        ${sentRows ? `<h4 class="social-sub">Gesendete Anfragen</h4><ul class="social-list">${sentRows}</ul>` : ''}
+        ${sentRows ? `<h4 class="social-sub">${t('soc.sentTitle')}</h4><ul class="social-list">${sentRows}</ul>` : ''}
       </div>
 
       ${roomPanelHtml()}
@@ -9193,36 +9464,49 @@
       ${groupsPanelHtml()}
 
       <div class="panel social-me-panel" id="social-settings">
-        <h3>Du &amp; Privatsphäre</h3>
-        <p class="muted small">Namen sind nicht eindeutig – das Kürzel hinter dem Punkt kommt aus deinem Schlüssel und lässt sich nicht nachmachen.</p>
+        <h3>${t('soc.youPrivacy')}</h3>
+        <p class="muted small">${t('soc.privacyHint')}</p>
         <div class="rv-group-row">
-          <input id="social-name" type="text" maxlength="20" placeholder="Eigener Name (3–20 Zeichen)" spellcheck="false" ${nameLocked ? 'disabled' : ''} />
-          <button class="btn primary small" data-social="name" ${nameLocked ? 'disabled' : ''}>Speichern</button>
-          <button class="btn ghost small" data-social="random">Neuer Zufallsname</button>
+          <input id="social-name" type="text" maxlength="20" placeholder="${esc(t('soc.namePlaceholder'))}" spellcheck="false" ${nameLocked ? 'disabled' : ''} />
+          <button class="btn primary small" data-social="name" ${nameLocked ? 'disabled' : ''}>${t('soc.save')}</button>
+          <button class="btn ghost small" data-social="random">${t('soc.newRandom')}</button>
         </div>
-        <p class="muted small" id="social-name-msg">${esc(socialRt.nameMsg || (nameLocked ? `Eigenen Namen wieder ändern ab ${new Date(me.nameChangeAt).toLocaleString('de-DE', { weekday: 'short', hour: '2-digit', minute: '2-digit' })}.` : 'Buchstaben, Ziffern, Leerzeichen und . _ - · einmal pro Tag änderbar.'))}</p>
+        <p class="muted small" id="social-name-msg">${esc(
+          socialRt.nameMsg ||
+            (nameLocked
+              ? t('soc.nameLocked', {
+                  time: new Date(me.nameChangeAt).toLocaleString(CMI18n.locale(), {
+                    weekday: 'short',
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  }),
+                })
+              : t('soc.nameHint'))
+        )}</p>
         <label class="toggle-row">
-          <span><strong>Meine Aktivität zeigen</strong><small>Deine Freunde sehen Titel und Artist des Songs, der gerade läuft (verfällt nach 10 Minuten). Lokale Dateien und Radio werden nie geteilt.</small></span>
+          <span><strong>${t('soc.showActivityTitle')}</strong><small>${t('soc.showActivityText')}</small></span>
           <input type="checkbox" id="social-show-activity" ${socialLocal.showActivity ? 'checked' : ''} />
         </label>
         <label class="toggle-row">
-          <span><strong>Mir online zeigen</strong><small>Deine Freunde sehen, wenn CleanMusic bei dir in den letzten Minuten aktiv war. Der Server merkt sich dafür nur einen auf die Minute gerundeten Zeitpunkt – und nur, solange der Schalter an ist.${presenceNote}</small></span>
+          <span><strong>${t('soc.showOnlineTitle')}</strong><small>${t('soc.showOnlineText', {
+            note: presenceNote,
+          })}</small></span>
           <input type="checkbox" id="social-show-online" ${socialLocal.showOnline ? 'checked' : ''} ${socialRt.features.presence ? '' : 'disabled'} />
         </label>
         <label class="toggle-row">
-          <span><strong>Melden, wenn Freunde online kommen</strong><small>Kurze Meldung „… ist jetzt online“ – höchstens einmal pro Freund in 30 Minuten, nie beim Start.</small></span>
+          <span><strong>${t('soc.onlineToastsTitle')}</strong><small>${t('soc.onlineToastsText')}</small></span>
           <input type="checkbox" id="social-online-toasts" ${socialLocal.onlineToasts ? 'checked' : ''} />
         </label>
       </div>
 
-      ${blocked ? `<div class="panel"><h3>Blockiert</h3><ul class="social-list">${blocked}</ul></div>` : ''}
+      ${blocked ? `<div class="panel"><h3>${t('soc.blocked')}</h3><ul class="social-list">${blocked}</ul></div>` : ''}
 
       <div class="panel">
-        <h3>Konto</h3>
-        <p class="muted small">Gespeichert auf ${esc(info.server)}. <a href="${SOCIAL_PRIVACY_URL}" target="_blank" rel="noreferrer">Was wird wie lange gespeichert?</a></p>
+        <h3>${t('soc.account')}</h3>
+        <p class="muted small">${t('soc.accountText', { server: esc(info.server) })} <a href="${SOCIAL_PRIVACY_URL}" target="_blank" rel="noreferrer">${t('soc.privacyLink')}</a></p>
         <div class="row">
-          <button class="btn ghost small" data-social="disable">Social ausschalten</button>
-          <button class="btn ghost small danger" data-social="delete">Konto löschen</button>
+          <button class="btn ghost small" data-social="disable">${t('soc.disable')}</button>
+          <button class="btn ghost small danger" data-social="delete">${t('soc.delete')}</button>
         </div>
       </div>
       ${serverPanel}
@@ -9285,12 +9569,12 @@
           createFriendCode();
           break;
         case 'copy-code':
-          if (socialRt.code) toast((await bridge.copyText(`${socialRt.code.link}\n${socialRt.code.code}`)) ? 'Freundescode kopiert.' : 'Kopieren nicht möglich');
+          if (socialRt.code) toast((await bridge.copyText(`${socialRt.code.link}\n${socialRt.code.code}`)) ? t('tst.friendCodeCopied') : t('tst.copyNotPossible'));
           break;
         case 'revoke':
           if (await socialCall('POST', '/v1/friend-code', { revoke: true })) {
             socialRt.code = null;
-            toast('Alle offenen Freundescodes sind ungültig.');
+            toast(t('tst.codesRevoked'));
             renderFriends();
           }
           break;
@@ -9368,7 +9652,7 @@
           break;
         }
         case 'room-copy':
-          if (roomLocal.code) toast((await bridge.copyText(roomInviteText(roomLocal.code))) ? 'Einladung kopiert.' : 'Kopieren nicht möglich');
+          if (roomLocal.code) toast((await bridge.copyText(roomInviteText(roomLocal.code))) ? t('tst.inviteCopied') : t('tst.copyNotPossible'));
           break;
         case 'room-leave':
           leaveRoom();
@@ -9422,7 +9706,7 @@
         const message = $('#social-name-msg');
         if (!message || !field.value.trim()) return;
         const check = await bridge.socialNameCheck(field.value);
-        message.textContent = check && check.ok ? `„${check.name}“ ist möglich.` : (check && check.reason) || '';
+        message.textContent = check && check.ok ? t('soc.nameOk', { name: check.name }) : (check && check.reason) || '';
       }, 250);
     });
     document.addEventListener('change', (event) => {
@@ -9616,7 +9900,7 @@
       roomRt.missingAt = Date.now();
       if (roomRt.missingToast !== key) {
         roomRt.missingToast = key;
-        toast(`„${ref.title}“ wurde bei dir nicht gefunden – der Raum läuft weiter.`);
+        toast(t('tst.roomTitleMissing', { title: ref.title }));
       }
       renderRoomViews();
       return false;
@@ -9729,9 +10013,7 @@
   function setRoomPreviewOnly(on) {
     roomLocal.previewOnly = Boolean(on);
     persistRoomLocal();
-    toast(roomLocal.previewOnly
-      ? 'Im Raum laufen nur 30-s-Vorschauen – alle können ohne Plugin mithören. Gilt ab dem nächsten Titel.'
-      : 'Im Raum sind wieder volle Titel über dein Plugin möglich.');
+    toast(roomLocal.previewOnly ? t('soc.roomPreviewOn') : t('soc.roomPreviewOff'));
     renderRoomViews();
   }
 
@@ -9739,7 +10021,7 @@
     if (!roomRt.room || !roomRt.room.isHost) return false;
     const result = await bridge.socialRoom('send', { t: 'jam', on: Boolean(on) });
     if (!result || !result.ok) {
-      toast((result && result.message) || 'Der Social-Server kennt den Jam noch nicht – bitte aktualisieren.');
+      toast((result && result.message) || t('soc.jamUnknown'));
       return false;
     }
     return true;
@@ -9771,7 +10053,7 @@
     }
     if (!ref) {
       roomRt.addError = 'nicht-teilbar';
-      toast('Dieser Titel lässt sich nicht teilen (lokale Datei oder Radio).');
+      toast(t('tst.cannotShareTitle'));
       return false;
     }
     const result = await bridge.socialRoom('send', { t: 'add', ref });
@@ -9868,7 +10150,7 @@
   function roomStopFollowing() {
     if (!roomRt.following) return;
     roomRt.following = false;
-    toast('Du hörst jetzt selbst. „Wieder synchron“ holt dich zum Host zurück.');
+    toast(t('tst.listeningSelf'));
     renderRoomViews();
   }
 
@@ -9975,24 +10257,24 @@
     if (result && result.ok) return result.data || {};
     if (result && result.error === 'unbekannt') {
       roomRt.supported = false;
-      if (!options.quiet) toast('Gemeinsam hören braucht ein Update des Social-Servers – bald verfügbar.');
-    } else if (!options.quiet) toast((result && result.message) || 'Das hat nicht geklappt.');
+      if (!options.quiet) toast(t('tst.roomNeedsUpdate'));
+    } else if (!options.quiet) toast((result && result.message) || t('soc.roomFailed'));
     return null;
   }
 
   function roomInviteText(code) {
-    return `🎧 Hör mit mir in CleanMusic! Raum öffnen oder Code eingeben (bis zu 20 Leute):\n${SOC.friendLink(code)}\n${code}`;
+    return t('soc.roomInviteText', { link: SOC.friendLink(code), code });
   }
 
   async function createRoom(options = {}) {
     if (!roomAvailable()) return null;
     if (!socialLocal.enabled && !(await enableSocial({ confirm: options.confirm }))) return null;
-    if (roomRt.room && !options.confirm && !(await askConfirm({ title: 'Neuen Raum starten?', text: 'Du verlässt dafür deinen jetzigen Raum.', confirm: 'Neuer Raum' }))) return null;
+    if (roomRt.room && !options.confirm && !(await askConfirm({ title: t('soc.newRoomTitle'), text: t('soc.newRoomText'), confirm: t('soc.newRoomConfirm') }))) return null;
     const data = await roomCall('POST', '/v1/room', {});
     if (!data || !data.room || !SOC.ROOM_CODE_RE.test(String(data.code || ''))) return null;
     const room = roomEnter(data.room, data.code);
     const copied = await bridge.copyText(roomInviteText(data.code));
-    toast(copied ? 'Raum gestartet – Einladung kopiert. Was du jetzt abspielst, läuft bei allen.' : 'Raum gestartet.');
+    toast(copied ? t('tst.roomStartedCopied') : t('tst.roomStarted'));
     if (state.view !== 'friends') showView('friends');
     return room ? { id: room.id, code: data.code } : null;
   }
@@ -10000,18 +10282,18 @@
   async function joinRoomCode(text, options = {}) {
     const code = SOC ? SOC.parseRoomCode(text) : '';
     if (!code) {
-      toast('Das ist kein gültiger Raumcode (R1-XXXX-XXXX-XXXX).');
+      toast(t('tst.badRoomCode'));
       return null;
     }
     if (!roomAvailable()) {
-      toast('Gemeinsam hören gibt es vorerst nur in der Desktop-App.');
+      toast(t('tst.roomDesktopOnly'));
       return null;
     }
     if (!options.confirm) {
       const ok = await askConfirm({
-        title: 'Gemeinsam hören?',
-        text: `Mit dem Code ${code} trittst du einem Raum bei. Der Host bestimmt, was läuft – dein CleanMusic sucht dieselben Songs und spielt sie selbst ab. Alle im Raum sehen deinen Namen. Kein Chat, nur Emoji-Reaktionen.`,
-        confirm: 'Beitreten',
+        title: t('soc.joinRoomTitle'),
+        text: t('soc.joinRoomText', { code }),
+        confirm: t('soc.roomJoin'),
       });
       if (!ok) return null;
     }
@@ -10024,7 +10306,7 @@
       delete field.dataset.touched;
     }
     const room = roomEnter(data.room, code);
-    toast(data.already ? 'Du bist schon in diesem Raum.' : `Du hörst jetzt mit ${roomHostName()}.`);
+    toast(data.already ? t('tst.alreadyInRoom') : t('tst.listeningWith', { name: roomHostName() }));
     if (state.view !== 'friends') showView('friends');
     return room;
   }
@@ -10034,19 +10316,19 @@
     const host = roomRt.room.isHost;
     if (!options.confirm) {
       const ok = await askConfirm(options.close
-        ? { title: 'Raum für alle beenden?', text: 'Der Raum schließt sofort, der Code gilt nicht mehr.', confirm: 'Beenden', danger: true }
-        : { title: 'Raum verlassen?', text: host ? 'Der Raum bleibt offen – das älteste Mitglied wird Host.' : 'Du hörst danach wieder für dich.', confirm: 'Verlassen' });
+        ? { title: t('soc.closeRoomTitle'), text: t('soc.closeRoomText'), confirm: t('soc.endRoom'), danger: true }
+        : { title: t('soc.leaveRoomTitle'), text: host ? t('soc.leaveRoomHostText') : t('soc.leaveRoomGuestText'), confirm: t('soc.roomLeave') });
       if (!ok) return false;
     }
     const data = await roomCall('POST', '/v1/room/leave', options.close ? { close: true } : {}, { quiet: true });
-    roomForget(data && data.closed ? 'Raum beendet.' : 'Du hast den Raum verlassen.');
+    roomForget(data && data.closed ? t('soc.roomEnded') : t('soc.roomLeft'));
     return true;
   }
 
   async function kickRoomMember(id, options = {}) {
     const member = roomRt.room ? roomRt.room.members.find((row) => row.id === id) : null;
     if (!member) return false;
-    if (!options.confirm && !(await askConfirm({ title: 'Aus dem Raum entfernen?', text: `${SOC.display(member)} fliegt raus und kann mit diesem Code nicht wieder rein.`, confirm: 'Entfernen', danger: true }))) return false;
+    if (!options.confirm && !(await askConfirm({ title: t('soc.kickRoomTitle'), text: t('soc.kickRoomText', { name: SOC.display(member) }), confirm: t('soc.remove'), danger: true }))) return false;
     return Boolean(await roomCall('POST', '/v1/room/kick', { id }));
   }
 
@@ -10085,12 +10367,12 @@
 
   function roomCloseMessage(reason) {
     return {
-      raus: 'Der Host hat dich aus dem Raum entfernt.',
-      host: 'Der Host hat den Raum beendet.',
-      'kein-host': 'Der Raum ist zu – der Host war 30 Minuten weg.',
-      leer: 'Der Raum ist zu.',
-      alt: 'Der Raum ist zu.',
-      weg: 'Der Raum ist zu.',
+      raus: t('soc.roomReasonKicked'),
+      host: t('soc.roomReasonClosed'),
+      'kein-host': t('soc.roomReasonNoHost'),
+      leer: t('soc.roomReasonGone'),
+      alt: t('soc.roomReasonGone'),
+      weg: t('soc.roomReasonGone'),
     }[reason] || '';
   }
 
@@ -10145,7 +10427,7 @@
       roomRt.room.isHost = Boolean(myId) && roomRt.room.host === myId;
       roomRt.room.members = SOC.roomMembers(data.members, roomRt.room.host, myId);
       if (roomRt.room.isHost && !wasHost) {
-        toast('Du bist jetzt Host – was du abspielst, läuft bei allen.');
+        toast(t('tst.nowHost'));
         roomRt.lastSent = null;
         applyRoomQueue();
         roomHostTick(true);
@@ -10192,36 +10474,41 @@
     const room = roomRt.room;
     if (!room) {
       return `<div class="panel social-room">
-          <h3>Gemeinsam hören</h3>
-          <p class="muted small">Starte einen Raum und schick den Code an bis zu 19 Leute. Du bestimmst, was läuft – jedes Gerät sucht die Songs und spielt sie selbst ab (volle Titel sekundengenau, Vorschauen ungefähr). Volle Titel brauchen auf jedem Gerät ein Quellen-Plugin; ohne Plugin läuft die 30-s-Vorschau. Kein Chat, nur Emoji-Reaktionen; lokale Dateien und Radio werden nie geteilt.</p>
-          <div class="row"><button class="btn primary small" data-social="room-create">Raum starten</button></div>
+          <h3>${t('soc.roomTitle')}</h3>
+          <p class="muted small">${t('soc.roomIntro')}</p>
+          <div class="row"><button class="btn primary small" data-social="room-create">${t('soc.roomCreate')}</button></div>
           <div class="rv-group-row" style="margin-top:10px">
-            <input id="social-room-code" type="text" placeholder="Raumcode oder Link (R1-…)" spellcheck="false" />
-            <button class="btn ghost small" data-social="room-join">Beitreten</button>
+            <input id="social-room-code" type="text" placeholder="${esc(t('soc.roomCodePlaceholder'))}" spellcheck="false" />
+            <button class="btn ghost small" data-social="room-join">${t('soc.roomJoin')}</button>
           </div>
         </div>`;
     }
     const st = roomRt.state;
-    const statusText = { open: 'verbunden', connecting: 'verbindet …', retry: 'Verbindung weg – neuer Versuch …', off: 'getrennt' }[roomRt.status] || roomRt.status;
+    const statusText = {
+      open: t('soc.roomOpen'),
+      connecting: t('soc.roomConnecting'),
+      retry: t('soc.roomRetry'),
+      off: t('soc.roomOff'),
+    }[roomRt.status] || roomRt.status;
     const role = room.isHost
-      ? 'Du bist Host – was du abspielst, läuft bei allen im Raum.'
+      ? t('soc.roomHost')
       : roomRt.following
-        ? `Du hörst mit ${esc(roomHostName())}.`
-        : 'Du hörst gerade selbst.';
+        ? t('soc.roomFollowing', { name: esc(roomHostName()) })
+        : t('soc.roomSelf');
     const now = st && st.ref
-      ? `<p class="social-room-now">${st.playing ? '▶' : '❚❚'} <strong>${esc(st.ref.title)}</strong>${st.ref.artist ? ` <span class="muted">· ${esc(st.ref.artist)}</span>` : ''}${roomRt.missingKey && roomRt.missingKey === SOC.refKey(st.ref) ? ' <span class="muted small">(bei dir nicht gefunden)</span> <button class="btn ghost small" data-social="room-retry">Erneut suchen</button>' : ''}</p>`
-      : `<p class="muted small">${st ? 'Der Host spielt gerade etwas, das sich nicht teilen lässt (lokale Datei oder Radio).' : 'Noch läuft nichts im Raum.'}</p>`;
+      ? `<p class="social-room-now">${st.playing ? '▶' : '❚❚'} <strong>${esc(st.ref.title)}</strong>${st.ref.artist ? ` <span class="muted">· ${esc(st.ref.artist)}</span>` : ''}${roomRt.missingKey && roomRt.missingKey === SOC.refKey(st.ref) ? ` <span class="muted small">${t('soc.roomMissing')}</span> <button class="btn ghost small" data-social="room-retry">${t('soc.roomSearchAgain')}</button>` : ''}</p>`
+      : `<p class="muted small">${st ? t('soc.roomHostSilent') : t('soc.roomNothing')}</p>`;
     const previewHint = !room.isHost && st && st.full && !roomPlayer().full
-      ? '<p class="muted small">Du hörst die 30-s-Vorschau – für den vollen Titel braucht dein CleanMusic ein passendes Quellen-Plugin.</p>'
+      ? `<p class="muted small">${t('soc.roomPreviewHint')}</p>`
       : '';
     const members = room.members
       .map((member) => `<li class="social-friend${member.online ? '' : ' offline'}">
-          <span class="social-friend-name"><strong>${esc(member.name)}${member.self ? ' (du)' : ''}</strong> <span class="social-tag">· ${esc(member.tag)}</span>${member.host ? ' <span class="chip">Host</span>' : ''}
-            <small>${member.online ? 'ist da' : 'gerade weg'}</small></span>
-          ${room.isHost && !member.self ? `<span class="social-friend-actions"><button class="icon-btn small" data-social="room-kick" data-id="${esc(member.id)}" title="Aus dem Raum entfernen" aria-label="${esc(member.name)} entfernen">×</button></span>` : ''}
+          <span class="social-friend-name"><strong>${esc(member.name)}${member.self ? ` ${t('soc.you')}` : ''}</strong> <span class="social-tag">· ${esc(member.tag)}</span>${member.host ? ' <span class="chip">Host</span>' : ''}
+            <small>${member.online ? t('soc.roomHere') : t('soc.roomAway')}</small></span>
+          ${room.isHost && !member.self ? `<span class="social-friend-actions"><button class="icon-btn small" data-social="room-kick" data-id="${esc(member.id)}" title="${esc(t('soc.roomKick'))}" aria-label="${esc(t('soc.removeName', { name: member.name }))}">×</button></span>` : ''}
         </li>`)
       .join('');
-    const emojis = SOC.EMOJIS.map((emoji) => `<button class="social-emoji" data-social="room-react" data-emoji="${esc(emoji)}" title="An alle im Raum: ${esc(emoji)}" aria-label="Reaktion ${esc(emoji)}">${emoji}</button>`).join('');
+    const emojis = SOC.EMOJIS.map((emoji) => `<button class="social-emoji" data-social="room-react" data-emoji="${esc(emoji)}" title="${esc(t('soc.roomReact', { emoji }))}" aria-label="${esc(t('soc.roomReaction', { emoji }))}">${emoji}</button>`).join('');
     const reactions = roomRt.reactions.map((reaction) => `<span class="social-room-react" title="${esc(reaction.from.name)}">${reaction.emoji} <small>${esc(reaction.from.name)}</small></span>`).join('');
     const code = roomLocal.room === room.id ? roomLocal.code : '';
     const jamRows = roomRt.queue
@@ -10229,49 +10516,49 @@
         const mine = item.by.id === socialMyId();
         const note = room.isHost
           ? roomRt.jamMissing.has(item.rid)
-            ? ' · bei dir nicht gefunden'
+            ? t('soc.roomQueueMissing')
             : roomRt.jamApplied.has(item.rid)
-              ? ' · kommt als Nächstes'
-              : ' · wird geladen …'
-          : ' · vom Host gleich gespielt';
+              ? t('soc.roomQueueNext')
+              : t('soc.roomQueueLoading')
+          : t('soc.roomQueueHostPlays');
         return `<li class="social-room-queue-item">
             <span class="social-friend-name"><strong>${esc(item.ref.title)}</strong>${item.ref.artist ? ` <span class="social-tag">· ${esc(item.ref.artist)}</span>` : ''}
-              <small>von ${esc(SOC.display(item.by))}${note}</small></span>
-            ${room.isHost || mine ? `<span class="social-friend-actions"><button class="icon-btn small" data-social="room-unqueue" data-rid="${esc(item.rid)}" title="Aus der Warteschlange entfernen" aria-label="Aus der Warteschlange entfernen">×</button></span>` : ''}
+              <small>${t('soc.roomQueueBy', { name: esc(SOC.display(item.by)) })}${note}</small></span>
+            ${room.isHost || mine ? `<span class="social-friend-actions"><button class="icon-btn small" data-social="room-unqueue" data-rid="${esc(item.rid)}" title="${esc(t('soc.roomQueueRemove'))}" aria-label="${esc(t('soc.roomQueueRemove'))}">×</button></span>` : ''}
           </li>`;
       })
       .join('');
     const jamPanel = room.supportsJam
       ? `<div class="social-room-jam">
-          <div class="home-section-head"><h4>Jam <span class="muted small">· ${roomRt.queue.length}/${SOC.ROOM_MAX_QUEUE}</span></h4>
-            ${room.isHost ? `<button class="btn ${roomRt.jam ? 'ghost' : 'primary'} small" data-social="room-jam" data-on="${roomRt.jam ? '0' : '1'}">${roomRt.jam ? 'Jam beenden' : 'Jam starten'}</button>` : ''}</div>
+          <div class="home-section-head"><h4>${t('soc.roomJam')} <span class="muted small">· ${roomRt.queue.length}/${SOC.ROOM_MAX_QUEUE}</span></h4>
+            ${room.isHost ? `<button class="btn ${roomRt.jam ? 'ghost' : 'primary'} small" data-social="room-jam" data-on="${roomRt.jam ? '0' : '1'}">${roomRt.jam ? t('soc.roomJamEnd') : t('soc.roomJamStart')}</button>` : ''}</div>
           ${roomRt.jam
-            ? `<p class="muted small">${room.isHost ? 'Alle im Raum können Titel in die gemeinsame Warteschlange legen. Du spielst sie wie gewohnt ab.' : 'Du kannst Titel in die gemeinsame Warteschlange legen – der Host spielt sie ab.'}</p>
+            ? `<p class="muted small">${room.isHost ? t('soc.roomJamHost') : t('soc.roomJamGuest')}</p>
               <div class="rv-group-row">
-                <input id="social-room-add" type="text" maxlength="200" placeholder="Titel suchen und hinzufügen" spellcheck="false" />
-                <button class="btn ghost small" data-social="room-add">Hinzufügen</button>
+                <input id="social-room-add" type="text" maxlength="200" placeholder="${esc(t('soc.roomAddPlaceholder'))}" spellcheck="false" />
+                <button class="btn ghost small" data-social="room-add">${t('soc.roomAdd')}</button>
               </div>
-              <div class="row" style="margin-top:6px"><button class="btn ghost small" data-social="room-add-current">Aktuellen Song hinzufügen</button>${room.isHost && roomRt.queue.length ? '<button class="btn ghost small danger" data-social="room-jam-clear">Warteschlange leeren</button>' : ''}</div>
-              ${jamRows ? `<ul class="social-list social-room-queue">${jamRows}</ul>` : '<p class="muted small">Noch nichts in der Warteschlange.</p>'}`
-            : `<p class="muted small">${room.isHost ? 'Starte den Jam, damit alle im Raum Titel in die Warteschlange legen können.' : 'Der Host kann einen Jam starten – dann darfst du Titel hinzufügen.'}</p>`}
+              <div class="row" style="margin-top:6px"><button class="btn ghost small" data-social="room-add-current">${t('soc.addCurrent')}</button>${room.isHost && roomRt.queue.length ? `<button class="btn ghost small danger" data-social="room-jam-clear">${t('soc.roomClearQueue')}</button>` : ''}</div>
+              ${jamRows ? `<ul class="social-list social-room-queue">${jamRows}</ul>` : `<p class="muted small">${t('soc.roomQueueEmpty')}</p>`}`
+            : `<p class="muted small">${room.isHost ? t('soc.roomJamStartHint') : t('soc.roomJamGuestHint')}</p>`}
         </div>`
       : '';
     return `<div class="panel social-room active">
-        <div class="home-section-head"><h3>Gemeinsam hören <span class="muted small">· ${room.members.length}/${SOC.ROOM_MAX}</span></h3><span class="chip social-room-status ${esc(roomRt.status)}">${esc(statusText)}</span></div>
-        <p>${role}${!room.isHost && !roomRt.following ? ' <button class="btn primary small" data-social="room-follow">Wieder synchron</button>' : ''}</p>
+        <div class="home-section-head"><h3>${t('soc.roomTitle')} <span class="muted small">· ${room.members.length}/${SOC.ROOM_MAX}</span></h3><span class="chip social-room-status ${esc(roomRt.status)}">${esc(statusText)}</span></div>
+        <p>${role}${!room.isHost && !roomRt.following ? ` <button class="btn primary small" data-social="room-follow">${t('soc.roomSync')}</button>` : ''}</p>
         ${now}
         ${previewHint}
-        <label class="social-room-auto"><input type="checkbox" id="social-room-noauto" ${roomLocal.noAuto ? 'checked' : ''} /> Algorithmus aus – im Raum kein Autoplay</label>
-        <label class="social-room-auto"><input type="checkbox" id="social-room-preview" ${roomLocal.previewOnly ? 'checked' : ''} /> Im Raum nur Vorschauen (30 s, gilt wenn du Host bist)</label>
-        ${code ? `<p class="small">Raumcode <strong class="social-code-text">${esc(code)}</strong> · <a href="${esc(SOC.friendLink(code))}" target="_blank" rel="noreferrer">Link</a> <button class="btn ghost small" data-social="room-copy">Einladung kopieren</button></p>` : ''}
+        <label class="social-room-auto"><input type="checkbox" id="social-room-noauto" ${roomLocal.noAuto ? 'checked' : ''} /> ${t('soc.roomNoAuto')}</label>
+        <label class="social-room-auto"><input type="checkbox" id="social-room-preview" ${roomLocal.previewOnly ? 'checked' : ''} /> ${t('soc.roomPreviewOnly')}</label>
+        ${code ? `<p class="small">${t('soc.roomCode', { code: esc(code) })} · <a href="${esc(SOC.friendLink(code))}" target="_blank" rel="noreferrer">Link</a> <button class="btn ghost small" data-social="room-copy">${t('soc.roomCopyInvite')}</button></p>` : ''}
         ${jamPanel}
         <div class="social-emojis">${emojis}</div>
         ${reactions ? `<div class="social-room-reactions">${reactions}</div>` : ''}
         <ul class="social-list">${members}</ul>
         <div class="row" style="margin-top:10px">
-          ${roomRt.status === 'off' ? '<button class="btn primary small" data-social="room-connect">Wieder verbinden</button>' : ''}
-          <button class="btn ghost small" data-social="room-leave">Raum verlassen</button>
-          ${room.isHost ? '<button class="btn ghost small danger" data-social="room-close">Für alle beenden</button>' : ''}
+          ${roomRt.status === 'off' ? `<button class="btn primary small" data-social="room-connect">${t('soc.roomConnect')}</button>` : ''}
+          <button class="btn ghost small" data-social="room-leave">${t('soc.roomLeave')}</button>
+          ${room.isHost ? `<button class="btn ghost small danger" data-social="room-close">${t('soc.roomClose')}</button>` : ''}
         </div>
       </div>`;
   }
@@ -10494,7 +10781,9 @@
 
   function weekLabel(week) {
     const match = /^(\d{4})-W(\d{2})$/.exec(String(week || ''));
-    return match ? `KW ${Number(match[2])}/${match[1]}` : String(week || '');
+    return match
+      ? `${CMI18n.lang() === 'en' ? 'Wk' : 'KW'} ${Number(match[2])}/${match[1]}`
+      : String(week || '');
   }
 
   function hoursMinutes(secs) {
@@ -10557,7 +10846,7 @@
   }
 
   function minutes(secs) {
-    return Math.round((secs || 0) / 60).toLocaleString('de-DE');
+    return Math.round((secs || 0) / 60).toLocaleString(CMI18n.locale());
   }
 
   function barList(rows, unit) {
@@ -10579,7 +10868,7 @@
     return `<div class="rv-columns">${values
       .map(
         (value, index) =>
-          `<span class="rv-col" title="${esc(labels[index])}: ${minutes(value)} Min."><i style="height:${value ? Math.max(4, Math.round((value / max) * 100)) : 0}%"></i><small>${esc(
+          `<span class="rv-col" title="${esc(t('rv.barTitle', { label: labels[index], minutes: minutes(value) }))}"><i style="height:${value ? Math.max(4, Math.round((value / max) * 100)) : 0}%"></i><small>${esc(
             labels[index].length > 3 ? labels[index].slice(0, 3) : labels[index]
           )}</small></span>`
       )
@@ -10591,43 +10880,54 @@
     if (!host) return;
     const data = reviewData(reviewPeriod);
     const year = new Date().getFullYear();
-    const heading = reviewPeriod === 'month' ? 'Dein Monat' : reviewPeriod === 'year' ? `Dein Jahr ${year}` : 'Alles bisher';
+    const heading =
+      reviewPeriod === 'month'
+        ? t('rv.headingMonth')
+        : reviewPeriod === 'year'
+          ? t('rv.headingYear', { year })
+          : t('rv.headingAll');
     const empty = !data.secs && !data.plays;
-    const monthNames = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
-    const hourLabels = Array.from({ length: 24 }, (_value, hour) => `${hour} Uhr`);
+    const monthNames = Array.from({ length: 12 }, (_value, month) =>
+      new Intl.DateTimeFormat(CMI18n.locale(), { month: 'long' }).format(new Date(2024, month, 1))
+    );
+    const hourLabels = Array.from({ length: 24 }, (_value, hour) => t('rv.hour', { hour }));
     const periods = [
-      ['month', 'Dieser Monat'],
-      ['year', `Jahr ${year}`],
-      ['all', 'Alles'],
+      ['month', t('rv.periodMonth')],
+      ['year', t('rv.periodYear', { year })],
+      ['all', t('rv.periodAll')],
     ];
     host.innerHTML = `
       <div class="page review-page">
         <div class="page-head">
           <div>
-            <div class="eyebrow">Rückblick</div>
-            <h2>${esc(heading)} in CleanMusic</h2>
-            <p>Gezählt wird nur auf diesem PC – nichts verlässt CleanMusic.</p>
+            <div class="eyebrow">${t('rv.eyebrow')}</div>
+            <h2>${t('rv.title', { heading: esc(heading) })}</h2>
+            <p>${t('rv.note')}</p>
           </div>
           <div class="page-actions">
             <div class="radio-tags">${periods
               .map(([id, label]) => `<button class="radio-tag ${reviewPeriod === id ? 'active' : ''}" data-review-period="${id}">${esc(label)}</button>`)
               .join('')}</div>
-            ${empty ? '' : `<select id="review-image-format" class="select-input" aria-label="Bildformat"><option value="story">Story · 1080 × 1920</option><option value="post">Post · 1080 × 1080</option></select><button class="btn ghost small" data-review-action="share-image">Als Bild speichern</button><button class="btn ghost small" data-review-action="copy-image">In Zwischenablage</button><button class="btn ghost small" data-review-action="copy">Zusammenfassung kopieren</button>`}
+            ${
+              empty
+                ? ''
+                : `<select id="review-image-format" class="select-input" aria-label="${esc(t('rv.imageFormat'))}"><option value="story">${t('rv.story')}</option><option value="post">${t('rv.post')}</option></select><button class="btn ghost small" data-review-action="share-image">${t('rv.saveImage')}</button><button class="btn ghost small" data-review-action="copy-image">${t('rv.copyImage')}</button><button class="btn ghost small" data-review-action="copy">${t('rv.copySummary')}</button>`
+            }
           </div>
         </div>
         ${
           empty
-            ? '<div class="panel empty-search"><h3>Noch nichts gezählt</h3><p>Hörminuten, Top-Künstler und Top-Titel sammeln sich ab Version 1.7, sobald du Musik hörst.</p></div>'
+            ? `<div class="panel empty-search"><h3>${t('rv.emptyTitle')}</h3><p>${t('rv.emptyText')}</p></div>`
             : `
         <div class="rv-tiles">
-          <div class="panel rv-tile"><strong>${minutes(data.secs)}</strong><span>Minuten gehört</span></div>
-          <div class="panel rv-tile"><strong>${data.plays.toLocaleString('de-DE')}</strong><span>Titel abgespielt</span></div>
-          <div class="panel rv-tile"><strong>${Object.keys(data.tracks).length.toLocaleString('de-DE')}</strong><span>verschiedene Titel</span></div>
-          <div class="panel rv-tile"><strong>${Object.keys(data.artists).length.toLocaleString('de-DE')}</strong><span>Künstler</span></div>
+          <div class="panel rv-tile"><strong>${minutes(data.secs)}</strong><span>${t('rv.minutesHeard')}</span></div>
+          <div class="panel rv-tile"><strong>${data.plays.toLocaleString(CMI18n.locale())}</strong><span>${t('rv.tracksPlayed')}</span></div>
+          <div class="panel rv-tile"><strong>${Object.keys(data.tracks).length.toLocaleString(CMI18n.locale())}</strong><span>${t('rv.differentTracks')}</span></div>
+          <div class="panel rv-tile"><strong>${Object.keys(data.artists).length.toLocaleString(CMI18n.locale())}</strong><span>${t('rv.artists')}</span></div>
         </div>
         <div class="rv-grid">
           <div class="panel">
-            <h3>Top-Künstler</h3>
+            <h3>${t('rv.topArtists')}</h3>
             ${
               data.topArtists.length
                 ? barList(
@@ -10635,23 +10935,30 @@
                       label: name,
                       html: `<span class="artist-link" data-artist="${esc(name)}">${esc(name)}</span>`,
                       value: row.s,
-                      text: `${minutes(row.s)} Min.`,
+                      text: t('rv.minShort', { count: minutes(row.s) }),
                     }))
                   )
-                : '<p class="muted">Noch keine Künstler.</p>'
+                : `<p class="muted">${t('rv.noArtists')}</p>`
             }
           </div>
           <div class="panel">
-            <h3>Wann du hörst</h3>
+            <h3>${t('rv.when')}</h3>
             ${columns(data.hours, hourLabels)}
-            ${data.topSource ? `<p class="muted small">Am meisten über: <strong>${esc(data.topSource[0])}</strong> (${minutes(data.topSource[1])} Min.)</p>` : ''}
+            ${
+              data.topSource
+                ? `<p class="muted small">${t('rv.mostly', {
+                    source: esc(data.topSource[0]),
+                    minutes: minutes(data.topSource[1]),
+                  })}</p>`
+                : ''
+            }
           </div>
         </div>
-        ${reviewPeriod === 'year' ? `<div class="panel rv-months"><h3>Minuten pro Monat</h3>${columns(data.months, monthNames)}</div>` : ''}
-        <div class="artist-section-head"><h3>Top-Titel</h3>${
-          data.topTracks.length ? '<button class="link-btn" data-review-action="play">Alle abspielen</button>' : ''
+        ${reviewPeriod === 'year' ? `<div class="panel rv-months"><h3>${t('rv.minutesPerMonth')}</h3>${columns(data.months, monthNames)}</div>` : ''}
+        <div class="artist-section-head"><h3>${t('rv.topTracks')}</h3>${
+          data.topTracks.length ? `<button class="link-btn" data-review-action="play">${t('rv.playAll')}</button>` : ''
         }</div>
-        <div class="song-list">${data.topTracks.map((row, index) => songRow(row.e, index, 'review')).join('') || '<p class="muted">Noch keine Titel.</p>'}</div>`
+        <div class="song-list">${data.topTracks.map((row, index) => songRow(row.e, index, 'review')).join('') || `<p class="muted">${t('rv.noTracks')}</p>`}</div>`
         }
         ${groupPanel()}
       </div>`;
@@ -10662,33 +10969,45 @@
   function groupPanel() {
     const week = GROUP.weekKey();
     const own = ownWeekCard();
-    const rows = GROUP.ranking(group, group.name ? own : Object.assign({}, own, { name: 'Du' }), week);
+    const rows = GROUP.ranking(group, group.name ? own : Object.assign({}, own, { name: t('rv.you') }), week);
     const older = Object.values(group.members).filter((card) => card.week !== week).length;
     const list = rows.length
       ? rows
           .map(
             (row) => `<li class="${row.self ? 'self' : ''}">
               <span class="rv-rank">${row.rank}</span>
-              <span class="rv-who"><strong>${row.self ? (group.name ? `${esc(row.name)} (du)` : 'Du') : esc(row.name)}</strong><small>${esc(hoursMinutes(row.secs))} · ${row.plays.toLocaleString('de-DE')} Titel${row.artists.length ? ` · ${esc(row.artists[0])}` : ''}</small></span>
-              ${row.self ? '' : `<button class="icon-btn small" data-group-remove="${esc(GROUP.memberKey(row.name))}" title="Aus der Gruppe entfernen" aria-label="${esc(row.name)} entfernen">×</button>`}
+              <span class="rv-who"><strong>${
+                row.self ? (group.name ? `${esc(row.name)} ${t('soc.you')}` : t('rv.you')) : esc(row.name)
+              }</strong><small>${t('soc.weekRow', {
+                secs: esc(hoursMinutes(row.secs)),
+                plays: row.plays.toLocaleString(CMI18n.locale()),
+                artists: row.artists.length ? ` · ${esc(row.artists[0])}` : '',
+              })}</small></span>
+              ${
+                row.self
+                  ? ''
+                  : `<button class="icon-btn small" data-group-remove="${esc(GROUP.memberKey(row.name))}" title="${esc(
+                      t('rv.removeFromGroup')
+                    )}" aria-label="${esc(t('rv.removeName', { name: row.name }))}">×</button>`
+              }
             </li>`
           )
           .join('')
       : '';
     return `
       <div class="panel rv-group" id="rv-group">
-        <h3>Gruppe · ${esc(weekLabel(week))}</h3>
-        <p class="muted small">Wer hört diese Woche am meisten? Schick deine Wochenkarte in eure Gruppe (WhatsApp, Discord …) und füge die Codes der anderen hier ein. Kein Konto, kein Server – geteilt wird nur, was in der Karte steht.</p>
+        <h3>${t('rv.groupTitle', { week: esc(weekLabel(week)) })}</h3>
+        <p class="muted small">${t('rv.groupText')}</p>
         <div class="rv-group-row">
-          <input id="rv-group-name" type="text" maxlength="${GROUP.NAME_MAX}" placeholder="Dein Name in der Gruppe" value="${esc(group.name)}" spellcheck="false" />
-          <button class="btn primary small" data-review-action="group-copy">Meine Wochenkarte kopieren</button>
+          <input id="rv-group-name" type="text" maxlength="${GROUP.NAME_MAX}" placeholder="${esc(t('rv.yourName'))}" value="${esc(group.name)}" spellcheck="false" />
+          <button class="btn primary small" data-review-action="group-copy">${t('rv.copyCard')}</button>
         </div>
         <div class="rv-group-row">
-          <input id="rv-group-code" type="text" placeholder="Code einfügen (CM1-…)" spellcheck="false" />
-          <button class="btn ghost small" data-review-action="group-add">Hinzufügen</button>
+          <input id="rv-group-code" type="text" placeholder="${esc(t('rv.pasteCode'))}" spellcheck="false" />
+          <button class="btn ghost small" data-review-action="group-add">${t('rv.add')}</button>
         </div>
         <ol class="rv-group-list">${list}</ol>
-        ${older ? `<p class="muted small">${older} Karte${older === 1 ? '' : 'n'} aus früheren Wochen ausgeblendet – sie zählen nur in ihrer Woche.</p>` : ''}
+        ${older ? `<p class="muted small">${t('rv.olderCards', { count: older })}</p>` : ''}
       </div>`;
   }
 
@@ -10705,18 +11024,24 @@
 
   async function copyWeekCard() {
     if (!saveGroupName()) {
-      toast('Gib zuerst deinen Namen für die Gruppe ein.');
+      toast(t('tst.groupNameFirst'));
       const field = $('#rv-group-name');
       if (field) field.focus();
       return '';
     }
     const card = ownWeekCard();
     const code = GROUP.encode(card);
-    const top = card.artists.length ? ` · Top: ${card.artists.join(', ')}` : '';
+    const top = card.artists.length ? t('rv.shareWeekTop', { artists: card.artists.join(', ') }) : '';
     const link = `https://bellocccyt.github.io/cleanmusic/g/#${code}`;
-    const text = `🎧 Meine CleanMusic-Woche (${weekLabel(card.week)}): ${hoursMinutes(card.secs)} · ${card.plays} Titel${top}\nWer hört mehr? Link öffnen oder in CleanMusic unter Rückblick → Gruppe einfügen:\n${link}`;
+    const text = t('rv.shareWeek', {
+      week: weekLabel(card.week),
+      time: hoursMinutes(card.secs),
+      plays: card.plays,
+      top,
+      link,
+    });
     const ok = await bridge.copyText(text);
-    toast(ok ? 'Wochenkarte kopiert – jetzt in eure Gruppe schicken.' : 'Kopieren nicht möglich');
+    toast(ok ? t('tst.weekCopied') : t('tst.copyNotPossible'));
     return code;
   }
 
@@ -10740,9 +11065,14 @@
     const card = result.card;
     if (!options.confirm) {
       const ok = await askConfirm({
-        title: 'Wochenkarte hinzufügen?',
-        message: `${card.name}: ${hoursMinutes(card.secs)} in ${weekLabel(card.week)} · ${card.plays} Titel. Die Karte kommt in deine Gruppe im Rückblick.`,
-        confirm: 'Hinzufügen',
+        title: t('rv.addCardTitle'),
+        message: t('rv.addCardMessage', {
+          name: card.name,
+          time: hoursMinutes(card.secs),
+          week: weekLabel(card.week),
+          plays: card.plays,
+        }),
+        confirm: t('rv.add'),
       });
       if (!ok) return false;
     }
@@ -10759,12 +11089,12 @@
 
   function addDecodedCard(card) {
     if (group.name && GROUP.memberKey(card.name) === GROUP.memberKey(group.name)) {
-      toast('Das ist deine eigene Karte – die zählt schon automatisch.');
+      toast(t('tst.ownCard'));
       return false;
     }
     const added = GROUP.addMember(group, card);
     if (!added.added) {
-      toast(added.older ? `Von ${card.name} gibt es schon eine neuere Karte.` : 'Karte konnte nicht übernommen werden.');
+      toast(added.older ? t('tst.newerCard', { name: card.name }) : t('tst.cardFailed'));
       return false;
     }
     group = added.group;
@@ -10774,7 +11104,7 @@
     toast(
       card.week === week
         ? `${card.name} ist dabei: ${hoursMinutes(card.secs)} diese Woche.`
-        : `Karte von ${card.name} ist aus ${weekLabel(card.week)} – sie zählt nur in dieser Woche.`
+        : t('rv.olderCard', { name: card.name, week: weekLabel(card.week) })
     );
     return true;
   }
@@ -10782,14 +11112,28 @@
   async function copyReview() {
     const data = reviewData(reviewPeriod);
     const year = new Date().getFullYear();
-    const label = reviewPeriod === 'month' ? 'Mein Monat' : reviewPeriod === 'year' ? `Mein Jahr ${year}` : 'Mein CleanMusic';
+    const label =
+      reviewPeriod === 'month'
+        ? t('rv.shareLabelMonth')
+        : reviewPeriod === 'year'
+          ? t('rv.shareLabelYear', { year })
+          : t('rv.shareLabelAll');
     const artists = data.topArtists.slice(0, 3).map(([name]) => name).join(', ');
     const track = data.topTracks[0];
-    const text = `${label} in CleanMusic: ${minutes(data.secs)} Minuten Musik, ${data.plays} Titel${
-      artists ? ` · Top-Künstler: ${artists}` : ''
-    }${track ? ` · Top-Titel: „${track.e.title}“${track.e.artist ? ` von ${track.e.artist}` : ''}` : ''}`;
+    const text = t('rv.shareText', {
+      label,
+      minutes: minutes(data.secs),
+      plays: data.plays,
+      artists: artists ? t('rv.shareArtists', { artists }) : '',
+      top: track
+        ? t('rv.shareTop', {
+            title: track.e.title,
+            artist: track.e.artist ? t('rv.shareTopArtist', { artist: track.e.artist }) : '',
+          })
+        : '',
+    });
     const ok = await bridge.copyText(text);
-    toast(ok ? 'Zusammenfassung kopiert' : 'Kopieren nicht möglich');
+    toast(ok ? t('tst.summaryCopied') : t('tst.copyNotPossible'));
   }
 
   async function reviewImageDataUrl(format = 'story') {
@@ -10829,10 +11173,15 @@
     ctx.fillText('CleanMusic', logo ? 160 : 72, 116);
     ctx.font = '600 26px Segoe UI, sans-serif';
     ctx.fillStyle = muted;
-    ctx.fillText('DEIN MUSIK-RÜCKBLICK', 72, story ? 252 : 205);
+    ctx.fillText(t('rv.imageKicker'), 72, story ? 252 : 205);
     ctx.fillStyle = text;
     ctx.font = '700 52px Segoe UI, sans-serif';
-    const yearTitle = reviewPeriod === 'month' ? 'Dein Monat' : reviewPeriod === 'year' ? `Dein Jahr ${new Date().getFullYear()}` : 'Alles bisher';
+    const yearTitle =
+      reviewPeriod === 'month'
+        ? t('rv.headingMonth')
+        : reviewPeriod === 'year'
+          ? t('rv.headingYear', { year: new Date().getFullYear() })
+          : t('rv.headingAll');
     ctx.fillText(yearTitle, 72, story ? 330 : 275);
     ctx.fillStyle = panel;
     const summaryY = story ? 390 : 315;
@@ -10843,10 +11192,13 @@
     ctx.fillText(minutes(data.secs), 112, summaryY + (story ? 128 : 115));
     ctx.fillStyle = text;
     ctx.font = '600 28px Segoe UI, sans-serif';
-    ctx.fillText('Minuten gehört', 116, summaryY + (story ? 174 : 154));
+    ctx.fillText(t('rv.minutesHeard'), 116, summaryY + (story ? 174 : 154));
     ctx.fillStyle = muted;
     ctx.font = '500 24px Segoe UI, sans-serif';
-    ctx.fillText(`${data.plays.toLocaleString('de-DE')} Titel · ${data.topSource ? `Lieblingsquelle: ${data.topSource[0]}` : 'Lieblingsquelle: –'}`, 116, summaryY + (story ? 220 : 170));
+    ctx.fillText(t('rv.imagePlays', {
+      plays: data.plays.toLocaleString(CMI18n.locale()),
+      source: data.topSource ? data.topSource[0] : '–',
+    }), 116, summaryY + (story ? 220 : 170));
 
     const section = (title, rows, y, rowGap, maxRows) => {
       ctx.fillStyle = text;
@@ -10854,7 +11206,7 @@
       ctx.fillText(title, 80, y);
       rows.slice(0, maxRows).forEach((row, index) => {
         const label = Array.isArray(row) ? row[0] : row.title || '';
-        const sub = Array.isArray(row) ? `${minutes(row[1].s)} Min. gehört` : row.artist || '';
+        const sub = Array.isArray(row) ? t('rv.imageSubArtists', { minutes: minutes(row[1].s) }) : row.artist || '';
         const rowY = y + 52 + index * rowGap;
         ctx.fillStyle = `rgba(${accentRgb}, .15)`;
         ctx.beginPath(); ctx.roundRect(72, rowY - 31, 936, rowGap - 5, 14); ctx.fill();
@@ -10870,25 +11222,25 @@
       });
     };
     if (story) {
-      section('TOP-KÜNSTLER', data.topArtists.slice(0, 5), 735, 66, 5);
-      section('TOP-TITEL', data.topTracks.slice(0, 5).map((row) => row.e), 1200, 72, 5);
+      section(t('rv.imageTopArtists'), data.topArtists.slice(0, 5), 735, 66, 5);
+      section(t('rv.imageTopTracks'), data.topTracks.slice(0, 5).map((row) => row.e), 1200, 72, 5);
     } else {
-      section('TOP-KÜNSTLER', data.topArtists.slice(0, 5), 570, 47, 5);
-      section('TOP-TITEL', data.topTracks.slice(0, 5).map((row) => row.e), 820, 43, 5);
+      section(t('rv.imageTopArtists'), data.topArtists.slice(0, 5), 570, 47, 5);
+      section(t('rv.imageTopTracks'), data.topTracks.slice(0, 5).map((row) => row.e), 820, 43, 5);
     }
     ctx.fillStyle = muted;
     ctx.font = '400 20px Segoe UI, sans-serif';
-    ctx.fillText('Lokal erstellt · CleanMusic', 72, height - 42);
+    ctx.fillText(t('rv.imageFooter'), 72, height - 42);
     try { return canvas.toDataURL('image/png'); } catch { return ''; }
   }
 
   async function shareReviewImage(copy = false) {
     const format = $('#review-image-format')?.value || 'story';
     const dataUrl = await reviewImageDataUrl(format);
-    if (!dataUrl) { toast('Das Rückblick-Bild konnte nicht erstellt werden.'); return; }
+    if (!dataUrl) { toast(t('tst.reviewImageFailed')); return; }
     const result = copy ? await bridge.copyPng(dataUrl) : await bridge.savePng(dataUrl);
-    if (copy) toast(result ? 'Rückblick-Bild in die Zwischenablage kopiert.' : 'Kopieren fehlgeschlagen.');
-    else if (result && result.ok) toast(`Rückblick-Bild gespeichert: ${result.path}`);
+    if (copy) toast(result ? t('tst.reviewCopied') : t('tst.copyFailed'));
+    else if (result && result.ok) toast(t('tst.reviewSaved', { path: result.path }));
     else if (result && result.error) toast(result.error);
   }
 
@@ -10900,11 +11252,11 @@
   let bpmBusy = 0;
   let bpmRenderTimer = null;
   const TEMPOS = [
-    { id: 'all', label: 'Alle' },
-    { id: 'slow', label: 'Langsam < 90', min: 0, max: 90 },
-    { id: 'mid', label: 'Mittel 90–119', min: 90, max: 120 },
-    { id: 'fast', label: 'Schnell 120–139', min: 120, max: 140 },
-    { id: 'veryfast', label: 'Sehr schnell 140+', min: 140, max: 999 },
+    { id: 'all', labelKey: 'cut.tempoAll' },
+    { id: 'slow', labelKey: 'cut.tempoSlow', min: 0, max: 90 },
+    { id: 'mid', labelKey: 'cut.tempoMid', min: 90, max: 120 },
+    { id: 'fast', labelKey: 'cut.tempoFast', min: 120, max: 140 },
+    { id: 'veryfast', labelKey: 'cut.tempoVeryFast', min: 140, max: 999 },
   ];
 
   function analysable(entry) {
@@ -10913,9 +11265,9 @@
 
   let decodeRate = 22050;
   async function decodeEntry(entry, options = {}) {
-    if (!bridge.audioBytes) throw new Error('Nicht verfügbar');
+    if (!bridge.audioBytes) throw new Error(t('status.unavailable'));
     const result = await bridge.audioBytes(entry.url, { full: Boolean(options.full) });
-    if (!result || result.error || !result.bytes) throw new Error((result && result.error) || 'Audio nicht ladbar');
+    if (!result || result.error || !result.bytes) throw new Error((result && result.error) || t('status.audioUnavailable'));
     const bytes = result.bytes instanceof Uint8Array ? result.bytes : new Uint8Array(result.bytes);
     const context = new OfflineAudioContext(2, 1, options.rate || decodeRate);
     return context.decodeAudioData(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
@@ -10976,7 +11328,7 @@
 
   function bpmBadge(entry) {
     const bpm = bpmCache[entry.id];
-    return bpm ? `<span class="song-preview bpm-badge" title="Gemessenes Tempo">${bpm} BPM</span>` : '';
+    return bpm ? `<span class="song-preview bpm-badge" title="${esc(t('row.measuredTempo'))}">${bpm} BPM</span>` : '';
   }
 
   function queueBpm(entries) {
@@ -11039,9 +11391,9 @@
     const active = state.creator.tempo || 'all';
     return `
       <div class="radio-tags tempo-row">
-        <span class="muted small">Tempo:</span>
-        ${TEMPOS.map((tempo) => `<button class="radio-tag ${active === tempo.id ? 'active' : ''}" data-tempo="${tempo.id}">${esc(tempo.label)}</button>`).join('')}
-        ${open ? `<button class="link-btn" data-tempo-measure>${bpmQueue.length || bpmBusy ? `Messe … noch ${open}` : `Tempo messen (${open})`}</button>` : ''}
+        <span class="muted small">${t('cut.tempoLabel')}</span>
+        ${TEMPOS.map((tempo) => `<button class="radio-tag ${active === tempo.id ? 'active' : ''}" data-tempo="${tempo.id}">${esc(t(tempo.labelKey))}</button>`).join('')}
+        ${open ? `<button class="link-btn" data-tempo-measure>${bpmQueue.length || bpmBusy ? t('cut.tempoMeasuring', { count: open }) : t('cut.tempoMeasure', { count: open })}</button>` : ''}
       </div>`;
   }
 
@@ -11119,30 +11471,35 @@
     host.innerHTML = `
       <div class="panel cut-panel">
         <div class="cut-head">
-          <strong>Wellenform · ${esc(entry.title)}</strong>
-          <span class="muted small">${bpmCache[entry.id] ? `${bpmCache[entry.id]} BPM · ` : ''}Start ${fmtTime(cut.in)} · Ende ${fmtTime(cut.out)} · Länge ${fmtTime(length)}</span>
+          <strong>${t('cut.waveTitle', { title: esc(entry.title) })}</strong>
+          <span class="muted small">${t('cut.waveInfo', {
+            bpm: bpmCache[entry.id] ? `${bpmCache[entry.id]} BPM · ` : '',
+            start: fmtTime(cut.in),
+            end: fmtTime(cut.out),
+            length: fmtTime(length),
+          })}</span>
         </div>
         ${
           cut.loading
-            ? '<div class="search-status"><span class="spinner small"></span><span>Wellenform wird berechnet …</span></div>'
+            ? `<div class="search-status"><span class="spinner small"></span><span>${t('cut.waveLoading')}</span></div>`
             : cut.error
               ? `<p class="muted small">${esc(cut.error)}</p>`
               : '<canvas id="cut-wave" class="cut-wave" height="84"></canvas>'
         }
         <div class="row cut-actions">
-          <button class="btn ghost small" data-cut="in" title="Start an der aktuellen Stelle (Taste I)">Start setzen (I)</button>
-          <button class="btn ghost small" data-cut="out" title="Ende an der aktuellen Stelle (Taste O)">Ende setzen (O)</button>
-          <button class="btn ${cut.loop ? 'primary' : 'ghost'} small" data-cut="loop">${cut.loop ? 'Schleife an' : 'Ausschnitt abspielen'}</button>
-          <button class="btn ghost small" data-cut="reset">Zurücksetzen</button>
-          <button class="btn ghost small" data-cut="copy" title="Zeitmarken für dein Schnittprogramm kopieren">Marken kopieren</button>
-          ${canExportCut(entry) ? '<button class="btn ghost small" data-cut="save" title="Ausschnitt als WAV mit Credit-.txt in den Cutting-Ordner">Als WAV speichern</button>' : ''}
+          <button class="btn ghost small" data-cut="in" title="${esc(t('cut.setInTitle'))}">${t('cut.setIn')}</button>
+          <button class="btn ghost small" data-cut="out" title="${esc(t('cut.setOutTitle'))}">${t('cut.setOut')}</button>
+          <button class="btn ${cut.loop ? 'primary' : 'ghost'} small" data-cut="loop">${cut.loop ? t('cut.loopOn') : t('cut.loopOff')}</button>
+          <button class="btn ghost small" data-cut="reset">${t('cut.reset')}</button>
+          <button class="btn ghost small" data-cut="copy" title="${esc(t('cut.copyMarksTitle'))}">${t('cut.copyMarks')}</button>
+          ${canExportCut(entry) ? `<button class="btn ghost small" data-cut="save" title="${esc(t('cut.saveWavTitle'))}">${t('cut.saveWav')}</button>` : ''}
         </div>
         ${canExportCut(entry) ? `<div class="cut-export-options">
-          <label>Fade-in <output id="cut-fade-in-label">${Number(cut.exportOptions.fadeIn).toFixed(1)} s</output><input type="range" min="0" max="5" step="0.1" id="cut-fade-in" value="${cut.exportOptions.fadeIn}" /></label>
-          <label>Fade-out <output id="cut-fade-out-label">${Number(cut.exportOptions.fadeOut).toFixed(1)} s</output><input type="range" min="0" max="5" step="0.1" id="cut-fade-out" value="${cut.exportOptions.fadeOut}" /></label>
-          <label class="toggle-row"><span><strong>Normalisieren</strong><small>Spitze auf −1 dBFS.</small></span><input type="checkbox" id="cut-normalize" ${cut.exportOptions.normalize ? 'checked' : ''} /></label>
-          <label class="toggle-row"><span><strong>Loop-tauglich</strong><small>Übergang Ende → Anfang.</small></span><input type="checkbox" id="cut-loopable" ${cut.exportOptions.loop ? 'checked' : ''} /></label>
-          <label class="${cut.exportOptions.loop ? '' : 'is-off'}">Loop-Übergang <output id="cut-loop-ms-label">${cut.exportOptions.loopMs} ms</output><input type="range" min="50" max="500" step="50" id="cut-loop-ms" value="${cut.exportOptions.loopMs}" ${cut.exportOptions.loop ? '' : 'disabled'} /></label>
+          <label>${t('st.fadeIn')} <output id="cut-fade-in-label">${Number(cut.exportOptions.fadeIn).toFixed(1)} s</output><input type="range" min="0" max="5" step="0.1" id="cut-fade-in" value="${cut.exportOptions.fadeIn}" /></label>
+          <label>${t('st.fadeOut')} <output id="cut-fade-out-label">${Number(cut.exportOptions.fadeOut).toFixed(1)} s</output><input type="range" min="0" max="5" step="0.1" id="cut-fade-out" value="${cut.exportOptions.fadeOut}" /></label>
+          <label class="toggle-row"><span><strong>${t('cut.normalize')}</strong><small>${t('cut.normalizeHint')}</small></span><input type="checkbox" id="cut-normalize" ${cut.exportOptions.normalize ? 'checked' : ''} /></label>
+          <label class="toggle-row"><span><strong>${t('cut.loopable')}</strong><small>${t('cut.loopableHint')}</small></span><input type="checkbox" id="cut-loopable" ${cut.exportOptions.loop ? 'checked' : ''} /></label>
+          <label class="${cut.exportOptions.loop ? '' : 'is-off'}">${t('cut.loopTransition')} <output id="cut-loop-ms-label">${cut.exportOptions.loopMs} ms</output><input type="range" min="50" max="500" step="50" id="cut-loop-ms" value="${cut.exportOptions.loopMs}" ${cut.exportOptions.loop ? '' : 'disabled'} /></label>
         </div>` : ''}
       </div>`;
     drawWave();
@@ -11336,7 +11693,7 @@
         options.fadeIn ? `Fade-in ${Number(options.fadeIn).toFixed(1)} s` : '',
         options.fadeOut ? `Fade-out ${Number(options.fadeOut).toFixed(1)} s` : '',
         options.normalize ? 'normalisiert auf −1 dBFS' : '',
-        options.loop ? `Loop-Übergang ${Math.max(50, Math.min(500, Number(options.loopMs) || 150))} ms` : '',
+        options.loop ? t('cut.loopTransitionChange', { ms: Math.max(50, Math.min(500, Number(options.loopMs) || 150)) }) : '',
       ].filter(Boolean).join(', ');
       const result = await bridge.cutSave({
         bytes,
@@ -11365,7 +11722,7 @@
       return;
     }
     if (!bridge.studioExport) {
-      toast('Der Export ist nur in der Desktop-App verfügbar.');
+      toast(t('tst.exportDesktopOnly'));
       return;
     }
     if (!CMStudio || !CMStudio.isStreamSafe(project.clips)) {
@@ -11374,7 +11731,7 @@
     }
     const clips = project.clips.filter((clip) => clip.url && clip.out > clip.in);
     if (!clips.length) {
-      toast('Kein Clip hat einen hörbaren Ausschnitt (Start muss vor dem Ende liegen).');
+      toast(t('tst.noAudibleClip'));
       return;
     }
     toast('Projekt wird gerendert …');
@@ -11479,7 +11836,7 @@
     if (!project) return;
     const clips = project.clips.filter((clip) => clip.url && clip.out > clip.in);
     if (!clips.length) {
-      toast('Keine Clips mit hörbarem Ausschnitt zum Vorspielen.');
+      toast(t('tst.noPreviewClip'));
       return;
     }
     if (!p.audio) {
@@ -11537,7 +11894,7 @@
               return;
             case 'copy': {
               const ok = await bridge.copyText(`${fmtTime(cut.in)} – ${fmtTime(cut.out)} (${fmtTime(cut.out - cut.in)})`);
-              toast(ok ? 'Zeitmarken kopiert' : 'Kopieren nicht möglich');
+              toast(ok ? t('cut.marksCopied') : t('cut.copyFailShort'));
               return;
             }
             case 'save':
@@ -11680,7 +12037,7 @@
   function downloadItem(file) {
     const credit = file.credit || '';
     const stem = file.name.replace(/\.[^.]+$/, '');
-    const title = creditField(credit, 'Titel') || stem.replace(/^.+? - /, '') || stem;
+    const title = creditField(credit, t('tst.title')) || stem.replace(/^.+? - /, '') || stem;
     const artist = creditField(credit, 'Von') || (stem.includes(' - ') ? stem.split(' - ')[0] : '');
     const licenseLine = creditField(credit, 'Lizenz');
     const license = (licenseLine.match(/^(CC0|CC BY(?:-SA)?(?: \d\.\d)?|Public Domain|NCS)/i) || [])[1] || (licenseLine ? licenseLine.split(' ')[0] : '');
@@ -11982,13 +12339,13 @@
     const list = (Array.isArray(entries) ? entries : [entries]).filter(Boolean);
     if (!list.length) return;
     const copies = list.map((entry) => queueCopy(entry, Object.assign({ queued: true }, flags)));
-    const by = flags.requestedBy ? `Songwunsch von ${flags.requestedBy}: ` : '';
+    const by = flags.requestedBy ? t('tst.requestedBy', { name: flags.requestedBy }) : '';
     const q = state.queue;
 
     if (q.index < 0 || !q.items[q.index]) {
       queueSlice.replace(copies, 0, 'queue');
       playFromQueue(0);
-      if (!flags.quiet) toast(by + (copies.length === 1 ? `„${copies[0].title}“ wird abgespielt` : `${copies.length} Titel werden abgespielt`));
+      if (!flags.quiet) toast(by + (copies.length === 1 ? t('tst.playingTitle', { title: copies[0].title }) : t('tst.playingCount', { count: copies.length })));
       return;
     }
 
@@ -11997,8 +12354,8 @@
     planUpcoming();
     schedulePrefetch();
     renderQueuePanel();
-    const name = copies.length === 1 ? `„${copies[0].title}“` : `${copies.length} Titel`;
-    if (!flags.quiet) toast(by + (mode === 'next' ? `${name} kommt als Nächstes` : `${name} in der Warteschlange`));
+    const name = copies.length === 1 ? `„${copies[0].title}“` : t('tst.trackCount', { count: copies.length });
+    if (!flags.quiet) toast(by + (mode === 'next' ? t('tst.queueNext', { name }) : t('tst.queueAdded', { name })));
   }
 
   function autoplayEligible() {
@@ -12216,7 +12573,7 @@
     if (on) maybeAutoplay();
     renderQueuePanel();
     renderSettings();
-    toast(on ? 'Autoplay an – nach dem Ende der Warteschlange laufen passende Vorschläge weiter' : 'Autoplay aus');
+    toast(on ? t('tst.autoplayOn') : t('tst.autoplayOff'));
   }
 
   function wireQueuePanel() {
@@ -12294,38 +12651,98 @@
    * ---------------------------------------------------------------- */
 
   const sleepTimer = { until: 0, endOfTrack: false, timer: null, tick: null };
+  let sleepFade = 1; // 1 = full level, fades to 0 before the player pauses
+  let sleepFadeTimer = null;
 
-  function setSleepTimer(value) {
+  function cancelSleepFade() {
+    const wasFading = Boolean(sleepFadeTimer);
+    if (sleepFadeTimer) {
+      clearInterval(sleepFadeTimer);
+      sleepFadeTimer = null;
+    }
+    if (sleepFade !== 1) {
+      sleepFade = 1;
+      applyVolume();
+    }
+    // A running fade means the timer already fired: stopping it by hand
+    // (play, pause, another title) also ends the timer itself.
+    if (wasFading) {
+      clearTimeout(sleepTimer.timer);
+      clearInterval(sleepTimer.tick);
+      sleepTimer.until = 0;
+      sleepTimer.endOfTrack = false;
+      sleepTimer.timer = null;
+      sleepTimer.tick = null;
+      updateSleepButton();
+    }
+  }
+
+  function setSleepTimer(value, options = {}) {
     clearTimeout(sleepTimer.timer);
     clearInterval(sleepTimer.tick);
     sleepTimer.until = 0;
     sleepTimer.endOfTrack = false;
     sleepTimer.timer = null;
     sleepTimer.tick = null;
+    if (!options.keepFade) cancelSleepFade();
     if (value === 'track') {
       sleepTimer.endOfTrack = true;
-      toast('Schlaf-Timer: Stopp am Ende des Titels');
+      toast(t('sleep.onTrack'));
+    } else if (value === 'more') {
+      const minutes = 5;
+      const ms = minutes * 60000;
+      sleepTimer.until = Date.now() + ms;
+      sleepTimer.timer = setTimeout(sleepNow, ms);
+      sleepTimer.tick = setInterval(updateSleepButton, 30000);
+      toast(t('sleep.extended', { count: minutes }));
     } else if (Number(value) > 0) {
       const ms = Number(value) * 60000;
       sleepTimer.until = Date.now() + ms;
       sleepTimer.timer = setTimeout(sleepNow, ms);
       sleepTimer.tick = setInterval(updateSleepButton, 30000);
-      toast(`Schlaf-Timer: Stopp in ${value} Minuten`);
+      toast(t('sleep.inMinutes', { count: value }));
     } else if (value === 'off') {
-      toast('Schlaf-Timer aus');
+      toast(t('sleep.off'));
     }
     updateSleepButton();
   }
 
-  function sleepNow() {
+  function finishSleep() {
     if (!audio.paused) $('#btn-play').click();
-    setSleepTimer(null);
-    toast('Schlaf-Timer: Wiedergabe angehalten. Gute Nacht!');
+    setSleepTimer(null, { keepFade: true });
+    sleepFade = 1;
+    applyVolume();
+    toast(t('sleep.stopped'));
+  }
+
+  // Gentle end: fade out over ~12 s and only then pause. Pressing play or
+  // picking another title cancels the fade.
+  function sleepNow() {
+    if (audio.paused) {
+      finishSleep();
+      return;
+    }
+    if (sleepFadeTimer) return;
+    const started = Date.now();
+    const total = 12000;
+    toast(t('sleep.fading'));
+    sleepFadeTimer = setInterval(() => {
+      const ratio = Math.min(1, (Date.now() - started) / total);
+      sleepFade = Math.max(0, 1 - ratio);
+      applyVolume();
+      if (ratio >= 1) {
+        clearInterval(sleepFadeTimer);
+        sleepFadeTimer = null;
+        sleepFade = 1;
+        finishSleep();
+      }
+    }, 150);
   }
 
   function sleepLabel() {
-    if (sleepTimer.endOfTrack) return 'Stopp am Ende des Titels';
-    if (sleepTimer.until) return `Stopp in ${Math.max(1, Math.ceil((sleepTimer.until - Date.now()) / 60000))} min`;
+    if (sleepTimer.endOfTrack) return t('sleep.untilTrack');
+    if (sleepTimer.until)
+      return t('sleep.untilMinutes', { count: Math.max(1, Math.ceil((sleepTimer.until - Date.now()) / 60000)) });
     return '';
   }
 
@@ -12334,7 +12751,7 @@
     if (!button) return;
     const label = sleepLabel();
     button.classList.toggle('active', Boolean(label));
-    button.title = label ? `Schlaf-Timer: ${label}` : 'Schlaf-Timer';
+    button.title = label ? t('sleep.titleWith', { label }) : t('sleep.title');
   }
 
   function openSleepMenu(anchor) {
@@ -12342,24 +12759,24 @@
     const menu = $('#ctx-menu');
     const label = sleepLabel();
     const options = [
-      ['15', '15 Minuten'],
-      ['30', '30 Minuten'],
-      ['45', '45 Minuten'],
-      ['60', '1 Stunde'],
-      ['90', '1,5 Stunden'],
-      ['track', 'Ende des Titels'],
+      ['15', t('sleep.min15')],
+      ['30', t('sleep.min30')],
+      ['45', t('sleep.min45')],
+      ['60', t('sleep.hour1')],
+      ['90', t('sleep.hour15')],
+      ['track', t('sleep.endOfTrack')],
     ];
     menu.innerHTML = `
-      <div class="service-menu-label">${label ? esc(`Schlaf-Timer · ${label}`) : 'Schlaf-Timer'}</div>
+      <div class="service-menu-label">${label ? esc(t('sleep.menuTitle', { label })) : t('sleep.title')}</div>
       ${options
         .map(
           ([value, text]) => `
             <button class="service-menu-item" data-sleep="${value}">
-              <span class="menu-text">${text}</span>
+              <span class="menu-text">${esc(text)}</span>
             </button>`
         )
         .join('')}
-      ${label ? '<div class="menu-sep"></div><button class="service-menu-item" data-sleep="off"><span class="menu-text">Timer aus</span></button>' : ''}`;
+      ${label ? `<div class="menu-sep"></div><button class="service-menu-item" data-sleep="more"><span class="menu-text">${t('sleep.more')}</span></button><button class="service-menu-item" data-sleep="off"><span class="menu-text">${t('sleep.offMenu')}</span></button>` : ''}`;
     positionMenu(menu, anchor);
   }
 
@@ -12449,7 +12866,12 @@
   }
 
   async function saveCustomEq() {
-    const answer = await askText({ title: 'Equalizer-Preset speichern', message: 'Name für dieses Preset (max. 40 Zeichen):', value: 'Mein Preset', confirm: 'Speichern' });
+    const answer = await askText({
+      title: t('eq.saveTitle'),
+      message: t('eq.saveMessage'),
+      value: t('eq.saveDefault'),
+      confirm: t('eq.saveConfirm'),
+    });
     const name = String(answer || '').trim().replace(/[\r\n\0]/g, '').slice(0, 40);
     if (!name) return;
     const index = eqState.custom.findIndex((entry) => entry.name.toLowerCase() === name.toLowerCase());
@@ -12463,13 +12885,13 @@
     eqState.preset = `custom:${name}`;
     persistEq();
     renderSettings();
-    toast(`Equalizer-Preset „${name}“ gespeichert.`);
+    toast(t('eq.saved', { name }));
   }
 
   async function deleteCustomEq() {
     if (!eqState.preset.startsWith('custom:')) return;
     const name = eqState.preset.slice(7);
-    if (!(await askConfirm({ title: 'Eigenes Preset löschen?', message: `„${name}“ wird gelöscht.`, confirm: 'Löschen', danger: true }))) return;
+    if (!(await askConfirm({ title: t('eq.deleteTitle'), message: t('eq.deleteMessage', { name }), confirm: t('eq.delete'), danger: true }))) return;
     eqState.custom = eqState.custom.filter((entry) => entry.name !== name);
     eqState.preset = 'neutral';
     eqState.gains = EQ_PRESETS[0].gains.slice();
@@ -12572,7 +12994,8 @@
 
   function applyVolume() {
     const level = volumeLevel();
-    const gain = CMVolume.gain(level, vol.muted, fadeFactor);
+    const fade = fadeFactor * sleepFade;
+    const gain = CMVolume.gain(level, vol.muted, fade);
     const viz = window.CMVisualizer;
     const engine =
       viz && viz.setOutput
@@ -12597,7 +13020,7 @@
       audio.volume = 1;
       audio.muted = false;
     } else {
-      audio.volume = CMVolume.elementVolume(level, vol.muted, fadeFactor);
+      audio.volume = CMVolume.elementVolume(level, vol.muted, fade);
       audio.muted = vol.muted;
     }
     // The crossfade ghost is a second element; Mute must silence it too.
@@ -12763,7 +13186,7 @@
           setNowPlaying(item);
           audio.src = url;
           audio.play().catch(() => {});
-          toast('Voller Titel ohne Ton – 30-s-Vorschau läuft.');
+          toast(t('tst.silentPreview'));
         })
         .catch(() => {});
       return;
@@ -12774,7 +13197,7 @@
     if (Date.now() - silence.toldAt < 90000) return;
     silence.toldAt = Date.now();
     notePlaybackProblem('silence', 'Hinweis');
-    toast(`„${item.title}“ läuft ohne Ton – bitte Ausgabegerät und Titel prüfen.`);
+    toast(t('tst.silentLocal', { title: item.title }));
   }
 
   /* ---------------------------------------------------------------- *
@@ -12806,11 +13229,11 @@
       creatorDownloads.unshift({ path: info.path, name: info.name, service: info.service, at: Date.now() });
       creatorDownloads.splice(30);
       writeJSON(STORAGE.creatorDownloads, creatorDownloads);
-      toast(`${info.service}: „${info.name}“ gespeichert – im Cutter-Modus zum Schnittprogramm ziehen`);
+      toast(t('cut.savedToCutting', { service: info.service, name: info.name }));
       renderCredits();
       return;
     }
-    toast(`${info.service}: ${info.error || 'Download fehlgeschlagen'}`);
+    toast(t('cut.downloadFailed', { service: info.service, error: info.error || t('cut.downloadFailedDefault') }));
   }
 
   async function checkCreatorDownloads() {
@@ -12840,12 +13263,11 @@
     return `
       <div class="abo-downloads">
         <div class="credits-head">
-          <h3>Abo-Downloads</h3>
+          <h3>${t('cut.subscriptionDownloads')}</h3>
           <span class="credits-count">${creatorDownloads.length}</span>
         </div>
         <p class="muted small">
-          Was du in ${services.map((service) => esc(service.name)).join(' oder ')} mit deinem Abo herunterlädst,
-          landet im Cutting-Ordner – mit einer Lizenz-Notiz daneben.
+          ${t('cut.aboText', { services: services.map((service) => esc(service.name)).join(t('cut.or')) })}
         </p>
         <div class="row abo-open">
           ${services
@@ -12865,7 +13287,7 @@
                     (item) => `
                       <li>
                         <button class="icon-btn dl-btn done" data-dl-file="${esc(item.path)}" data-abo-reveal="${esc(item.path)}" draggable="true"
-                          title="Ins Schnittprogramm ziehen – Klick zeigt die Datei">${ICONS.file}</button>
+                          title="${esc(t('cut.dragToEditor'))}">${ICONS.file}</button>
                         <div>
                           <strong title="${esc(item.name)}">${esc(item.name)}</strong>
                           <span>${esc(item.service)}</span>
@@ -12874,7 +13296,7 @@
                   )
                   .join('')}
               </ul>`
-            : '<p class="credits-empty">Noch keine Abo-Downloads.</p>'
+            : `<p class="credits-empty">${t('cut.noSubscriptionDownloads')}</p>`
         }
       </div>`;
   }
@@ -13016,28 +13438,25 @@
     const folder = state.settings.downloadDir || state.downloadDefault || 'Musik\\CleanMusic Cutting';
     return `
       <div class="panel" id="downloads-panel">
-        <h3>Downloads <span class="tag">nur freie Lizenzen</span></h3>
+        <h3>${t('dl.panelTitle')} <span class="tag">${t('dl.panelTag')}</span></h3>
         <p>
-          CleanMusic lädt ausschließlich frei lizenzierte Dateien aus dem Cutter-Modus herunter
-          (CC0, CC BY, Public Domain) – jeweils mit einer Credit-Datei daneben. Streams,
-          Vorschauen und Plugin-Titel lassen sich nicht herunterladen. Was du in Epidemic Sound oder
-          Artlist mit deinem Abo herunterlädst, landet ebenfalls in diesem Ordner.
+          ${t('dl.panelText')}
         </p>
         <div class="row dl-modes">
-          <button class="radio-tag ${mode === 'off' ? 'active' : ''}" data-dl-mode="off">Aus</button>
-          <button class="radio-tag ${mode === 'cutting' ? 'active' : ''}" data-dl-mode="cutting">Nur Cutting</button>
+          <button class="radio-tag ${mode === 'off' ? 'active' : ''}" data-dl-mode="off">${t('dl.modeOff')}</button>
+          <button class="radio-tag ${mode === 'cutting' ? 'active' : ''}" data-dl-mode="cutting">${t('dl.modeCutting')}</button>
         </div>
         <div class="ps-row dl-folder-row" style="margin-top:12px">
-          <label><strong>Ordner</strong><small>Unterordner je Kategorie, z. B. „Soundeffekte“.</small></label>
+          <label><strong>${t('dl.folderTitle')}</strong><small>${t('dl.folderText')}</small></label>
           <span class="ps-folder">
             <input type="text" id="dl-folder" value="${esc(folder)}" readonly spellcheck="false" />
-            <button class="btn ghost small" data-dl-action="pick">Ändern …</button>
-            <button class="btn ghost small" data-dl-action="open">Öffnen</button>
+            <button class="btn ghost small" data-dl-action="pick">${t('dl.change')}</button>
+            <button class="btn ghost small" data-dl-action="open">${t('dl.open')}</button>
           </span>
         </div>
         ${
           state.settings.downloadDir
-            ? '<p class="muted small" style="margin-top:6px"><button class="link-btn" data-dl-action="reset">Standardordner verwenden</button></p>'
+            ? `<p class="muted small" style="margin-top:6px"><button class="link-btn" data-dl-action="reset">${t('dl.defaultFolder')}</button></p>`
             : ''
         }
       </div>`;
@@ -13069,12 +13488,12 @@
   function addEntryToCutProject(entry, silent = false) {
     const project = activeCutProject();
     if (!project || !entry) {
-      if (!silent && !project) toast('Wähle zuerst ein Cutting-Projekt.');
+      if (!silent && !project) toast(t('cut.pickProject'));
       return false;
     }
     const key = String(entry.id || entry.url || `${entry.title}|${entry.artist}`);
     if (project.clips.some((clip) => clip.key === key)) {
-      if (!silent) toast('Dieser Titel ist schon im Projekt.');
+      if (!silent) toast(t('cut.alreadyInProject'));
       return false;
     }
     const clip = CMStudio ? CMStudio.clipOf(entry, key) : null;
@@ -13082,12 +13501,17 @@
     project.clips.push(clip);
     persistCutProjects();
     if (state.view === 'creator') renderCredits();
-    if (!silent) toast(`„${entry.title}“ zum Projekt „${project.name}“ hinzugefügt.`);
+    if (!silent) toast(t('cut.addedToProject', { title: entry.title, name: project.name }));
     return true;
   }
 
   async function createCutProject() {
-    const answer = await askText({ title: 'Neues Cutting-Projekt', message: 'Name für dein Video-Projekt:', value: 'Mein Video-Projekt', confirm: 'Erstellen' });
+    const answer = await askText({
+      title: t('cut.newProjectTitle'),
+      message: t('cut.newProjectName'),
+      value: t('cut.newProjectDefault'),
+      confirm: t('cut.create'),
+    });
     const name = String(answer || '').trim().slice(0, 80);
     if (!name) return;
     const project = { id: uid(), name, created: Date.now(), clips: [] };
@@ -13106,8 +13530,8 @@
     const project = activeCutProject();
     if (!project || !project.clips.length || !bridge.projectCreditsSave) return;
     const result = await bridge.projectCreditsSave({ name: project.name, folder: state.settings.downloadDir || state.downloadDefault || '', text: projectCreditsText(project) });
-    if (result && result.ok) toast(`Projekt-Credits gespeichert: ${result.name}`);
-    else toast(result && result.error || 'Credits konnten nicht gespeichert werden.');
+    if (result && result.ok) toast(t('cut.projectCreditsSaved', { name: result.name }));
+    else toast((result && result.error) || t('cut.projectCreditsFail'));
   }
 
   function creatorTabs() {
@@ -13117,6 +13541,13 @@
   function creatorTab(id = state.creator.tab) {
     const tabs = creatorTabs();
     return tabs.find((tab) => tab.id === id) || tabs[0] || null;
+  }
+
+  // Creator data carries optional English strings (labels/titles/info).
+  function creatorText(value, field) {
+    if (!value) return '';
+    if (CMI18n.lang() === 'en' && value[`${field}En`]) return value[`${field}En`];
+    return value[field] || '';
   }
 
   function creatorKey() {
@@ -13218,7 +13649,7 @@
       state.creator.lists[key] = {
         items: picks,
         loading: false,
-        error: picks.length ? null : 'Noch keine Vorschläge – stöbere ein bisschen in den anderen Tabs.',
+        error: picks.length ? null : t('cut.noSuggestions'),
         more: false,
         page: 1,
       };
@@ -13296,20 +13727,20 @@
   }
 
   function creatorNote(tab) {
-    if (tab.kind === 'plugin') return 'Über dein Quellen-Plugin · nicht lizenzgeprüft · kein Download';
-    if (tab.kind === 'foryou') return 'Aus deinen meistgenutzten Kategorien · Lizenz an jedem Titel';
-    if (tab.kind === 'sfx') return 'CC0 & CC BY · Freesound';
+    if (tab.kind === 'plugin') return t('cut.notePlugin');
+    if (tab.kind === 'foryou') return t('cut.noteForYou');
+    if (tab.kind === 'sfx') return t('cut.noteSfx');
     switch (tab.id) {
       case 'ncs':
         return fullMode()
-          ? `voller Titel über ${matchPlugin().source.label} · Credit mit Kopier-Knopf`
-          : '30-s-Vorschau · Credit mit Kopier-Knopf';
+          ? t('cut.noteNcsFull', { source: matchPlugin().source.label })
+          : t('cut.noteNcsPreview');
       case 'classics':
-        return 'Volle Titel · CC BY 4.0 · Kevin MacLeod';
+        return t('cut.noteClassics');
       case 'sfx':
-        return 'CC0 & CC BY · Freesound';
+        return t('cut.noteSfx');
       default:
-        return 'Volle Titel · CC0 & CC BY';
+        return t('cut.noteDefault');
     }
   }
 
@@ -13329,18 +13760,18 @@
       .map(
         (entry) => `
           <button class="creator-tab ${entry.id === tab.id ? 'active' : ''}" data-creator-tab="${entry.id}">
-            ${ICONS[entry.icon] || ''}<span>${esc(entry.label)}</span>
+            ${ICONS[entry.icon] || ''}<span>${esc(creatorText(entry, 'label'))}</span>
           </button>`
       )
       .join('');
 
-    const chips = (tab.id === 'classics' ? [{ id: 'all', label: 'Alle' }] : [])
+    const chips = (tab.id === 'classics' ? [{ id: 'all', label: t('cut.tempoAll') }] : [])
       .concat(tab.categories)
       .map(
         (entry) =>
           `<button class="radio-tag ${!custom && entry.id === active ? 'active' : ''}" data-creator-cat="${entry.id}"${
             entry.color ? ` style="--chip:${entry.color}"` : ''
-          }>${esc(entry.label)}</button>`
+          }>${esc(creatorText(entry, 'label'))}</button>`
       )
       .join('');
 
@@ -13348,18 +13779,20 @@
       <div class="page creator-page">
         <div class="page-head">
           <div>
-            <div class="eyebrow">Für Cutter & Creator</div>
-            <h2>Cutter-Modus</h2>
-            <p>Musik und Soundeffekte für deine Videos – mit Lizenz an jedem Titel und fertigem Credit zum Kopieren.</p>
+            <div class="eyebrow">${t('cut.eyebrow')}</div>
+            <h2>${t('cut.title')}</h2>
+            <p>${t('cut.subtitle')}</p>
           </div>
           <div class="page-actions">
-            <button class="btn ghost small" data-creator-action="fullscreen">${ICONS.expand} Vollbild-Player</button>
+            <button class="btn ghost small" data-creator-action="fullscreen">${ICONS.expand} ${t('cut.fullscreen')}</button>
           </div>
         </div>
 
         <div class="creator-tabs">${tabs}${creatorServices()
           .map(
-            (service) => `<button class="creator-tab creator-service" data-creator-service="${esc(service.id)}" title="${esc(service.name)} öffnen (dein Abo)">
+            (service) => `<button class="creator-tab creator-service" data-creator-service="${esc(service.id)}" title="${esc(
+              t('cut.serviceTitle', { name: service.name })
+            )}">
                 <span class="svc-badge" style="--svc:${service.color}">${esc(service.short)}</span><span>${esc(service.name)}</span>
               </button>`
           )
@@ -13369,13 +13802,13 @@
           <div class="creator-main">
             <div class="panel creator-info" data-lic="${tab.license ? licenseKey(tab.license) : 'mixed'}">
               <div>
-                <strong>${esc(tab.title)}</strong>
-                <p>${esc(tab.info)}</p>
+                <strong>${esc(creatorText(tab, 'title'))}</strong>
+                <p>${esc(creatorText(tab, 'info'))}</p>
               </div>
               ${
                 tab.policy
                   ? `<a class="btn ghost small" href="${esc(tab.policy.url)}" target="_blank" rel="noreferrer">${esc(
-                      tab.policy.label
+                      creatorText(tab.policy, 'label')
                     )} ↗</a>`
                   : ''
               }
@@ -13390,13 +13823,13 @@
                     <input id="creator-search-input" type="search" value="${esc(custom)}"
                       placeholder="${
                         tab.kind === 'plugin'
-                          ? 'Auf YouTube suchen (z. B. „phonk gaming“) …'
+                          ? t('cut.searchPlugin')
                           : tab.kind === 'sfx' || tab.id === 'sfx'
-                            ? 'Eigenen Sound suchen (englisch, z. B. „door slam“) …'
-                            : 'Eigene Stimmung suchen (englisch, z. B. „summer vlog“) …'
+                            ? t('cut.searchSfx')
+                            : t('cut.searchMood')
                       }"
                       autocomplete="off" spellcheck="false" />
-                    <button class="btn primary small" data-creator-action="search">Suchen</button>
+                    <button class="btn primary small" data-creator-action="search">${t('cut.search')}</button>
                   </div>`
                 : ''
             }
@@ -13426,7 +13859,7 @@
       host.innerHTML = `
         <div class="search-status">
           <span class="spinner small"></span>
-          <span>${tab.id === 'ncs' ? 'NCS-Playlist wird geladen …' : tab.kind === 'plugin' ? 'Suche über dein Quellen-Plugin …' : tab.kind === 'foryou' ? 'Vorschläge werden zusammengestellt …' : 'Suche bei Openverse …'}</span>
+          <span>${tab.id === 'ncs' ? t('cut.loadingNcs') : tab.kind === 'plugin' ? t('cut.loadingPlugin') : tab.kind === 'foryou' ? t('cut.loadingForYou') : t('cut.loadingOpenverse')}</span>
         </div>`;
       return;
     }
@@ -13434,10 +13867,10 @@
     if (!list.items.length) {
       host.innerHTML = `
         <div class="panel empty-search">
-          <h3>Nichts gefunden</h3>
-          <p>${esc(list.error || 'Versuche eine andere Kategorie oder einen anderen Begriff.')}</p>
+          <h3>${t('cut.nothingTitle')}</h3>
+          <p>${esc(list.error || t('cut.nothingText'))}</p>
           <div class="row">
-            <button class="btn ghost small" data-creator-action="retry">Erneut versuchen</button>
+            <button class="btn ghost small" data-creator-action="retry">${t('cut.retry')}</button>
           </div>
         </div>`;
       return;
@@ -13447,26 +13880,26 @@
     if (!visible.length) {
       host.innerHTML = `
         <div class="panel empty-search">
-          <h3>Kein Titel in diesem Tempo</h3>
-          <p>${bpmQueue.length || bpmBusy ? 'Das Tempo wird gerade gemessen – passende Titel erscheinen gleich.' : 'Wähle ein anderes Tempo oder „Alle“.'}</p>
+          <h3>${t('cut.noTempoTitle')}</h3>
+          <p>${bpmQueue.length || bpmBusy ? t('cut.noTempoMeasuring') : t('cut.noTempoOther')}</p>
         </div>`;
       return;
     }
 
     host.innerHTML = `
       <div class="results-head">
-        <span>${visible.length} ${tab.kind === 'sfx' || tab.id === 'sfx' ? 'Sounds' : 'Titel'}</span>
+        <span>${tab.kind === 'sfx' || tab.id === 'sfx' ? t('cut.sounds', { count: visible.length }) : t('cut.tracks', { count: visible.length })}</span>
         <span class="muted small">${esc(creatorNote(tab))}</span>
-        <button class="btn ghost small results-action" data-creator-action="play-all">${ICONS.play} Alle abspielen</button>
+        <button class="btn ghost small results-action" data-creator-action="play-all">${ICONS.play} ${t('cut.playAll')}</button>
       </div>
       <div class="song-list">
         ${visible.map((entry, index) => songRow(entry, index, 'creator')).join('')}
       </div>
       ${
         list.loading
-          ? '<div class="search-status"><span class="spinner small"></span><span>Lädt …</span></div>'
+          ? `<div class="search-status"><span class="spinner small"></span><span>${t('cut.loadingMore')}</span></div>`
           : list.more
-            ? '<div class="row"><button class="btn ghost small" data-creator-action="more">Mehr laden</button></div>'
+            ? `<div class="row"><button class="btn ghost small" data-creator-action="more">${t('cut.more')}</button></div>`
             : ''
       }
       ${list.error ? `<p class="muted small">${esc(list.error)}</p>` : ''}`;
@@ -13509,24 +13942,24 @@
     }
 
     renderCredits();
-    toast(ok ? `Credit kopiert · „${entry.title}“ in Video-Credits` : 'Kopieren fehlgeschlagen');
+    toast(ok ? t('cut.copyOk', { title: entry.title }) : t('cut.copyFail'));
   }
 
   function creditsText() {
     return [
-      'Musik & Sounds',
+      t('cut.creditsHeading'),
       '',
       ...state.credits.map((item) => item.credit),
       '',
-      'Zusammengestellt mit CleanMusic',
+      t('cut.creditsFooter'),
     ].join('\n\n').replace(/\n{3,}/g, '\n\n');
   }
 
   async function saveCredits() {
     if (!state.credits.length || !bridge.creditsSave) return;
     const result = await bridge.creditsSave(creditsText());
-    if (result && result.ok) toast('Credits gespeichert: ' + result.path);
-    else if (result && result.error) toast('Speichern fehlgeschlagen: ' + result.error);
+    if (result && result.ok) toast(t('cut.creditsSaved', { path: result.path }));
+    else if (result && result.error) toast(t('cut.creditsSaveFail', { error: result.error }));
   }
 
   async function copyAllCredits() {
@@ -13538,27 +13971,32 @@
     } catch {
       ok = false;
     }
-    toast(ok ? `${state.credits.length} Credits kopiert – ab in die Videobeschreibung` : 'Kopieren fehlgeschlagen');
+    toast(ok ? t('cut.creditsCopied', { count: state.credits.length }) : t('cut.copyFail'));
   }
 
   function cutProjectPanelHtml() {
     const project = activeCutProject();
     const projects = cutProjects.projects;
     const layout = project && CMStudio ? CMStudio.timelineLayout(project.clips) : { total: 0 };
+    const count = project ? project.clips.length : 0;
+    const clipsText = `${count} ${count === 1 ? t('st.clip') : t('st.clips')}`;
     return `
       <section class="cut-projects-panel">
-        <div class="credits-head"><h3>Studio</h3><span class="credits-count">${projects.length}</span></div>
+        <div class="credits-head"><h3>${t('st.title')}</h3><span class="credits-count">${projects.length}</span></div>
         <div class="row">
-          <select id="cut-project-select" class="select-input" aria-label="Aktives Projekt">
-            <option value="">Kein Projekt</option>
+          <select id="cut-project-select" class="select-input" aria-label="${esc(t('st.activeProject'))}">
+            <option value="">${t('st.noProject')}</option>
             ${projects.map((entry) => `<option value="${esc(entry.id)}" ${entry.id === cutProjects.active ? 'selected' : ''}>${esc(entry.name)}</option>`).join('')}
           </select>
-          <button class="btn ghost small" data-project-action="new">Neues Projekt</button>
+          <button class="btn ghost small" data-project-action="new">${t('st.newProject')}</button>
         </div>
         ${
           project
             ? `<div class="studio-timeline">
-                <p class="muted small">${project.clips.length} Clip${project.clips.length === 1 ? '' : 's'} · Gesamtlänge <span id="studio-total">${fmtTime(layout.total)}</span> · nicht-destruktiv – die Quellen bleiben unverändert.</p>
+                <p class="muted small">${t('st.summary', {
+                  clips: clipsText,
+                  total: `<span id="studio-total">${fmtTime(layout.total)}</span>`,
+                })}</p>
                 ${
                   project.clips.length
                     ? `<ol class="credits-list studio-clips">${project.clips
@@ -13575,44 +14013,44 @@
                             <div class="studio-clip">
                               <div class="studio-clip-meta">
                                 <strong>${esc(clip.title)}</strong>
-                                <span>${esc([clip.artist, clip.license].filter(Boolean).join(' · '))}${clip.url ? '' : ' · ohne Audio (nur Credit)'}</span>
+                                <span>${esc([clip.artist, clip.license].filter(Boolean).join(' · '))}${clip.url ? '' : t('st.noAudio')}</span>
                               </div>
                               <div class="studio-clip-trim">
-                                <label>Start <input type="number" min="0" step="0.1"${max} data-clip-in="${index}" value="${inSec.toFixed(1)}" /> s</label>
-                                <label>Ende <input type="number" min="0" step="0.1"${max} data-clip-out="${index}" value="${outSec.toFixed(1)}" /> s</label>
+                                <label>${t('st.start')} <input type="number" min="0" step="0.1"${max} data-clip-in="${index}" value="${inSec.toFixed(1)}" /> s</label>
+                                <label>${t('st.end')} <input type="number" min="0" step="0.1"${max} data-clip-out="${index}" value="${outSec.toFixed(1)}" /> s</label>
                                 <span class="muted small">${fmtTime(Math.max(0, outSec - inSec))}</span>
                               </div>
                               <details class="studio-clip-fx"${fadeIn || fadeOut || transition || clip.normalize || clip.loop ? ' open' : ''}>
-                                <summary>Effekte</summary>
+                                <summary>${t('st.effects')}</summary>
                                 <div class="studio-clip-fx-grid">
-                                  <label>Fade-in <input type="number" min="0" max="5" step="0.1" data-clip-fx="${index}:fadeIn" value="${fadeIn.toFixed(1)}" /> s</label>
-                                  <label>Fade-out <input type="number" min="0" max="5" step="0.1" data-clip-fx="${index}:fadeOut" value="${fadeOut.toFixed(1)}" /> s</label>
-                                  <label>Übergang <input type="number" min="0" max="5" step="0.1" data-clip-fx="${index}:transition" value="${transition.toFixed(1)}" /> s</label>
-                                  <label class="toggle-row"><span>Normalisieren</span><input type="checkbox" data-clip-fx="${index}:normalize" ${clip.normalize ? 'checked' : ''} /></label>
-                                  <label class="toggle-row"><span>Loop</span><input type="checkbox" data-clip-fx="${index}:loop" ${clip.loop ? 'checked' : ''} /></label>
-                                  <label>Loop-Übergang <input type="number" min="50" max="500" step="50" data-clip-fx="${index}:loopMs" value="${loopMs}" /> ms</label>
+                                  <label>${t('st.fadeIn')} <input type="number" min="0" max="5" step="0.1" data-clip-fx="${index}:fadeIn" value="${fadeIn.toFixed(1)}" /> s</label>
+                                  <label>${t('st.fadeOut')} <input type="number" min="0" max="5" step="0.1" data-clip-fx="${index}:fadeOut" value="${fadeOut.toFixed(1)}" /> s</label>
+                                  <label>${t('st.transition')} <input type="number" min="0" max="5" step="0.1" data-clip-fx="${index}:transition" value="${transition.toFixed(1)}" /> s</label>
+                                  <label class="toggle-row"><span>${t('st.normalize')}</span><input type="checkbox" data-clip-fx="${index}:normalize" ${clip.normalize ? 'checked' : ''} /></label>
+                                  <label class="toggle-row"><span>${t('st.loop')}</span><input type="checkbox" data-clip-fx="${index}:loop" ${clip.loop ? 'checked' : ''} /></label>
+                                  <label>${t('st.loopTransition')} <input type="number" min="50" max="500" step="50" data-clip-fx="${index}:loopMs" value="${loopMs}" /> ms</label>
                                 </div>
                               </details>
                             </div>
                             <div class="row studio-clip-actions">
-                              <button class="icon-btn" data-clip-move="${index}:up" title="Nach oben" ${index === 0 ? 'disabled' : ''}>↑</button>
-                              <button class="icon-btn" data-clip-move="${index}:down" title="Nach unten" ${index === project.clips.length - 1 ? 'disabled' : ''}>↓</button>
-                              <button class="icon-btn" data-clip-remove="${index}" title="Aus Timeline entfernen">${ICONS.close}</button>
+                              <button class="icon-btn" data-clip-move="${index}:up" title="${esc(t('st.up'))}" ${index === 0 ? 'disabled' : ''}>↑</button>
+                              <button class="icon-btn" data-clip-move="${index}:down" title="${esc(t('st.down'))}" ${index === project.clips.length - 1 ? 'disabled' : ''}>↓</button>
+                              <button class="icon-btn" data-clip-remove="${index}" title="${esc(t('st.removeClip'))}">${ICONS.close}</button>
                             </div>
                           </li>`;
                         })
                         .join('')}</ol>`
-                    : `<p class="credits-empty">Füge Titel im Cutter mit „Zum Projekt“ hinzu – sie werden zu Clips in der Timeline.</p>`
+                    : `<p class="credits-empty">${t('st.empty')}</p>`
                 }
                 <div class="row">
-                  <button class="btn ghost small" id="studio-preview" data-project-action="preview" ${project.clips.length ? '' : 'disabled'}>▶ Vorschau</button>
-                  <button class="btn primary small" data-project-action="export" ${project.clips.length ? '' : 'disabled'}>Als WAV exportieren</button>
-                  <button class="btn ghost small" data-project-action="copy">Credits kopieren</button>
-                  <button class="btn ghost small" data-project-action="save">Credits als .txt</button>
-                  <button class="btn ghost small danger" data-project-action="delete">Löschen</button>
+                  <button class="btn ghost small" id="studio-preview" data-project-action="preview" ${project.clips.length ? '' : 'disabled'}>${t('st.preview')}</button>
+                  <button class="btn primary small" data-project-action="export" ${project.clips.length ? '' : 'disabled'}>${t('st.export')}</button>
+                  <button class="btn ghost small" data-project-action="copy">${t('st.copyCredits')}</button>
+                  <button class="btn ghost small" data-project-action="save">${t('st.saveCredits')}</button>
+                  <button class="btn ghost small danger" data-project-action="delete">${t('st.delete')}</button>
                 </div>
               </div>`
-            : '<p class="credits-empty">Lege ein Projekt an, um eine Timeline für dein Video zu bauen.</p>'
+            : `<p class="credits-empty">${t('st.noProjectHint')}</p>`
         }
       </section>`;
   }
@@ -13625,12 +14063,11 @@
     host.innerHTML = `${cutProjectPanelHtml()}
       <section class="video-credits-panel">
       <div class="credits-head">
-        <h3>Video-Credits</h3>
+        <h3>${t('st.videoCredits')}</h3>
         <span class="credits-count">${items.length}</span>
       </div>
       <p class="muted small">
-        Klick bei einem Titel auf den Kopier-Knopf: der Credit landet in der Zwischenablage und hier.
-        Am Ende alles auf einmal in die Videobeschreibung.
+        ${t('st.creditsHint')}
       </p>
       ${
         items.length
@@ -13643,17 +14080,17 @@
                         <strong>${esc(item.title)}</strong>
                         <span>${esc([item.artist, item.license].filter(Boolean).join(' · '))}</span>
                       </div>
-                      <button class="icon-btn" data-credit-remove="${index}" title="Entfernen">${ICONS.close}</button>
+                      <button class="icon-btn" data-credit-remove="${index}" title="${esc(t('st.remove'))}">${ICONS.close}</button>
                     </li>`
                 )
                 .join('')}
             </ol>
             <div class="row">
-              <button class="btn primary small" data-creator-action="copy-credits">${ICONS.copy} Alle kopieren</button>
-              <button class="btn ghost small" data-creator-action="save-credits">Als .txt speichern</button>
-              <button class="btn ghost small" data-creator-action="clear-credits">Leeren</button>
+              <button class="btn primary small" data-creator-action="copy-credits">${ICONS.copy} ${t('st.copyAll')}</button>
+              <button class="btn ghost small" data-creator-action="save-credits">${t('st.saveTxt')}</button>
+              <button class="btn ghost small" data-creator-action="clear-credits">${t('st.clear')}</button>
             </div>`
-          : '<p class="credits-empty">Noch leer.</p>'
+          : `<p class="credits-empty">${t('st.emptyCredits')}</p>`
       }
       ${creatorDownloadsHtml()}</section>`;
   }
@@ -13763,7 +14200,7 @@
 
     host.hidden = false;
     host.innerHTML = `
-      <div class="fs-next-label">Als Nächstes</div>
+      <div class="fs-next-label">${t('fs.nextUp')}</div>
       ${next
         .map((position) => {
           const entry = items[position];
@@ -14230,7 +14667,7 @@
         source: item.sourceLabel,
         artwork: item.artwork,
         link: item.link,
-        linkLabel: item.kind === 'radio' ? 'Sender öffnen' : 'Anhören',
+        linkLabel: item.kind === 'radio' ? t('dc.openStation') : t('dc.listen'),
         // Friends get "In CleanMusic anhören" – never for local files or radio.
         shareUrl: window.CMShare && window.CMShare.refOf(item) ? shareUrl(item) : '',
         playing: !audio.paused,
@@ -14324,57 +14761,57 @@
     if (info.status === 'available') {
       body = `
         <div class="update-text">
-          <strong>CleanMusic ${esc(info.latest)} ist da – möchtest du updaten?</strong>
-          <small>Du hast ${esc(info.current)}.${
+          <strong>${t('upd.availableTitle', { version: esc(info.latest) })}</strong>
+          <small>${t('upd.haveVersion', { version: esc(info.current) })}${
             info.installable && info.asset
               ? info.kind === 'apk'
-                ? ` Download ${esc(formatSize(info.asset.size))}, danach fragt Android nach der Installation.`
-                : ` Download ${esc(formatSize(info.asset.size))}, danach Neustart.`
+                ? ` ${t('upd.downloadAndroid', { size: esc(formatSize(info.asset.size)) })}`
+                : ` ${t('upd.downloadRestart', { size: esc(formatSize(info.asset.size)) })}`
               : ''
-          }${info.notes ? ' <button class="link-btn" data-update="notes">Was ist neu?</button>' : ''}</small>
+          }${info.notes ? ` <button class="link-btn" data-update="notes">${t('upd.whatsNew')}</button>` : ''}</small>
         </div>
         <div class="update-actions">
           ${
             info.installable && info.asset
-              ? '<button class="btn primary small" data-update="download">Updaten</button>'
-              : '<button class="btn primary small" data-update="open">Updaten (Download-Seite)</button>'
+              ? `<button class="btn primary small" data-update="download">${t('upd.update')}</button>`
+              : `<button class="btn primary small" data-update="open">${t('upd.updatePage')}</button>`
           }
-          <button class="btn ghost small" data-update="later">Erinnere mich später noch einmal</button>
+          <button class="btn ghost small" data-update="later">${t('upd.later')}</button>
         </div>`;
     } else if (info.status === 'downloading') {
       const pct = Math.round((info.progress || 0) * 100);
       body = `
         <div class="update-text">
-          <strong>Update ${esc(info.latest)} wird geladen …</strong>
+          <strong>${t('upd.downloadingTitle', { version: esc(info.latest) })}</strong>
           <small>${pct} %</small>
           <span class="update-progress"><i style="width:${pct}%"></i></span>
         </div>`;
     } else if (info.status === 'ready') {
       body = `
         <div class="update-text">
-          <strong>Update ${esc(info.latest)} ist bereit</strong>
+          <strong>${t('upd.readyTitle', { version: esc(info.latest) })}</strong>
           <small>${
             info.kind === 'setup'
-              ? 'Geprüft. CleanMusic schließt sich kurz, installiert das Update und startet von selbst neu.'
+              ? t('upd.readySetup')
               : info.kind === 'apk'
-                ? 'Geprüft. Tippe auf Installieren – Android fragt einmal nach; deine Daten bleiben erhalten.'
-                : 'Geprüft und neben deiner jetzigen Version gespeichert. Die alte EXE kannst du danach löschen.'
+                ? t('upd.readyApk')
+                : t('upd.readyPortable')
           }</small>
         </div>
         <div class="update-actions">
-          <button class="btn primary small" data-update="install">${info.kind === 'setup' ? 'Jetzt installieren' : 'Jetzt neu starten'}</button>
-          <button class="btn ghost small" data-update="later">Beim nächsten Mal</button>
+          <button class="btn primary small" data-update="install">${info.kind === 'setup' ? t('upd.installNow') : t('upd.restartNow')}</button>
+          <button class="btn ghost small" data-update="later">${t('upd.nextTime')}</button>
         </div>`;
     } else {
       body = `
         <div class="update-text">
-          <strong>Update ${esc(info.latest || '')} hat nicht geklappt</strong>
+          <strong>${t('upd.failedTitle', { version: esc(info.latest || '') })}</strong>
           <small>${esc(info.error || '')}</small>
         </div>
         <div class="update-actions">
-          ${info.installable && info.asset ? '<button class="btn primary small" data-update="download">Nochmal versuchen</button>' : ''}
-          <button class="btn ${info.installable && info.asset ? 'ghost' : 'primary'} small" data-update="open">Zur Download-Seite</button>
-          <button class="btn ghost small" data-update="later">Schließen</button>
+          ${info.installable && info.asset ? `<button class="btn primary small" data-update="download">${t('upd.retry')}</button>` : ''}
+          <button class="btn ${info.installable && info.asset ? 'ghost' : 'primary'} small" data-update="open">${t('upd.toDownloadPage')}</button>
+          <button class="btn ghost small" data-update="later">${t('upd.close')}</button>
         </div>`;
     }
     card.innerHTML = `<span class="update-icon">${ICONS.download}</span>${body}`;
@@ -14385,19 +14822,19 @@
     if (!info) return '';
     switch (info.status) {
       case 'checking':
-        return 'Suche nach Updates …';
+        return t('upd.checking');
       case 'current':
         return info.latest
-          ? `Du bist auf dem neuesten Stand (${info.current}).`
-          : `Version ${info.current} – noch keine Veröffentlichung gefunden.`;
+          ? t('upd.current', { version: info.current })
+          : t('upd.noRelease', { version: info.current });
       case 'available':
-        return `Version ${info.latest} ist verfügbar (du hast ${info.current}).`;
+        return t('upd.available', { version: info.latest, current: info.current });
       case 'downloading':
-        return `Update ${info.latest} wird geladen …`;
+        return t('upd.downloading', { version: info.latest });
       case 'ready':
-        return `Update ${info.latest} ist bereit – Neustart genügt.`;
+        return t('upd.ready', { version: info.latest });
       case 'error':
-        return info.error || 'Update-Prüfung fehlgeschlagen.';
+        return info.error || t('upd.error');
       default:
         return '';
     }
@@ -14414,16 +14851,16 @@
     const auto = updateInfo ? updateInfo.auto : true;
     return `
       <div class="panel" id="update-panel">
-        <h3>Updates</h3>
+        <h3>${t('upd.title')}</h3>
         <label class="toggle-row">
           <span>
-            <strong>Beim Start nach Updates suchen</strong>
-            <small>Fragt die Veröffentlichungen von CleanMusic auf GitHub ab. Es werden keine persönlichen Daten gesendet.</small>
+            <strong>${t('upd.autoTitle')}</strong>
+            <small>${t('upd.autoText')}</small>
           </span>
           <input type="checkbox" id="opt-update" ${auto ? 'checked' : ''} />
         </label>
         <div class="row" style="margin-top:10px">
-          <button class="btn ghost small" data-update="check">Jetzt suchen</button>
+          <button class="btn ghost small" data-update="check">${t('upd.check')}</button>
           <span class="muted small" id="update-status">${esc(updateStatusText())}</span>
         </div>
       </div>`;
@@ -14442,9 +14879,7 @@
         return;
       case 'install':
         if (!(await bridge.updateInstall())) {
-          toast(updateInfo && updateInfo.kind === 'apk'
-            ? 'Installer wurde nicht geöffnet – bitte die Update-Karte erneut öffnen.'
-            : 'Neustart nicht möglich – Datei fehlt.');
+          toast(updateInfo && updateInfo.kind === 'apk' ? t('upd.installFailed') : t('upd.restartFailed'));
         }
         return;
       case 'open':
@@ -14452,9 +14887,9 @@
         return;
       case 'notes': {
         const ok = await askConfirm({
-          title: `Neu in CleanMusic ${updateInfo.latest}`,
+          title: t('upd.notesTitle', { version: updateInfo.latest }),
           text: updateInfo.notes,
-          confirm: updateInfo.installable && updateInfo.asset ? 'Aktualisieren' : 'Zur Download-Seite',
+          confirm: updateInfo.installable && updateInfo.asset ? t('upd.confirmInstall') : t('upd.confirmOpen'),
         });
         if (ok) onUpdateAction(updateInfo.installable && updateInfo.asset ? 'download' : 'open');
         return;
@@ -14471,7 +14906,7 @@
           chimedFor = null;
           renderUpdateCard();
         }, UPDATE_SNOOZE);
-        if (updateInfo && updateInfo.status === 'available') toast('Okay – ich erinnere dich in 2 Stunden und beim nächsten Start.');
+        if (updateInfo && updateInfo.status === 'available') toast(t('upd.snoozed'));
         return;
       }
       default:
@@ -14812,9 +15247,13 @@
     }
     const counts = mergeBackup(data);
     toast(
-      `Wiederhergestellt: ${counts.favorites} Favoriten, ${counts.playlists} Playlists, ${counts.credits} Credits, ${counts.history} Verlaufstitel${
-        counts.taste ? `, ${counts.taste} Geschmacks-Markierungen` : ''
-      }`
+      t('backup.restored', {
+        favorites: counts.favorites,
+        playlists: counts.playlists,
+        credits: counts.credits,
+        history: counts.history,
+        taste: counts.taste ? t('backup.taste', { count: counts.taste }) : '',
+      })
     );
     return counts;
   }
@@ -15039,7 +15478,7 @@
 
   function aiBadge(entry) {
     if (state.settings.markAi === false || !aiSuspect(entry)) return '';
-    return '<span class="lic-badge ai-badge" title="KI-Hinweis im Titel, beim Artist oder bei der Quelle – kann falsch sein">KI?</span>';
+    return `<span class="lic-badge ai-badge" title="${esc(t('row.aiTitle'))}">${t('row.aiBadge')}</span>`;
   }
 
   const YOUTUBE_HOSTS = ['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be'];
@@ -15340,14 +15779,16 @@
 
   function discordStatusHtml() {
     const { config, status } = state.discord;
-    if (!config.enabled) return '<span class="status-chip"><i></i>Aus</span>';
+    if (!config.enabled) return `<span class="status-chip"><i></i>${t('dc.statusOff')}</span>`;
     if (status && status.connected) {
-      return `<span class="status-chip ok"><i></i>Verbunden${status.user ? ` als ${esc(status.user)}` : ''}</span>`;
+      return `<span class="status-chip ok"><i></i>${
+        status.user ? esc(t('dc.statusConnectedAs', { user: status.user })) : t('dc.statusConnected')
+      }</span>`;
     }
     if (status && status.error) {
       return `<span class="status-chip warn"><i></i>${esc(status.error)}</span>`;
     }
-    return '<span class="status-chip"><i></i>Verbinde mit Discord …</span>';
+    return `<span class="status-chip"><i></i>${t('dc.statusConnecting')}</span>`;
   }
 
   function renderDiscordStatus() {
@@ -15433,46 +15874,45 @@
     const { config } = state.discord;
     return `
       <div class="panel" id="discord-panel">
-        <h3>Discord Rich Presence <span class="tag">optional</span></h3>
+        <h3>${t('dc.title')} <span class="tag">${t('common.optional')}</span></h3>
         <p>
-          Zeigt in deinem Discord-Profil, was du gerade hörst – Titel, Artist, Cover und Fortschritt.
-          Läuft lokal über deinen Discord-Client, nichts geht an fremde Server.
+          ${t('dc.text')}
         </p>
         <label class="toggle-row" style="margin-top:12px">
           <span>
-            <strong>Rich Presence aktivieren</strong>
-            <small>Andere sehen in Discord, was du hörst. Aus = nichts wird gesendet.</small>
+            <strong>${t('dc.enableTitle')}</strong>
+            <small>${t('dc.enableText')}</small>
           </span>
           <input type="checkbox" id="opt-discord" ${config.enabled ? 'checked' : ''} />
         </label>
         <div class="discord-id-row">
-          <label for="discord-client-id">Application-ID</label>
+          <label for="discord-client-id">${t('dc.appId')}</label>
           <input id="discord-client-id" inputmode="numeric" autocomplete="off" spellcheck="false"
-            placeholder="z. B. 123456789012345678" value="${esc(config.clientId)}" />
-          <button class="btn ghost small" data-discord-action="save">Speichern</button>
+            placeholder="${esc(t('dc.appIdPlaceholder'))}" value="${esc(config.clientId)}" />
+          <button class="btn ghost small" data-discord-action="save">${t('dc.save')}</button>
         </div>
         <div class="plugin-status" id="discord-status">${discordStatusHtml()}</div>
         <label class="toggle-row" style="margin-top:12px">
           <span>
-            <strong>Cover anzeigen</strong>
-            <small>Sonst erscheint das Bild „logo“ aus deiner Discord-Application.</small>
+            <strong>${t('dc.artTitle')}</strong>
+            <small>${t('dc.artText')}</small>
           </span>
           <input type="checkbox" id="opt-discord-art" ${config.showArtwork ? 'checked' : ''} />
         </label>
         <label class="toggle-row" style="margin-top:8px">
           <span>
-            <strong>Knopf „In CleanMusic anhören“</strong>
-            <small>Freunde sehen in deinem Discord-Profil einen Knopf, der den Song bei ihnen in CleanMusic öffnet. Lokale Dateien und Radio werden nie geteilt. Du selbst siehst den Knopf nicht – das macht Discord so.</small>
+            <strong>${t('dc.shareTitle')}</strong>
+            <small>${t('dc.shareText')}</small>
           </span>
           <input type="checkbox" id="opt-discord-share" ${config.shareButton !== false ? 'checked' : ''} />
         </label>
         <details class="discord-help">
-          <summary>So bekommst du eine Application-ID (2 Minuten)</summary>
+          <summary>${t('dc.helpSummary')}</summary>
           <ol>
-            <li>Im <a href="https://discord.com/developers/applications" target="_blank" rel="noreferrer">Discord Developer Portal</a> auf „New Application“ klicken.</li>
-            <li>Als Namen z. B. „CleanMusic“ wählen – genau der erscheint als „Hört CleanMusic“.</li>
-            <li>Unter „General Information“ die <strong>Application ID</strong> kopieren, hier einfügen, Speichern.</li>
-            <li>Optional: unter „Rich Presence → Art Assets“ ein Bild namens <code>logo</code> hochladen.</li>
+            <li>${t('dc.help1')}</li>
+            <li>${t('dc.help2')}</li>
+            <li>${t('dc.help3')}</li>
+            <li>${t('dc.help4')}</li>
           </ol>
         </details>
       </div>`;
@@ -15511,7 +15951,7 @@
     }
     if (result.ok) {
       await refreshPlugins(true);
-      toast(`Plugin-Datei „${result.name}“ hinzugefügt – es bleibt ausgeschaltet`);
+      toast(t('plg.added', { name: result.name }));
     }
   }
 
@@ -15534,19 +15974,14 @@
 
     if (enabled && !options.skipConfirm) {
       if (plugin.manifestError) {
-        toast(`Plugin „${plugin.name}“ hat ein fehlerhaftes Manifest: ${plugin.manifestError}`);
+        toast(t('plg.badManifest', { name: plugin.name, error: plugin.manifestError }));
         renderSettings();
         return;
       }
       const ok = await askConfirm({
-        title: `Plugin „${plugin.name}“ aktivieren?`,
-        text:
-          `${plugin.file}\n\n` +
-          pluginPermissionText(plugin) +
-          '\n\nPlugins sind nicht Teil von CleanMusic und laufen als Programmcode auf deinem PC. ' +
-          'Aktiviere nur Dateien aus einer Quelle, der du vertraust. Was ein Plugin tut und ob ' +
-          'das bei den jeweiligen Diensten erlaubt ist, liegt in deiner Verantwortung.',
-        confirm: 'Aktivieren',
+        title: t('plg.activateTitle', { name: plugin.name }),
+        text: t('plg.activateText', { file: plugin.file, permissions: pluginPermissionText(plugin) }),
+        confirm: t('plg.activate'),
       });
       if (!ok) {
         renderSettings();
@@ -15566,13 +16001,13 @@
 
     const now = pluginById(id);
     if (!enabled) {
-      toast(`Plugin „${plugin.name}“ aus`);
+      toast(t('plg.off', { name: plugin.name }));
     } else if (now && now.error) {
-      toast(`Plugin-Fehler: ${now.error}`);
+      toast(t('plg.error', { error: now.error }));
     } else if (isPluginReady(now)) {
-      toast(`Plugin „${now.name}“ aktiv`);
+      toast(t('plg.active', { name: now.name }));
     } else if (now) {
-      toast(`Plugin „${now.name}“ geladen – ${now.status ? now.status.text : 'noch nicht bereit'}`);
+      toast(t('plg.loaded', { name: now.name, status: now.status ? now.status.text : t('plg.notReady') }));
     }
   }
 
@@ -15671,7 +16106,7 @@
         } else if (field.type === 'folder') {
           control = `<span class="ps-folder">
               <input type="text" id="${id}" ${data} value="${esc(value)}" placeholder="${esc(field.placeholder)}" spellcheck="false" />
-              <button class="btn ghost small" data-plugin-folder="${esc(plugin.id)}" data-field="${esc(field.id)}">Ordner …</button>
+              <button class="btn ghost small" data-plugin-folder="${esc(plugin.id)}" data-field="${esc(field.id)}">${t('plg.folder')}</button>
             </span>`;
         } else if (field.type === 'password') {
           control = `<input type="password" id="${id}" ${data} value="${esc(value)}" placeholder="${esc(field.placeholder)}" spellcheck="false" autocomplete="new-password" />`;
@@ -15685,17 +16120,17 @@
           </div>`;
       })
       .join('');
-    return `<div class="plugin-settings"><div class="ps-title">Einstellungen</div>${rows}<div class="ps-actions"><button class="btn primary small" data-plugin-save="${esc(plugin.id)}">Speichern</button></div></div>`;
+    return `<div class="plugin-settings"><div class="ps-title">${t('plg.settings')}</div>${rows}<div class="ps-actions"><button class="btn primary small" data-plugin-save="${esc(plugin.id)}">${t('plg.save')}</button></div></div>`;
   }
 
   async function savePluginSetting(id, field, value) {
     try {
       const result = await bridge.pluginSettingsSet(id, { [field]: value });
-      if (result && result.error) toast(`Plugin-Einstellung: ${result.error}`);
+      if (result && result.error) toast(t('plg.settingError', { error: result.error }));
       // No full re-render here – it would throw away what is being typed in the next field.
       if (result && Array.isArray(result.plugins)) state.plugins.list = result.plugins.length ? result.plugins : state.plugins.list;
     } catch (error) {
-      toast(`Plugin-Einstellung: ${error.message}`);
+      toast(t('plg.settingError', { error: error.message }));
     }
   }
 
@@ -15709,11 +16144,11 @@
     });
     try {
       const result = await bridge.pluginSettingsSet(id, patch);
-      if (result && result.error) toast(`Plugin-Einstellung: ${result.error}`);
-      else toast('Plugin-Einstellungen gespeichert ✓');
+      if (result && result.error) toast(t('plg.settingError', { error: result.error }));
+      else toast(t('plg.saved'));
       applyPluginList(result);
     } catch (error) {
-      toast(`Plugin-Einstellung: ${error.message}`);
+      toast(t('plg.settingError', { error: error.message }));
     }
     renderSettings();
   }
@@ -15721,25 +16156,31 @@
   // Plugin-API v3: the manifest says what a plugin may do (lib/plugin-manifest.js).
   function pluginPermissionText(plugin) {
     if (!Array.isArray(plugin.permissions)) {
-      return 'Keine Angaben zu Berechtigungen – ältere Plugin-API (v' + (plugin.api || 2) + '): Das Plugin kann alles, was CleanMusic kann.';
+      return t('plg.permLegacy', { version: plugin.api || 2 });
     }
-    if (!plugin.permissions.length) return 'Dieses Plugin möchte keine besonderen Berechtigungen.';
+    if (!plugin.permissions.length) return t('plg.permNone');
     const risk = { high: '⚠ ', medium: '• ', low: '· ' };
-    return 'Dieses Plugin möchte:\n' + plugin.permissions
-      .map((item) => `${risk[item.risk] || '• '}${item.label} – ${item.detail}`)
-      .join('\n');
+    return (
+      t('plg.permIntro') +
+      '\n' +
+      plugin.permissions.map((item) => `${risk[item.risk] || '• '}${item.label} – ${item.detail}`).join('\n')
+    );
   }
 
   function pluginPermissionChips(plugin) {
     if (plugin.manifestError) {
-      return `<div class="plugin-perms"><span class="plugin-perm high">Manifest fehlerhaft: ${esc(plugin.manifestError)}</span></div>`;
+      return `<div class="plugin-perms"><span class="plugin-perm high">${esc(
+        t('plg.manifestBad', { error: plugin.manifestError })
+      )}</span></div>`;
     }
     if (!Array.isArray(plugin.permissions)) {
-      return `<div class="plugin-perms"><span class="plugin-perm legacy" title="Ältere Plugin-API ohne Berechtigungs-Angaben">API v${esc(plugin.api || 2)} · keine Angaben</span></div>`;
+      return `<div class="plugin-perms"><span class="plugin-perm legacy" title="${esc(
+        t('plg.legacyChipTitle')
+      )}">${esc(t('plg.legacyChip', { version: plugin.api || 2 }))}</span></div>`;
     }
     return `<div class="plugin-perms">${plugin.permissions
       .map((item) => `<span class="plugin-perm ${esc(item.risk)}" title="${esc(item.detail)}">${esc(item.label)}</span>`)
-      .join('') || '<span class="plugin-perm low">Keine besonderen Berechtigungen</span>'}</div>`;
+      .join('') || `<span class="plugin-perm low">${t('plg.noPermsChip')}</span>`}</div>`;
   }
 
   function pluginCard(plugin) {
@@ -15749,17 +16190,17 @@
     let line = '';
 
     if (plugin.error) {
-      line = `<span class="status-chip warn"><i></i>Fehler</span><span class="plugin-detail">${esc(plugin.error)}</span>`;
+      line = `<span class="status-chip warn"><i></i>${t('plg.errorChip')}</span><span class="plugin-detail">${esc(plugin.error)}</span>`;
     } else if (plugin.enabled && status) {
       line = `<span class="status-chip ${ready ? 'ok' : 'warn'}"><i></i>${esc(
-        status.text || (ready ? 'Bereit' : 'Nicht bereit')
+        status.text || (ready ? t('plg.ready') : t('plg.notReadyChip'))
       )}</span>${
         status.detail
           ? `<span class="plugin-detail" title="${esc(status.detail)}">${esc(status.detail)}</span>`
           : ''
       }`;
     } else if (plugin.enabled && !plugin.loaded) {
-      line = '<span class="status-chip"><i></i>Wird geladen …</span>';
+      line = `<span class="status-chip"><i></i>${t('plg.loadingChip')}</span>`;
     }
 
     const flags = (status && status.flags) || {};
@@ -15815,24 +16256,22 @@
 
     return `
       <div class="panel" id="plugins-panel">
-        <h3>Plugins <span class="tag">optional</span></h3>
+        <h3>${t('plg.title')} <span class="tag">${t('common.optional')}</span></h3>
         <p>
-          CleanMusic bringt keine Plugins mit. Füge eine vertrauenswürdige <code>.js</code>-Datei hinzu
-          oder zieh sie auf diesen Bereich. Neue Plugins bleiben ausgeschaltet, bis du sie bewusst
-          aktivierst. Plugins laufen mit vollen Rechten.
+          ${t('plg.intro')}
         </p>
         <div class="row">
-          <button class="btn primary small" data-plugin-global="add">${ICONS.plus} Plugin-Datei hinzufügen …</button>
-          <button class="btn ghost small" data-plugin-global="open">${ICONS.folder} Plugin-Ordner öffnen</button>
+          <button class="btn primary small" data-plugin-global="add">${ICONS.plus} ${t('plg.addFile')}</button>
+          <button class="btn ghost small" data-plugin-global="open">${ICONS.folder} ${t('plg.openFolder')}</button>
           <button class="btn ghost small" data-plugin-global="refresh" ${
             state.plugins.loading ? 'disabled' : ''
-          }>${ICONS.refresh} Neu einlesen</button>
+          }>${ICONS.refresh} ${t('plg.reload')}</button>
         </div>
         ${
           dirs.length
-            ? `<p class="muted small plugin-dirs">Ordner: ${dirs
-                .map((dir) => `<code>${esc(dir)}</code>`)
-                .join(' · ')}</p>`
+            ? `<p class="muted small plugin-dirs">${t('plg.dirs', {
+                list: dirs.map((dir) => `<code>${esc(dir)}</code>`).join(' · '),
+              })}</p>`
             : ''
         }
         <div class="plugin-list">
@@ -15840,7 +16279,7 @@
             list.length
               ? list.map(pluginCard).join('')
               : `<p class="muted small">${
-                  state.plugins.loaded ? 'Keine Plugins gefunden.' : 'Plugins werden gesucht …'
+                  state.plugins.loaded ? t('plg.none') : t('plg.searching')
                 }</p>`
           }
         </div>
@@ -15848,10 +16287,11 @@
           fullPlugin
             ? `<label class="toggle-row" style="margin-top:14px">
                 <span>
-                  <strong>Vorschauen als volle Titel abspielen</strong>
-                  <small>Apple-Music- und Deezer-Treffer werden über „${esc(fullPlugin.name)}“ mit ${esc(
-                    fullPlugin.source.label
-                  )} abgeglichen. Klappt das nicht, läuft die 30-s-Vorschau.</small>
+                  <strong>${t('plg.fullTracksTitle')}</strong>
+                  <small>${t('plg.fullTracksText', {
+                    name: esc(fullPlugin.name),
+                    source: esc(fullPlugin.source.label),
+                  })}</small>
                 </span>
                 <input type="checkbox" id="opt-full-tracks" ${
                   state.settings.fullTracks !== false ? 'checked' : ''
@@ -15911,16 +16351,16 @@
   let startMenuState = null;
 
   function startMenuText() {
-    if (!startMenuState) return 'Verknüpfung wird geprüft …';
-    if (startMenuState.error) return 'Der Startmenü-Eintrag konnte nicht geprüft werden.';
-    if (!startMenuState.supported) return 'Nur unter Windows verfügbar.';
+    if (!startMenuState) return t('sys.smChecking');
+    if (startMenuState.error) return t('sys.smError');
+    if (!startMenuState.supported) return t('sys.smWindowsOnly');
     if (!startMenuState.exists) {
-      return 'Noch keine Verknüpfung im Startmenü. Ohne sie kennt Windows CleanMusic nicht als App – und bietet kein „An Start anheften“ an.';
+      return t('sys.smMissing');
     }
     if (!startMenuState.current) {
-      return `Im Startmenü liegt eine Verknüpfung auf ${startMenuState.target}. „Anlegen“ ersetzt sie durch diese Kopie.`;
+      return t('sys.smOtherTarget', { target: startMenuState.target });
     }
-    return `Verknüpfung vorhanden (${startMenuState.installType}). Windows bietet das Anheften nur an dieser Verknüpfung an, nicht an der portablen EXE.`;
+    return t('sys.smOk', { type: startMenuState.installType });
   }
 
   async function refreshStartMenu() {
@@ -16173,42 +16613,36 @@
 
         ${info.platform === 'win32' ? `
         <div class="panel" id="startmenu-panel">
-          <h3>Startmenü &amp; Taskleiste</h3>
+          <h3>${t('sys.startMenuTitle')}</h3>
           <p class="muted small" id="startmenu-status">${esc(startMenuText())}</p>
           <div class="row">
             <button class="btn primary small" data-startmenu="${
               startMenuState && startMenuState.exists && startMenuState.current ? 'reveal' : 'create'
             }">${
               startMenuState && startMenuState.exists && startMenuState.current
-                ? 'An Start anheften …'
-                : 'Im Startmenü anlegen'
+                ? t('sys.pinStart')
+                : t('sys.createStart')
             }</button>
             ${
               startMenuState && startMenuState.exists
-                ? '<button class="btn ghost small" data-startmenu="create">Verknüpfung reparieren</button><button class="btn ghost small" data-startmenu="remove">Entfernen</button>'
+                ? `<button class="btn ghost small" data-startmenu="create">${t('sys.repairShortcut')}</button><button class="btn ghost small" data-startmenu="remove">${t('sys.removeShortcut')}</button>`
                 : ''
             }
           </div>
           <p class="muted small" style="margin-top:10px">
-            Windows bietet „An Start anheften“ und „An Taskleiste anheften“ nur am
-            Startmenü-Eintrag an – eine portable EXE kennt es nicht. CleanMusic legt die
-            Verknüpfung an und zeigt sie im Explorer: dort Rechtsklick →
-            „An Start anheften“.
+            ${t('sys.startMenuHelp')}
           </p>
         </div>` : ''}
 
         <div class="panel" id="support-panel">
-          <h3>CleanMusic unterstützen</h3>
+          <h3>${t('sys.supportTitle')}</h3>
           <p>
-            CleanMusic ist kostenlos und Open Source – und bleibt es. Wenn du die Weiterentwicklung
-            unterstützen möchtest, geht das freiwillig über Ko-fi. Die mit ♥ markierten
-            Supporter-Extras schaltest du mit einem Code frei, den jeder kostenlos bekommt – er steht
-            auf meiner Ko-fi-Seite und im Discord. Eine Spende ist nie Bedingung.
+            ${t('sys.supportText')}
           </p>
           <p class="muted small" id="support-status">${supportStatusText()}</p>
           <div class="row">
-            <button class="btn primary small" data-support="open">${ICONS.heart} Auf Ko-fi unterstützen</button>
-            ${supporterState().unlocked ? '' : '<button class="btn ghost small" data-support="unlock">Code eingeben</button>'}
+            <button class="btn primary small" data-support="open">${ICONS.heart} ${t('sup.kofi')}</button>
+            ${supporterState().unlocked ? '' : `<button class="btn ghost small" data-support="unlock">${t('sys.enterCode')}</button>`}
           </div>
         </div>
 
@@ -16217,44 +16651,37 @@ ${updatePanel()}
         ${downloadsPanel()}
 
         <div class="panel" id="backup-panel">
-          <h3>Sichern & Wiederherstellen</h3>
+          <h3>${t('sys.backupTitle')}</h3>
           <p>
-            Favoriten, Playlists, Video-Credits, Hör-Verlauf und Aussehen als JSON-Datei – zum
-            Umziehen auf einen anderen PC oder als Sicherung. Wiederherstellen ergänzt nur, es wird
-            nichts gelöscht.
+            ${t('sys.backupText')}
           </p>
           <div class="row">
-            <button class="btn primary small" data-backup="export">Daten sichern …</button>
-            <button class="btn ghost small" data-backup="import">Backup wiederherstellen …</button>
+            <button class="btn primary small" data-backup="export">${t('sys.export')}</button>
+            <button class="btn ghost small" data-backup="import">${t('sys.import')}</button>
           </div>
           <label class="toggle-row" style="margin-top:14px">
-            <span><strong>Backup automatisch speichern</strong><small>Wöchentlich ein JSON im gewählten Ordner; maximal die letzten fünf CleanMusic-Backups bleiben erhalten.</small></span>
+            <span><strong>${t('sys.autoBackup')}</strong><small>${t('sys.autoBackupText')}</small></span>
             <input type="checkbox" id="opt-auto-backup" ${autoBackup.enabled ? 'checked' : ''} />
           </label>
           <div class="row" style="margin-top:8px">
-            <span class="muted small">${esc(autoBackup.folder || 'Kein Ordner gewählt')}</span>
-            <button class="btn ghost small" data-backup="folder">Ordner wählen …</button>
+            <span class="muted small">${esc(autoBackup.folder || t('sys.noFolder'))}</span>
+            <button class="btn ghost small" data-backup="folder">${t('sys.pickFolder')}</button>
           </div>
           ${autoBackup.status ? `<p class="muted small">${esc(autoBackup.status)}</p>` : ''}
         </div>
 
         <div class="panel">
-          <h3>Dienst-Daten</h3>
-          <p>Meldet einen Dienst ab und löscht dessen lokale Web-Session.</p>
+          <h3>${t('sys.serviceData')}</h3>
+          <p>${t('sys.serviceDataText')}</p>
           <div class="chips">
             ${SERVICES.map(
-              (service) => `<button class="chip danger" data-clear="${service.id}">${esc(service.name)} zurücksetzen</button>`
+              (service) => `<button class="chip danger" data-clear="${service.id}">${esc(t('sys.serviceReset', { name: service.name }))}</button>`
             ).join('')}
           </div>
         </div>
 
         <div class="legal-note">
-          CleanMusic selbst umgeht keinen Kopierschutz. Die eingebetteten Player sind die offiziellen
-          Web-Angebote der jeweiligen Anbieter – es gelten deren Nutzungsbedingungen. Plugins
-          sind nicht Teil von CleanMusic: Sie sind optional, standardmäßig aus und laufen auf deine
-          Verantwortung – ein Plugin kann Dienste auf eine Weise nutzen, die deren Bedingungen nicht
-          erlauben. Für die Veröffentlichung einer eigenen App brauchst du bei den meisten Diensten
-          eine Freigabe.
+          ${t('sys.legal')}
         </div>
         ` : ''}
       </div>`;
@@ -16732,6 +17159,11 @@ ${updatePanel()}
     });
 
     $('#view-home').addEventListener('click', (event) => {
+      const resumeCard = event.target.closest('[data-resume-play]');
+      if (resumeCard) {
+        playResumeAt(Number(resumeCard.dataset.resumePlay) || 0);
+        return;
+      }
       const action = event.target.closest('[data-home-action]');
       if (action) {
         switch (action.dataset.homeAction) {
@@ -17004,7 +17436,7 @@ ${updatePanel()}
         if (remoteAction.dataset.remoteAction === 'rotate') {
           const confirmed = await askConfirm({
             title: 'Neuen Fernbedienungs-Link erzeugen?',
-            message: 'Der bisherige Link und QR-Code werden sofort ungültig.',
+            message: t('remote.rotateMessage'),
             confirm: 'Neuen Link erzeugen',
           });
           if (!confirmed) return;
@@ -17016,7 +17448,7 @@ ${updatePanel()}
         }
         renderSettings();
         if (state.remote.error) toast(state.remote.error);
-        else if (remoteAction.dataset.remoteAction === 'rotate') toast('Neuer Link erstellt – der alte ist ungültig.');
+        else if (remoteAction.dataset.remoteAction === 'rotate') toast(t('tst.remoteRotated'));
         return;
       }
 
@@ -17029,7 +17461,7 @@ ${updatePanel()}
         const input = $('#tv-pair-url');
         const url = input ? input.value.trim() : '';
         if (!url) {
-          toast('Bitte den TV-Link einfügen (steht am Fernseher unter dem QR-Code).');
+          toast(t('tst.tvLink'));
           return;
         }
         toast('Wird an den Fernseher gesendet …');
@@ -17039,7 +17471,7 @@ ${updatePanel()}
           playlists: state.collection.playlists,
         });
         if (result && result.ok) {
-          toast('Am Fernseher bestätigen – danach sind Favoriten und Playlists dort.');
+          toast(t('tst.tvConfirm'));
         } else {
           toast((result && result.error) || 'Senden fehlgeschlagen.');
         }
@@ -17064,16 +17496,16 @@ ${updatePanel()}
         try {
           startMenuState = await bridge.startMenu(action);
           if (action === 'create') {
-            toast('Verknüpfung im Startmenü angelegt. Rechtsklick dort → „An Start anheften“.');
+            toast(t('tst.startMenuCreated'));
             // Windows only pins real entries, so show the file the shell accepts.
             startMenuState = (await bridge.startMenu('reveal')) || startMenuState;
           } else if (action === 'reveal') {
-            toast('Rechtsklick auf die Verknüpfung → „An Start anheften“ oder „An Taskleiste anheften“.');
+            toast(t('tst.startMenuPinned'));
           } else if (action === 'remove') {
-            toast('Verknüpfung aus dem Startmenü entfernt.');
+            toast(t('tst.startMenuRemoved'));
           }
         } catch {
-          toast('Startmenü-Verknüpfung ließ sich nicht ändern.');
+          toast(t('tst.startMenuFailed'));
         }
         renderSettings();
         return;
@@ -17192,7 +17624,7 @@ ${updatePanel()}
           }
         } else if (action === 'open' && bridge.cuttingOpenFolder) {
           const error = await bridge.cuttingOpenFolder(state.settings.downloadDir);
-          if (error) toast(`Ordner konnte nicht geöffnet werden: ${error}`);
+          if (error) toast(t('tst.folderFailed', { error }));
         } else if (action === 'reset') {
           state.settings.downloadDir = '';
           saveSettings();
@@ -17238,7 +17670,7 @@ ${updatePanel()}
       if (pluginGlobal) {
         if (pluginGlobal.dataset.pluginGlobal === 'open') {
           const result = await bridge.pluginOpenFolder();
-          if (result && result.error) toast(`Ordner konnte nicht geöffnet werden: ${result.error}`);
+          if (result && result.error) toast(t('tst.folderFailed', { error: result.error }));
         } else if (pluginGlobal.dataset.pluginGlobal === 'add') {
           await handlePluginImport(await bridge.pluginAddFile());
         } else if (pluginGlobal.dataset.pluginGlobal === 'refresh') {
@@ -17257,7 +17689,7 @@ ${updatePanel()}
       if (clear) {
         const service = serviceById(clear.dataset.clear);
         const done = await bridge.clearServiceData(clear.dataset.clear);
-        toast(done ? `${service ? service.name : 'Dienst'} zurückgesetzt` : 'Zurücksetzen fehlgeschlagen');
+        toast(done ? t('tst.serviceReset', { service: service ? service.name : t('tst.service') }) : t('tst.resetFailed'));
       }
     });
 
@@ -17281,6 +17713,7 @@ ${updatePanel()}
       if (event.target.id === 'opt-language') {
         state.settings.language = CMI18n.normalize(event.target.value);
         saveSettings();
+        if (bridge.setLanguage) bridge.setLanguage(state.settings.language).catch(() => {});
         toast(t('settings.language.saved'));
         return;
       }
@@ -17289,7 +17722,7 @@ ${updatePanel()}
         state.settings.systemBrowser = event.target.checked;
         saveSettings();
         updateStatusChips();
-        toast(event.target.checked ? 'Dienste öffnen im System-Browser' : 'Dienste öffnen eingebettet');
+        toast(event.target.checked ? t('tst.servicesBrowser') : t('tst.servicesEmbedded'));
         return;
       }
 
@@ -17310,11 +17743,11 @@ ${updatePanel()}
           event.target.checked = false;
           autoBackup.enabled = false;
           persistAutoBackup();
-          toast('Wähle zuerst einen Backup-Ordner.');
+          toast(t('tst.backupPickFolder'));
         } else if (autoBackup.enabled) {
           runAutoBackupIfDue(true);
-          toast('Wöchentliches Backup eingeschaltet.');
-        } else toast('Automatisches Backup ausgeschaltet.');
+          toast(t('tst.backupOn'));
+        } else toast(t('tst.backupOff'));
         renderSettings();
         return;
       }
@@ -17457,10 +17890,10 @@ ${updatePanel()}
         renderSettings();
         toast(
           state.settings.transition === 'crossfade'
-            ? `Crossfade an – ${crossfadeSecs()} Sekunden`
+            ? t('settings.transitionCrossfade', { secs: crossfadeSecs() })
             : state.settings.transition === 'gapless'
-              ? 'Lückenlos an – der nächste Titel wird vorgeladen'
-              : 'Übergänge aus'
+              ? t('settings.transitionGapless')
+              : t('settings.transitionOff')
         );
         return;
       }
@@ -17489,7 +17922,7 @@ ${updatePanel()}
         (bridge.traySet ? bridge.traySet({ closeToTray: wanted }) : Promise.resolve({ closeToTray: false }))
           .then((result) => {
             state.closeToTray = Boolean(result && result.closeToTray);
-            toast(state.closeToTray ? 'Schließen versteckt CleanMusic im Infobereich' : 'Schließen beendet CleanMusic');
+            toast(state.closeToTray ? t('tst.closeTray') : t('tst.closeQuit'));
           })
           .catch(() => {});
         return;
@@ -17512,8 +17945,8 @@ ${updatePanel()}
 
       if (event.target.id === 'opt-global-shortcuts') {
         state.globalShortcuts = await bridge.shortcutsSet({ enabled: event.target.checked });
-        if (state.globalShortcuts.conflict) toast(`Kürzel ist schon belegt: ${state.globalShortcuts.conflict}`);
-        else toast(state.globalShortcuts.enabled ? 'Globale Tastenkürzel eingeschaltet.' : 'Globale Tastenkürzel ausgeschaltet.');
+        if (state.globalShortcuts.conflict) toast(t('tst.shortcutConflict', { name: state.globalShortcuts.conflict }));
+        else toast(state.globalShortcuts.enabled ? t('tst.shortcutsOn') : t('tst.shortcutsOff'));
         renderSettings();
         return;
       }
@@ -17521,8 +17954,8 @@ ${updatePanel()}
       if (event.target.id === 'opt-login') {
         const result = await bridge.loginSet({ enabled: event.target.checked });
         state.startOnLogin = Boolean(result && result.enabled);
-        if (!result || !result.supported) toast('Autostart gibt es nur in gepackten Windows-Versionen.');
-        else toast(state.startOnLogin ? 'CleanMusic startet mit Windows.' : 'Autostart ausgeschaltet.');
+        if (!result || !result.supported) toast(t('tst.autostartPacked'));
+        else toast(state.startOnLogin ? t('tst.autostartOn') : t('tst.autostartOff'));
         return;
       }
 
@@ -17536,11 +17969,11 @@ ${updatePanel()}
         toast(
           boost
             ? event.target.checked
-              ? 'Boost an – Lautstärke bis 150 %'
-              : 'Boost aus – maximal 100 %'
+              ? t('settings.boostOn')
+              : t('settings.boostOff')
             : event.target.checked
-              ? 'Lautstärke wird angeglichen'
-              : 'Lautstärke-Angleichung aus'
+              ? t('settings.levellerOn')
+              : t('settings.levellerOff')
         );
         return;
       }
@@ -17647,7 +18080,7 @@ ${updatePanel()}
           }
           case 'save': await saveCutProjectCredits(); return;
           case 'delete':
-            if (!project || !(await askConfirm({ title: 'Projekt löschen?', message: `„${project.name}“ und seine gesammelten Credits werden entfernt.`, confirm: 'Löschen', danger: true }))) return;
+            if (!project || !(await askConfirm({ title: t('studio.deleteTitle'), message: t('studio.deleteMessage', { name: project.name }), confirm: t('eq.delete'), danger: true }))) return;
             cutProjects.projects = cutProjects.projects.filter((entry) => entry.id !== project.id);
             cutProjects.active = null;
             persistCutProjects();
@@ -17916,6 +18349,9 @@ ${updatePanel()}
 
   function init() {
     CMI18n.setLang(state.settings.language);
+    // The main process shows its own dialogs, tray and notifications; keep it
+    // in sync (and in cleanmusic-config.json for the next start).
+    if (bridge.setLanguage) bridge.setLanguage(state.settings.language).catch(() => {});
     CMI18n.applyStatic();
     applyTheme();
     applyBackground();
@@ -18050,7 +18486,7 @@ ${updatePanel()}
           state.settings.background = 'none';
           saveSettings();
           applyBackground();
-          toast('Das gespeicherte Hintergrundvideo fehlt. Hintergrund auf „Keiner“ zurückgesetzt.');
+          toast(t('tst.backgroundMissing'));
         } else if (state.settings.background === 'custom') applyBackground();
       }
       renderSettings();
@@ -18102,6 +18538,42 @@ ${updatePanel()}
     openSettings,
     search: (query) => buildSearch(query),
     playList,
+    // Smoke only: fill "Continue listening" with two long local files, check
+    // the cards/progress and restore the real list.
+    resumeDemo: () => {
+      if (!window.CMResume) return { error: 'CMResume fehlt' };
+      const keep = state.resume;
+      const now = Date.now();
+      const make = (id, title, minutes) => ({
+        id,
+        kind: 'local',
+        title,
+        artist: 'Smoke',
+        url: `file:///C:/smoke/${id}.mp3`,
+        duration: minutes * 60,
+      });
+      const long = make('local:demo-a', 'Langer Smoke-Mix', 90);
+      const short = make('local:demo-b', 'Kurzes Hörspiel', 45);
+      state.resume = [
+        { entry: short, pos: 900, duration: 45 * 60, at: now },
+        { entry: long, pos: 1800, duration: 90 * 60, at: now - 1000 },
+      ];
+      renderHomeResume();
+      const section = $('#home-resume-section');
+      const cards = document.querySelectorAll('#home-resume .resume-card').length;
+      const bar = document.querySelector('[data-resume-bar="local:demo-a"] i');
+      const result = {
+        cards,
+        hidden: Boolean(section && section.hidden),
+        width: bar ? String(bar.style.width) : '',
+        point: window.CMResume.pointFor(state.resume, long, 90 * 60),
+        shortPoint: window.CMResume.pointFor(state.resume, { ...long, id: 'local:demo-c' }, 1800),
+        listEntry: listEntries('resume').length,
+      };
+      state.resume = keep;
+      renderHomeResume();
+      return result;
+    },
     openPlaylist,
     shareCurrent: () => shareEntry(currentItem()),
     // Smoke only: play a URL as a normal catalogue preview entry, so the
@@ -18305,7 +18777,7 @@ ${updatePanel()}
       const plugin = readyPlugins('playlist')[0];
       if (!plugin) return { available: false };
       const data = await bridge.pluginPlaylist(plugin.id, url);
-      if (!data || data.error || !Array.isArray(data.items)) return { available: true, error: data && data.error || 'Playlist konnte nicht geladen werden.' };
+      if (!data || data.error || !Array.isArray(data.items)) return { available: true, error: (data && data.error) || t('import.playlistLoadFailed') };
       if (!data.items.length) return { available: true, name: data.name || '', count: 0, moreThan20: false, playback: false };
       const imported = importPluginPlaylist(plugin, data);
       const playlist = playlistById(imported.playlistId);

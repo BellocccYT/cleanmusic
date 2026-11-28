@@ -154,6 +154,7 @@ const mustExist = [
   'core/share.js',
   'core/supporter.js',
   'core/lyricvideo.js',
+  'core/resume.js',
   'lyric-stage.js',
   'lyric-stage.css',
   'assets/fonts/fraunces-black-latin.woff2',

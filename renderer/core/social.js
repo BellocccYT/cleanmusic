@@ -21,6 +21,71 @@
     { id: 'spam', label: 'Spam oder Belästigung' },
     { id: 'other', label: 'Etwas anderes' },
   ];
+
+  // Short texts for the interface language (German is the source and the
+  // fallback; no window.CMI18n exists in the unit tests).
+  const UI = {
+    de: {
+      justNow: 'gerade eben',
+      minutesAgo: 'vor {n} Min.',
+      hoursAgo: 'vor {n} Std.',
+      daysAgo: 'vor {n} T.',
+      onlineOne: '{name} ist jetzt online',
+      onlineTwo: '{a} und {b} sind jetzt online',
+      onlineMany: '{n} Freunde sind jetzt online',
+      expSoon: 'läuft gleich ab',
+      expHours: 'noch {n} Std.',
+      expDays: 'noch {n} Tage',
+      liveOne: '{n} Freund hört gerade',
+      liveMany: '{n} Freunde hören gerade',
+      requestOne: '{n} offene Freundschaftsanfrage',
+      requestMany: '{n} offene Freundschaftsanfragen',
+      reportName: 'Anstößiger Name',
+      reportSpam: 'Spam oder Belästigung',
+      reportOther: 'Etwas anderes',
+    },
+    en: {
+      justNow: 'just now',
+      minutesAgo: '{n} min ago',
+      hoursAgo: '{n} h ago',
+      daysAgo: '{n} d ago',
+      onlineOne: '{name} is now online',
+      onlineTwo: '{a} and {b} are now online',
+      onlineMany: '{n} friends are now online',
+      expSoon: 'expires shortly',
+      expHours: '{n} h left',
+      expDays: '{n} days left',
+      liveOne: '{n} friend is listening now',
+      liveMany: '{n} friends are listening now',
+      requestOne: '{n} open friend request',
+      requestMany: '{n} open friend requests',
+      reportName: 'Offensive name',
+      reportSpam: 'Spam or harassment',
+      reportOther: 'Something else',
+    },
+  };
+
+  function ui() {
+    const lang =
+      typeof window !== 'undefined' && window.CMI18n && window.CMI18n.lang ? window.CMI18n.lang() : 'de';
+    return lang === 'en' ? UI.en : UI.de;
+  }
+
+  function phrase(text, params) {
+    return String(text).replace(/\{(\w+)\}/g, (match, name) =>
+      Object.prototype.hasOwnProperty.call(params || {}, name) ? String(params[name]) : match
+    );
+  }
+
+  /** Report reasons in the current interface language (labels only). */
+  function reportReasons() {
+    const text = ui();
+    return REPORT_REASONS.map((item) => ({
+      id: item.id,
+      label:
+        item.id === 'name' ? text.reportName : item.id === 'spam' ? text.reportSpam : text.reportOther,
+    }));
+  }
   const ACTIVITY_TTL = 10 * 60 * 1000;
   const MIN_GAP = 15 * 1000; // server: one activity per 15 s
   const HEARTBEAT = 5 * 60 * 1000; // keep a long song visible (< 10 min TTL)
@@ -160,11 +225,12 @@
   }
 
   function ago(at, now) {
+    const text = ui();
     const minutes = Math.max(0, Math.round((now - at) / 60000));
-    if (minutes < 1) return 'gerade eben';
-    if (minutes < 60) return `vor ${minutes} Min.`;
+    if (minutes < 1) return text.justNow;
+    if (minutes < 60) return phrase(text.minutesAgo, { n: minutes });
     const hours = Math.round(minutes / 60);
-    return hours < 24 ? `vor ${hours} Std.` : `vor ${Math.round(hours / 24)} T.`;
+    return hours < 24 ? phrase(text.hoursAgo, { n: hours }) : phrase(text.daysAgo, { n: Math.round(hours / 24) });
   }
 
   /** Friend code from a link or chat text (O/I/L typos forgiven), '' if none. */
@@ -346,10 +412,11 @@
 
   function onlineText(friends) {
     const list = Array.isArray(friends) ? friends : [];
+    const text = ui();
     if (!list.length) return '';
-    if (list.length === 1) return `${display(list[0])} ist jetzt online`;
-    if (list.length === 2) return `${list[0].name} und ${list[1].name} sind jetzt online`;
-    return `${list.length} Freunde sind jetzt online`;
+    if (list.length === 1) return phrase(text.onlineOne, { name: display(list[0]) });
+    if (list.length === 2) return phrase(text.onlineTwo, { a: list[0].name, b: list[1].name });
+    return phrase(text.onlineMany, { n: list.length });
   }
 
   /** Requests that were not there at the last poll (none on the first load). */
@@ -360,18 +427,31 @@
 
   /** Sidebar count: open requests win over "hören gerade". */
   function navBadge(requests, listeningCount) {
+    const text = ui();
     const open = Array.isArray(requests) ? requests.length : 0;
-    if (open) return { text: String(open), kind: 'requests', title: `${open} offene Freundschaftsanfrage${open === 1 ? '' : 'n'}` };
+    if (open) {
+      return {
+        text: String(open),
+        kind: 'requests',
+        title: phrase(open === 1 ? text.requestOne : text.requestMany, { n: open }),
+      };
+    }
     const live = Number(listeningCount) || 0;
-    if (live) return { text: String(live), kind: 'live', title: `${live} Freund${live === 1 ? '' : 'e'} hören gerade` };
+    if (live)
+      return {
+        text: String(live),
+        kind: 'live',
+        title: phrase(live === 1 ? text.liveOne : text.liveMany, { n: live }),
+      };
     return { text: '', kind: '', title: '' };
   }
 
   function expiresIn(expires, now) {
+    const text = ui();
     const hours = Math.max(0, Math.round((expires - now) / 3600000));
-    if (hours < 1) return 'läuft gleich ab';
-    if (hours < 48) return `noch ${hours} Std.`;
-    return `noch ${Math.round(hours / 24)} Tage`;
+    if (hours < 1) return text.expSoon;
+    if (hours < 48) return phrase(text.expHours, { n: hours });
+    return phrase(text.expDays, { n: Math.round(hours / 24) });
   }
 
   /* --- S3: listening rooms ("Gemeinsam hören") ---------------------------- */
@@ -638,6 +718,7 @@
   window.CMSocial = {
     EMOJIS,
     REPORT_REASONS,
+    reportReasons,
     ACTIVITY_TTL,
     CODE_RE,
     normalizeState,

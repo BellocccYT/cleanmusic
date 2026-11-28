@@ -7153,3 +7153,31 @@ html[data-perf='saver'] .social-card, html[data-perf='saver'] .social-cover img 
 @media (max-width: 1100px) {
   .social-card .social-emoji { padding: 2px 5px; }
 }
+
+/* Continue listening: long local files resume where they stopped */
+.resume-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+.resume-card {
+  display: flex; gap: 11px; align-items: center; text-align: left;
+  padding: 10px 12px; border-radius: 14px; cursor: pointer; color: inherit;
+  border: 1px solid var(--border); background: var(--panel);
+  transition: border-color .15s ease, transform .15s ease;
+}
+.resume-card:hover { border-color: var(--accent); transform: translateY(-1px); }
+.resume-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.resume-cover {
+  width: 48px; height: 48px; flex: none; border-radius: 10px; overflow: hidden;
+  display: grid; place-items: center; background: var(--panel-2); color: var(--muted);
+}
+.resume-cover img { width: 100%; height: 100%; object-fit: cover; }
+.resume-cover svg { width: 20px; height: 20px; }
+.resume-body { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.resume-body strong, .resume-body small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.resume-body strong { font-size: 14px; }
+.resume-bar { height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; margin-top: 2px; }
+.resume-bar i { display: block; height: 100%; border-radius: 2px; background: var(--accent); transition: width .4s ease; }
+@media (max-width: 560px) { .resume-row { grid-template-columns: 1fr; } }
+html[data-perf='saver'] .resume-card, html[data-perf='saver'] .resume-bar i { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .resume-card, .resume-bar i { transition: none; }
+  .resume-card:hover { transform: none; }
+}
