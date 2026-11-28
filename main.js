@@ -3378,6 +3378,21 @@ function createMainWindow() {
             console.error('SMOKE_COLLECTION_FAIL:', error.message);
           }
 
+          // Favourites view: search and sort without touching the stored order.
+          try {
+            const favSmoke = await mainWindow.webContents.executeJavaScript('window.CleanMusic.favoritesViewTest()');
+            const favOk =
+              favSmoke &&
+              favSmoke.custom.join(',') === 'sm-fav-a,sm-fav-b' &&
+              favSmoke.sorted.join(',') === 'sm-fav-b,sm-fav-a' &&
+              favSmoke.searched.join(',') === 'sm-fav-a' &&
+              /\d/.test(favSmoke.count);
+            if (!favOk) throw new Error(JSON.stringify(favSmoke));
+            console.log('SMOKE_FAVORITES:', JSON.stringify(favSmoke));
+          } catch (error) {
+            console.error('SMOKE_FAVORITES_FAIL:', error.message);
+          }
+
           // Volume rules (2.0 Phase 1): ear-friendly curve, boost ceiling, mute.
           try {
             const volumeSmoke = await mainWindow.webContents.executeJavaScript('window.CleanMusic.volumeSliceTest()');

@@ -427,6 +427,9 @@
 
     'fav.filterAll': 'Alle · {count}',
     'fav.filterTracks': 'Titel · {count}',
+    'fav.searchPlaceholder': 'In Favoriten suchen …',
+    'fav.searchAria': 'In den Favoriten suchen',
+    'fav.noMatch': 'Kein Titel passt zu dieser Suche.',
     'fav.filterRadio': 'Radio · {count}',
     'fav.summary':
       '{tracks} Titel · {radio} Sender – gemischt aus Vorschauen, Plugin-Quellen, lokalen Dateien und Radio.',

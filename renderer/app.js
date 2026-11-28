@@ -297,6 +297,8 @@
     nowLabel: null,
     retry: null,
     favFilter: 'all',
+    favQuery: '',      // search inside favourites (not stored)
+    favSort: 'custom', // custom | added | title | artist – view only
     playlistQuery: '', // search inside the open playlist (not stored)
     creator: {
       tab: 'ncs',
@@ -1249,11 +1251,20 @@
    * Lists – every rendered row points to (list key, index)
    * ---------------------------------------------------------------- */
 
-  function filteredFavorites() {
+  function favBase() {
     const all = state.collection.favorites;
     if (state.favFilter === 'radio') return all.filter((entry) => entry.kind === 'radio');
     if (state.favFilter === 'tracks') return all.filter((entry) => entry.kind !== 'radio');
     return all;
+  }
+
+  function filteredFavorites() {
+    const base = favBase();
+    // Search and sort are a view only – the stored favourites keep their order.
+    if (CMCollection.playlistViewActive({ sort: state.favSort, query: state.favQuery })) {
+      return CMCollection.playlistView(base, { sort: state.favSort, query: state.favQuery }).map((row) => row.entry);
+    }
+    return base;
   }
 
   function visibleRecs() {
@@ -3646,6 +3657,47 @@
    * Favourites + playlist views
    * ---------------------------------------------------------------- */
 
+  const FAV_SORT_LABELS = [
+    ['custom', 'playlist.sortCustom'],
+    ['added', 'playlist.sortAdded'],
+    ['oldest', 'playlist.sortOldest'],
+    ['title', 'playlist.sortTitle'],
+    ['artist', 'playlist.sortArtist'],
+  ];
+
+  function favCountText() {
+    if (!String(state.favQuery || '').trim()) return '';
+    return t('playlist.countOf', { shown: filteredFavorites().length, total: favBase().length });
+  }
+
+  function favoritesRowsHtml() {
+    const list = filteredFavorites();
+    if (list.length) {
+      return `<div class="song-list">${list.map((entry, index) => songRow(entry, index, 'favorites')).join('')}</div>`;
+    }
+    if (String(state.favQuery || '').trim() || state.favSort !== 'custom') {
+      return `<div class="empty compact">
+                <div class="empty-icon">⌕</div>
+                <h3>${t('search.noHits')}</h3>
+                <p>${t('fav.noMatch')}</p>
+              </div>`;
+    }
+    return `<div class="empty compact">
+              <div class="empty-icon">♥</div>
+              <h3>${t('fav.emptyTitle')}</h3>
+              <p>${t('fav.emptyText')}</p>
+              <button class="btn primary" data-fav-action="search">${t('home.searchSongs')}</button>
+            </div>`;
+  }
+
+  // Typing in the search field: only the rows change, the field keeps its focus.
+  function updateFavoritesRows() {
+    const host = $('#fav-rows');
+    if (host) host.innerHTML = favoritesRowsHtml();
+    const count = $('#fav-count');
+    if (count) count.textContent = favCountText();
+  }
+
   function renderFavorites() {
     const host = $('#view-favorites');
     if (!host) return;
@@ -3701,15 +3753,21 @@
         ${filters}
 
         ${
-          list.length
-            ? `<div class="song-list">${list.map((entry, index) => songRow(entry, index, 'favorites')).join('')}</div>`
-            : `<div class="empty compact">
-                 <div class="empty-icon">♥</div>
-                 <h3>${t('fav.emptyTitle')}</h3>
-                 <p>${t('fav.emptyText')}</p>
-                 <button class="btn primary" data-fav-action="search">${t('home.searchSongs')}</button>
+          favBase().length > 1
+            ? `<div class="playlist-tools fav-tools">
+                 <input id="fav-search" type="search" placeholder="${t('fav.searchPlaceholder')}" value="${esc(
+                   state.favQuery
+                 )}" spellcheck="false" aria-label="${t('fav.searchAria')}" />
+                 <span class="muted small" id="fav-count">${esc(favCountText())}</span>
+                 <div class="radio-tags" role="group" aria-label="${t('playlist.sortAria')}">${FAV_SORT_LABELS.map(
+                   ([id, key]) =>
+                     `<button class="radio-tag ${state.favSort === id ? 'active' : ''}" data-fav-sort="${id}">${t(key)}</button>`
+                 ).join('')}</div>
                </div>`
+            : ''
         }
+
+        <div id="fav-rows">${favoritesRowsHtml()}</div>
 
         <section class="home-section">
           <div class="home-section-head">
@@ -17726,6 +17784,13 @@ ${updatePanel()}
         return;
       }
 
+      const sort = event.target.closest('[data-fav-sort]');
+      if (sort) {
+        state.favSort = CMCollection.PLAYLIST_SORTS.includes(sort.dataset.favSort) ? sort.dataset.favSort : 'custom';
+        renderFavorites();
+        return;
+      }
+
       const action = event.target.closest('[data-fav-action]');
       if (!action) return;
 
@@ -17751,6 +17816,12 @@ ${updatePanel()}
           return;
         default:
       }
+    });
+
+    $('#view-favorites').addEventListener('input', (event) => {
+      if (!event.target || event.target.id !== 'fav-search') return;
+      state.favQuery = event.target.value.slice(0, 80);
+      updateFavoritesRows();
     });
 
     $('#view-playlist').addEventListener('input', (event) => {
@@ -20093,6 +20164,46 @@ ${updatePanel()}
         fresh: CMCollection.fresh(favorites, [{ id: 'smoke-new' }, { id: 'smoke-new' }]).length === 1,
         history: historyRows.length === 1 && historyRows[0].entry.id === 'smoke-history',
       };
+    },
+    favoritesViewTest: () => {
+      const saved = {
+        favorites: state.collection.favorites,
+        filter: state.favFilter,
+        query: state.favQuery,
+        sort: state.favSort,
+      };
+      try {
+        state.collection.favorites = [
+          { id: 'sm-fav-a', title: 'Zebra', artist: 'Zoe', kind: 'preview', addedAt: 2000 },
+          { id: 'sm-fav-b', title: 'Alpha', artist: 'Anton', kind: 'preview', addedAt: 1000 },
+        ];
+        state.favFilter = 'all';
+        state.favSort = 'custom';
+        state.favQuery = '';
+        renderFavorites();
+        const rows = () =>
+          Array.from(document.querySelectorAll('#fav-rows .song-row')).map((node) => node.dataset.trackId);
+        const custom = rows();
+        const sortButton = document.querySelector('[data-fav-sort="title"]');
+        if (sortButton) sortButton.click();
+        const sorted = rows();
+        const input = document.querySelector('#fav-search');
+        const searched = [];
+        let count = '';
+        if (input) {
+          input.value = 'zeb';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          searched.push(...rows());
+          count = (document.querySelector('#fav-count') || {}).textContent || '';
+        }
+        return { custom, sorted, searched, count };
+      } finally {
+        state.collection.favorites = saved.favorites;
+        state.favFilter = saved.filter;
+        state.favQuery = saved.query;
+        state.favSort = saved.sort;
+        renderFavorites();
+      }
     },
     volumeSliceTest: () => {
       const max = maxVolume();

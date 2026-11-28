@@ -426,6 +426,9 @@
 
     'fav.filterAll': 'All · {count}',
     'fav.filterTracks': 'Tracks · {count}',
+    'fav.searchPlaceholder': 'Search favourites …',
+    'fav.searchAria': 'Search favourites',
+    'fav.noMatch': 'No track matches this search.',
     'fav.filterRadio': 'Radio · {count}',
     'fav.summary':
       '{tracks} tracks · {radio} stations – mixed from previews, plugin sources, local files and radio.',
