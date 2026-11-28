@@ -386,6 +386,8 @@
     'recs.because': 'Weil du {list} magst',
     'recs.basedOnFavorites': 'Basierend auf deinen Favoriten',
 
+    'search.recentTitle': 'Zuletzt gesucht',
+    'search.clearRecent': 'Verlauf löschen',
     'search.goTo': 'Suchen →',
     'search.pluginFoundOne': 'Plugin „{name}“ gefunden',
     'search.pluginsFound': '{count} Plugins gefunden',

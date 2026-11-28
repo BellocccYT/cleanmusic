@@ -3024,13 +3024,20 @@ function createMainWindow() {
               const filtered = document.querySelectorAll('#cmd-list .cmd-item').length;
               input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
               await wait(140);
-              return {
-                open,
-                initial,
-                filtered,
-                settings: document.querySelector('#view-settings').classList.contains('active'),
-                closed: palette.hidden,
-              };
+              const settings = document.querySelector('#view-settings').classList.contains('active');
+              const closed = palette.hidden;
+              // A real search is remembered and offered as a recent entry.
+              window.CleanMusic.search('smoketest');
+              await wait(120);
+              document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
+              await wait(100);
+              const groups = Array.from(document.querySelectorAll('#cmd-list .cmd-group')).map((node) => node.textContent.trim());
+              const recent = groups.includes('Zuletzt gesucht');
+              const recentItem = Array.from(document.querySelectorAll('#cmd-list .cmd-item')).some((node) => node.textContent.includes('smoketest'));
+              const input2 = document.querySelector('#cmd-query');
+              input2.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+              await wait(80);
+              return { open, initial, filtered, settings, closed, recent, recentItem, closed2: palette.hidden };
             })()
           `);
           if (
@@ -3039,7 +3046,10 @@ function createMainWindow() {
             paletteResult.initial < 10 ||
             paletteResult.filtered < 1 ||
             !paletteResult.settings ||
-            !paletteResult.closed
+            !paletteResult.closed ||
+            !paletteResult.recent ||
+            !paletteResult.recentItem ||
+            !paletteResult.closed2
           ) {
             throw new Error('SMOKE_PALETTE_FAIL: ' + JSON.stringify(paletteResult));
           }

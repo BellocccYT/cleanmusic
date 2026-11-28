@@ -4371,6 +4371,16 @@
       ? t('search.sourcesWithPlugin', { plugin: esc(finder.source.label) })
       : t('search.sources');
 
+    const recent =
+      !term && state.searches.length
+        ? `<div class="panel search-recent">
+            <div class="search-recent-head"><h3>${t('search.recentTitle')}</h3><button class="link-btn" data-clear-searches>${t('search.clearRecent')}</button></div>
+            <div class="row">${state.searches
+              .map((item) => `<button class="radio-tag" data-recent-search="${esc(item)}">${esc(item)}</button>`)
+              .join('')}</div>
+          </div>`
+        : '';
+
     $('#view-search').innerHTML = `
       <div class="page">
         <div class="page-head">
@@ -4395,6 +4405,8 @@
             <button class="btn primary small" id="btn-musickit-search">MusicKit</button>
           </div>
         </div>
+
+        ${recent}
 
         ${pluginHint}
 
@@ -17631,6 +17643,21 @@ ${updatePanel()}
 
       if (event.target.closest('[data-search-action="plugins"]')) {
         openSettings('plugins');
+        return;
+      }
+
+      const recent = event.target.closest('[data-recent-search]');
+      if (recent) {
+        const query = recent.dataset.recentSearch || '';
+        const input = $('#global-search');
+        if (input) input.value = query;
+        buildSearch(query);
+        return;
+      }
+      if (event.target.closest('[data-clear-searches]')) {
+        state.searches = [];
+        writeJSON(STORAGE.searches, []);
+        renderSearchShell();
         return;
       }
 
