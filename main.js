@@ -1647,6 +1647,22 @@ function createMainWindow() {
                 await wait(220);
               }
               const searchLocal = document.querySelectorAll('.search-local .song-row').length;
+              const favIds = Array.from(document.querySelectorAll('#view-favorites .song-row'))
+                .map((row) => row.dataset.trackId || '')
+                .filter((id) => id && !id.startsWith('radio:'));
+              favIds.forEach((id) => cm.recordPlay(id, 1, 0));
+              cm.showView('history');
+              const historyRows = document.querySelectorAll('#history-rows .song-row').length;
+              const historyFirst = (document.querySelector('#history-rows .song-title') || {}).textContent || '';
+              let historyFiltered = 0;
+              if (historyFirst) {
+                const field = document.querySelector('#history-filter');
+                if (field) {
+                  field.value = historyFirst;
+                  field.dispatchEvent(new Event('input', { bubbles: true }));
+                  historyFiltered = document.querySelectorAll('#history-rows .song-row').length;
+                }
+              }
               await cm.loadRecs(true);
               const st = cm.state();
 
@@ -1655,6 +1671,8 @@ function createMainWindow() {
                 favRows,
                 favCount,
                 searchLocal,
+                historyRows,
+                historyFiltered,
                 playlists: st.playlists,
                 navPlaylists: document.querySelectorAll('#playlist-nav [data-playlist]').length,
                 plRows: plRows.length,
@@ -1667,6 +1685,9 @@ function createMainWindow() {
             })()
           `);
           console.log('SMOKE_LIBRARY:', JSON.stringify(libraryResult));
+          if (!libraryResult.historyRows || !libraryResult.historyFiltered) {
+            console.error('SMOKE_HISTORY_FAIL: ' + JSON.stringify(libraryResult));
+          }
         } catch (error) {
           console.error('SMOKE_LIBRARY_FAIL:', error.message);
         }
@@ -7217,7 +7238,7 @@ async function smokeI18n() {
       };
       // Walk every main view in English: a missing key would surface as
       // "nav.home"-style text, so the sweep checks the rendered output.
-      const views = ['home', 'search', 'mixes', 'radio', 'favorites', 'local', 'presets', 'downloads', 'creator', 'review', 'settings'];
+      const views = ['home', 'search', 'mixes', 'radio', 'favorites', 'history', 'local', 'presets', 'downloads', 'creator', 'review', 'settings'];
       const rawKeys = [];
       for (const view of views) {
         const item = document.querySelector('[data-view="' + view + '"]');
@@ -7335,7 +7356,7 @@ async function smokeI18n() {
     languagePanel: Boolean(languageUi.panel && languageUi.select && languageUi.restart),
     settings: Boolean(settingsEnglish.playback && settingsEnglish.look && settingsEnglish.system && settingsEnglish.plugins),
     mainLanguage,
-    views: 11,
+    views: 12,
   };
   const untranslatedNext = english.next === start.next;
   if (

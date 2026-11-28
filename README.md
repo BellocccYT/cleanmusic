@@ -238,7 +238,13 @@ Wunsch **nach Ordner**.
   *Artist A–Z* und suchst nach Titel, Artist oder Album (Akzente egal). Das ist
   nur die Ansicht – die gespeicherte Reihenfolge ändert sich nie. Abspielen und
   Entfernen folgen der angezeigten Reihenfolge, Drag & Drop gilt für die eigene
-  Reihenfolge ohne Suche.
+  Reihenfolge ohne Suche. Auch die **Favoriten** lassen sich so durchsuchen und
+  sortieren.
+- **Verlauf & Zuletzt gehört:** Die Startseite zeigt die zuletzt gehörten Titel
+  zum direkten Weiterspielen; **Bibliothek → Verlauf** enthält alles Gehörte
+  (nur auf diesem Gerät), mit Suche, „Alle abspielen“, Shuffle und Löschen nach
+  Rückfrage. Die Suche zeigt passende eigene Titel zusätzlich über den
+  Katalogtreffern an.
 - **Smart-Playlists** (ab 1.19.0): Seitenleiste → *Smart-Playlist*. Du wählst Quellen
   (Favoriten, lokale Musik, Verlauf, andere Playlists, Vorschläge, Charts) und
   Filter (stream-sicher, mit Credit, seit X Tagen nicht gehört, ohne Dislikes)
@@ -886,9 +892,10 @@ da ist, bleibt der „Im Browser öffnen"-Fallback. Details:
 - **Einstellungen** → Plugins, System-Browser, Sessions zurücksetzen,
   MusicKit-Fenster.
 - **Cutter-Modus** → Kategorien durchklicken, Kopier-Knopf sammelt Credits.
-- **Strg K** öffnet die Befehlspalette: Bereiche, Wiedergabe, Schlaf-Timer,
-  Einstellungen, Playlists, Dienste und die letzten Suchen; tippen filtert,
-  Pfeiltasten wählen, Enter führt aus. Mit Text wird daraus direkt eine Suche.
+- **Strg K** öffnet die Befehlspalette: Bereiche, Wiedergabe (auch
+  „Überrasch mich“ und Mini-Player), Schlaf-Timer, Einstellungen, Playlists,
+  Dienste und die letzten Suchen; tippen filtert, Pfeiltasten wählen, Enter
+  führt aus. Mit Text wird daraus direkt eine Suche.
 - **F** öffnet den Vollbild-Player (Leertaste, Pfeiltasten, N/P, Esc).
 - **M** stumm, **+ / −** lauter/leiser, **Mausrad** auf dem Lautstärkeregler.
 - **Infobereich (Tray):** Symbol mit aktuellem Titel, Play/Pause, Weiter, Zurück.

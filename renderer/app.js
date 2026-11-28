@@ -299,6 +299,7 @@
     favFilter: 'all',
     favQuery: '',      // search inside favourites (not stored)
     favSort: 'custom', // custom | added | title | artist – view only
+    historyQuery: '', // search inside the listening history (not stored)
     showRemaining: false, // player time shows time left instead of total duration
     playlistQuery: '', // search inside the open playlist (not stored)
     creator: {
@@ -1406,6 +1407,7 @@
       case 'pcharts': return state.pluginCharts.items;
       case 'rediscover': return rediscoverEntries();
       case 'recent': return recentEntries(50);
+      case 'historyview': return historyEntries();
       case 'searchlocal': return localSearchEntries(state.query);
       default:
         if (key && key.startsWith('playlist:')) {
@@ -2781,6 +2783,7 @@
               <h2>${t('home.recentTitle')}</h2>
               <span class="muted small">${t('home.recentSub')}</span>
             </div>
+            <button class="btn ghost small" data-home-action="open-history">${t('home.openHistory')}</button>
             <button class="btn ghost small" data-home-action="play-recent">${ICONS.play} ${t('home.playRecent')}</button>
           </div>
           <div id="home-recent" class="charts-row"></div>
@@ -3786,6 +3789,89 @@
     renderFavRecs();
   }
 
+  function historyRowsHtml() {
+    const list = historyEntries();
+    if (list.length) {
+      return `<div class="song-list">${list.map((entry, index) => songRow(entry, index, 'historyview')).join('')}</div>`;
+    }
+    if (String(state.historyQuery || '').trim()) {
+      return `<div class="empty compact">
+                <div class="empty-icon">⌕</div>
+                <h3>${t('search.noHits')}</h3>
+                <p>${t('history.noMatch')}</p>
+              </div>`;
+    }
+    return `<div class="empty compact">
+              <div class="empty-icon">↺</div>
+              <h3>${t('history.emptyTitle')}</h3>
+              <p>${t('history.emptyText')}</p>
+              <button class="btn primary" data-history-action="search">${t('home.searchSongs')}</button>
+            </div>`;
+  }
+
+  function updateHistoryRows() {
+    const host = $('#history-rows');
+    if (host) host.innerHTML = historyRowsHtml();
+    const count = $('#history-count');
+    if (count) {
+      count.textContent = String(state.historyQuery || '').trim()
+        ? t('playlist.countOf', { shown: historyEntries().length, total: historyEntries('').length })
+        : '';
+    }
+  }
+
+  function renderHistory() {
+    const host = $('#view-history');
+    if (!host) return;
+    const total = historyEntries('').length;
+    const list = historyEntries();
+    host.innerHTML = `
+      <div class="page">
+        <div class="page-head">
+          <div>
+            <div class="eyebrow">${t('nav.groupLibrary')}</div>
+            <h2>${t('nav.history')}</h2>
+            <p>${total ? t('history.summary', { count: total }) : t('history.intro')}</p>
+          </div>
+          <div class="page-actions">
+            ${total ? `<button class="btn ghost small" data-history-action="clear">${t('history.clear')}</button>` : ''}
+            ${
+              list.length
+                ? `<button class="btn ghost small" data-history-action="shuffle">${ICONS.shuffle} ${t('player.shuffle')}</button>
+                   <button class="btn primary small" data-history-action="play">${ICONS.play} ${t('row.play')}</button>`
+                : ''
+            }
+          </div>
+        </div>
+
+        ${
+          total > 1
+            ? `<div class="playlist-tools">
+                 <input id="history-filter" type="search" placeholder="${t('history.searchPlaceholder')}" value="${esc(
+                   state.historyQuery
+                 )}" spellcheck="false" aria-label="${t('history.searchAria')}" />
+                 <span class="muted small" id="history-count">${
+                   String(state.historyQuery || '').trim()
+                     ? esc(t('playlist.countOf', { shown: list.length, total }))
+                     : ''
+                 }</span>
+               </div>`
+            : ''
+        }
+
+        <div id="history-rows">${historyRowsHtml()}</div>
+      </div>`;
+  }
+
+  function clearHistory() {
+    history = [];
+    writeJSON(STORAGE.history, []);
+    invalidateMixes();
+    renderHomeRecent();
+    renderHistory();
+    toast(t('history.cleared'));
+  }
+
   function renderFavRecs() {
     const host = $('#fav-recs');
     const sub = $('#fav-recs-sub');
@@ -4408,6 +4494,28 @@
   /* ---------------------------------------------------------------- *
    * Search
    * ---------------------------------------------------------------- */
+
+  // The whole listening history for the "Verlauf" view – newest first, with an
+  // optional search over title, artist and album.
+  function historyEntries(term = state.historyQuery) {
+    const words = String(term || '')
+      .toLowerCase()
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .split(/\s+/)
+      .filter(Boolean);
+    return history
+      .filter((row) => row && row.entry && row.entry.kind !== 'radio')
+      .filter((row) => {
+        if (!words.length) return true;
+        const hay = `${row.entry.title || ''} ${row.entry.artist || ''} ${row.entry.album || ''}`
+          .toLowerCase()
+          .normalize('NFKD')
+          .replace(/[\u0300-\u036f]/g, '');
+        return words.every((word) => hay.includes(word));
+      })
+      .map((row) => row.entry);
+  }
 
   // Titles from your own library (favourites, history, playlists, local files)
   // that match the search term – shown above the catalogue results.
@@ -17083,6 +17191,7 @@ ${updatePanel()}
     setActiveService(name === 'service' ? state.currentService : null);
 
     if (name === 'review') renderReview();
+    if (name === 'history') renderHistory();
     if (name === 'downloads') loadDownloads();
     if (name === 'presets') renderPresets();
     if (name === 'mixes') renderMixes();
@@ -17130,6 +17239,23 @@ ${updatePanel()}
   let cmdShown = [];
   let cmdSel = 0;
 
+  // "Surprise me": shuffle the first list that has titles – favourites first,
+  // then recently played, suggestions and finally the charts.
+  function surpriseMe() {
+    const candidates = [
+      ['favorites', filteredFavorites()],
+      ['recent', recentEntries(50)],
+      ['recs', visibleRecs()],
+      ['charts', state.charts.tracks],
+    ];
+    const found = candidates.find(([, list]) => list.length);
+    if (!found) {
+      toast(t('cmd.nothingToPlay'));
+      return;
+    }
+    playListShuffled(found[0]);
+  }
+
   function commandItems() {
     const items = [];
     const view = (id, key) => ({
@@ -17147,6 +17273,7 @@ ${updatePanel()}
       ['radio', 'nav.radio'],
       ['creator', 'nav.creator'],
       ['favorites', 'nav.favorites'],
+      ['history', 'nav.history'],
       ['local', 'nav.local'],
       ['presets', 'nav.presets'],
       ['downloads', 'nav.downloads'],
@@ -17162,7 +17289,9 @@ ${updatePanel()}
       player(t('cmd.repeat'), t('cmd.run'), () => $('#btn-repeat').click()),
       player(t('cmd.favorite'), t('cmd.run'), () => $('#btn-np-fav').click()),
       player(t('cmd.queue'), t('cmd.run'), () => toggleQueuePanel()),
-      player(t('cmd.fullscreen'), t('cmd.run'), () => openFullscreen())
+      player(t('cmd.fullscreen'), t('cmd.run'), () => openFullscreen()),
+      player(t('cmd.miniPlayer'), t('cmd.run'), () => $('#btn-mini').click()),
+      player(t('cmd.surprise'), t('cmd.run'), () => surpriseMe())
     );
 
     const sleep = (label, value) => ({
@@ -17178,6 +17307,7 @@ ${updatePanel()}
       sleep(t('cmd.sleep60'), '60'),
       sleep(t('cmd.sleepTrack'), 'track')
     );
+    if (sleepLabel()) items.push(sleep(t('cmd.sleepOff'), 'off'));
 
     SETTINGS_TABS.forEach((tab) => {
       items.push({
@@ -17801,6 +17931,9 @@ ${updatePanel()}
           case 'play-recent':
             if (recentEntries(50).length) playList('recent', 0);
             return;
+          case 'open-history':
+            showView('history');
+            return;
           case 'open-local':
             showView('local');
             return;
@@ -17908,6 +18041,41 @@ ${updatePanel()}
       if (!event.target || event.target.id !== 'fav-search') return;
       state.favQuery = event.target.value.slice(0, 80);
       updateFavoritesRows();
+    });
+
+    $('#view-history').addEventListener('input', (event) => {
+      if (!event.target || event.target.id !== 'history-filter') return;
+      state.historyQuery = event.target.value.slice(0, 80);
+      updateHistoryRows();
+    });
+
+    $('#view-history').addEventListener('click', (event) => {
+      const action = event.target.closest('[data-history-action]');
+      if (!action) return;
+      switch (action.dataset.historyAction) {
+        case 'play':
+          playList('historyview', 0);
+          return;
+        case 'shuffle':
+          playListShuffled('historyview');
+          return;
+        case 'search':
+          showView('search');
+          focusSearch();
+          return;
+        case 'clear':
+          askConfirm({
+            title: t('history.clear'),
+            text: t('history.clearConfirm'),
+            confirm: t('history.clear'),
+            danger: true,
+          }).then((ok) => {
+            if (ok) clearHistory();
+          });
+          return;
+        default:
+          return;
+      }
     });
 
     $('#view-playlist').addEventListener('input', (event) => {
