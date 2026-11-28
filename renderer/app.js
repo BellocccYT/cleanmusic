@@ -17309,6 +17309,23 @@ ${updatePanel()}
     );
     if (sleepLabel()) items.push(sleep(t('cmd.sleepOff'), 'off'));
 
+    items.push(
+      {
+        group: t('cmd.groupCreate'),
+        icon: '＋',
+        label: t('nav.newPlaylist'),
+        hint: t('cmd.run'),
+        run: () => promptNewPlaylist(),
+      },
+      {
+        group: t('cmd.groupCreate'),
+        icon: '✦',
+        label: t('nav.smartPlaylist'),
+        hint: t('cmd.run'),
+        run: () => promptSmartPlaylist(),
+      }
+    );
+
     SETTINGS_TABS.forEach((tab) => {
       items.push({
         group: t('cmd.groupSettings'),

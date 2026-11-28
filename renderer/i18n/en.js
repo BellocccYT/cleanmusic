@@ -1570,6 +1570,7 @@
     'cmd.groupViews': 'Areas',
     'cmd.groupPlayer': 'Playback',
     'cmd.groupSleep': 'Sleep timer',
+    'cmd.groupCreate': 'Create',
     'cmd.groupSettings': 'Settings',
     'cmd.groupRecent': 'Recent searches',
     'cmd.groupPlaylists': 'Playlists',

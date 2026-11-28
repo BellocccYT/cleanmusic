@@ -1589,6 +1589,7 @@
     'cmd.groupViews': 'Bereiche',
     'cmd.groupPlayer': 'Wiedergabe',
     'cmd.groupSleep': 'Schlaf-Timer',
+    'cmd.groupCreate': 'Erstellen',
     'cmd.groupSettings': 'Einstellungen',
     'cmd.groupRecent': 'Zuletzt gesucht',
     'cmd.groupPlaylists': 'Playlists',
