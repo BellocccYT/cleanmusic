@@ -1405,6 +1405,7 @@
       case 'pcharts': return state.pluginCharts.items;
       case 'rediscover': return rediscoverEntries();
       case 'recent': return recentEntries(50);
+      case 'searchlocal': return localSearchEntries(state.query);
       default:
         if (key && key.startsWith('playlist:')) {
           const playlist = playlistById(key.slice(9));
@@ -3694,7 +3695,7 @@
   function updateFavoritesRows() {
     const host = $('#fav-rows');
     if (host) host.innerHTML = favoritesRowsHtml();
-    const count = $('#fav-count');
+    const count = $('#fav-view-count');
     if (count) count.textContent = favCountText();
   }
 
@@ -3758,7 +3759,7 @@
                  <input id="fav-search" type="search" placeholder="${t('fav.searchPlaceholder')}" value="${esc(
                    state.favQuery
                  )}" spellcheck="false" aria-label="${t('fav.searchAria')}" />
-                 <span class="muted small" id="fav-count">${esc(favCountText())}</span>
+                 <span class="muted small" id="fav-view-count">${esc(favCountText())}</span>
                  <div class="radio-tags" role="group" aria-label="${t('playlist.sortAria')}">${FAV_SORT_LABELS.map(
                    ([id, key]) =>
                      `<button class="radio-tag ${state.favSort === id ? 'active' : ''}" data-fav-sort="${id}">${t(key)}</button>`
@@ -4407,6 +4408,35 @@
    * Search
    * ---------------------------------------------------------------- */
 
+  // Titles from your own library (favourites, history, playlists, local files)
+  // that match the search term – shown above the catalogue results.
+  function localSearchEntries(term) {
+    const words = String(term || '')
+      .toLowerCase()
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .split(/\s+/)
+      .filter(Boolean);
+    if (!words.length) return [];
+    const seen = new Set();
+    const out = [];
+    const add = (entry) => {
+      if (!entry || !validEntry(entry) || seen.has(entry.id)) return;
+      const hay = `${entry.title || ''} ${entry.artist || ''} ${entry.album || ''}`
+        .toLowerCase()
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f]/g, '');
+      if (!words.every((word) => hay.includes(word))) return;
+      seen.add(entry.id);
+      out.push(entry);
+    };
+    state.collection.favorites.forEach(add);
+    history.forEach((row) => add(row.entry));
+    state.collection.playlists.forEach((playlist) => (playlist.items || []).forEach(add));
+    visibleLocal().forEach(add);
+    return out.slice(0, 12);
+  }
+
   function buildSearch(query) {
     state.query = String(query || '').trim();
     if (state.query) rememberSearch(state.query);
@@ -4466,6 +4496,16 @@
           </div>`
         : '';
 
+    const local = term ? localSearchEntries(term) : [];
+    const localSection = local.length
+      ? `<div class="panel search-local">
+          <div class="search-recent-head"><h3>${t('search.inLibrary', { count: local.length })}</h3></div>
+          <div class="song-list">${local
+            .map((entry, index) => songRow(entry, index, 'searchlocal'))
+            .join('')}</div>
+        </div>`
+      : '';
+
     $('#view-search').innerHTML = `
       <div class="page">
         <div class="page-head">
@@ -4492,6 +4532,8 @@
         </div>
 
         ${recent}
+
+        ${localSection}
 
         ${pluginHint}
 
@@ -20194,7 +20236,7 @@ ${updatePanel()}
           input.value = 'zeb';
           input.dispatchEvent(new Event('input', { bubbles: true }));
           searched.push(...rows());
-          count = (document.querySelector('#fav-count') || {}).textContent || '';
+          count = (document.querySelector('#fav-view-count') || {}).textContent || '';
         }
         return { custom, sorted, searched, count };
       } finally {

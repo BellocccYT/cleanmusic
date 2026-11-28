@@ -391,6 +391,7 @@
 
     'search.recentTitle': 'Zuletzt gesucht',
     'search.clearRecent': 'Verlauf löschen',
+    'search.inLibrary': '{count} Treffer in deiner Bibliothek',
     'search.goTo': 'Suchen →',
     'search.pluginFoundOne': 'Plugin „{name}“ gefunden',
     'search.pluginsFound': '{count} Plugins gefunden',

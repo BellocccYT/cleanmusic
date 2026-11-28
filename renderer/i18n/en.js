@@ -390,6 +390,7 @@
 
     'search.recentTitle': 'Recent searches',
     'search.clearRecent': 'Clear history',
+    'search.inLibrary': '{count} matches in your library',
     'search.goTo': 'Search →',
     'search.pluginFoundOne': 'Plugin “{name}” found',
     'search.pluginsFound': '{count} plugins found',

@@ -1625,13 +1625,21 @@ function createMainWindow() {
 
               cm.showView('favorites');
               const favRows = document.querySelectorAll('#view-favorites .song-list .song-row').length;
+              const favCount = (document.querySelector('#fav-count') || {}).textContent || '';
+              const favTitle = (document.querySelector('#view-favorites .song-title') || {}).textContent || '';
+              if (favTitle) {
+                cm.search(favTitle);
+                await wait(220);
+              }
+              const searchLocal = document.querySelectorAll('.search-local .song-row').length;
               await cm.loadRecs(true);
               const st = cm.state();
 
               return {
                 favorites: st.favorites,
                 favRows,
-                favCount: document.querySelector('#fav-count').textContent,
+                favCount,
+                searchLocal,
                 playlists: st.playlists,
                 navPlaylists: document.querySelectorAll('#playlist-nav [data-playlist]').length,
                 plRows: plRows.length,
