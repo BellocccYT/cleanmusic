@@ -886,6 +886,9 @@ da ist, bleibt der „Im Browser öffnen"-Fallback. Details:
 - **Einstellungen** → Plugins, System-Browser, Sessions zurücksetzen,
   MusicKit-Fenster.
 - **Cutter-Modus** → Kategorien durchklicken, Kopier-Knopf sammelt Credits.
+- **Strg K** öffnet die Befehlspalette: Bereiche, Wiedergabe, Schlaf-Timer und
+  Einstellungen; tippen filtert, Pfeiltasten wählen, Enter führt aus. Mit Text
+  wird daraus direkt eine Suche.
 - **F** öffnet den Vollbild-Player (Leertaste, Pfeiltasten, N/P, Esc).
 - **M** stumm, **+ / −** lauter/leiser, **Mausrad** auf dem Lautstärkeregler.
 - **Infobereich (Tray):** Symbol mit aktuellem Titel, Play/Pause, Weiter, Zurück.

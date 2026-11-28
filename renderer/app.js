@@ -6027,6 +6027,10 @@
    * ---------------------------------------------------------------- */
 
   const WHATS_NEW = {
+    '2.5.3': [
+      'Befehlspalette: Strg K öffnet Suche und Aktionen an einem Ort – Bereiche, Wiedergabe, Schlaf-Timer und Einstellungen. Pfeiltasten wählen, Enter führt aus; mit Text wird daraus direkt eine Suche.',
+      'Die obere Leiste ist etwas höher, damit Uhrzeit und Symbole bequem Platz haben.',
+    ],
     '2.5.2': [
       'Obere Leiste im Flow-Stil: Marke, Pill-Navigation, Suchfeld, Warteschlange, Neuigkeiten, Darstellung, Uhrzeit und Avatar – wie im Interface-Prototyp.',
       'Seitenleiste ohne Blur: Beim Öffnen des Menüs bleibt der Drawer scharf, der Hintergrund wird nur leicht abgedunkelt.',
@@ -6311,6 +6315,10 @@
   // part of the app (2.0.0). Older entries fall back to German – they describe
   // versions that only ever existed in German.
   const WHATS_NEW_EN = {
+    '2.5.3': [
+      'Command palette: Ctrl K opens search and actions in one place – areas, playback, sleep timer and settings. Arrow keys choose, Enter runs; with text it becomes a search.',
+      'The top bar is a little taller so the clock and icons have room.',
+    ],
     '2.5.2': [
       'Top bar in the Flow style: brand, pill navigation, search, queue, news, appearance, clock and avatar – like the interface prototype.',
       'Sidebar without blur: opening the menu keeps the drawer crisp and only dims the background slightly.',
@@ -16905,6 +16913,190 @@ ${updatePanel()}
     input.select();
   }
 
+  /* Command palette (2.5.3): Ctrl/Cmd+K opens search and actions. */
+  let cmdShown = [];
+  let cmdSel = 0;
+
+  function commandItems() {
+    const items = [];
+    const view = (id, key) => ({
+      group: t('cmd.groupViews'),
+      icon: '→',
+      label: t(key),
+      hint: t('cmd.go'),
+      run: () => showView(id),
+    });
+    [
+      ['home', 'nav.home'],
+      ['search', 'nav.search'],
+      ['mixes', 'nav.mixes'],
+      ['friends', 'nav.friends'],
+      ['radio', 'nav.radio'],
+      ['creator', 'nav.creator'],
+      ['favorites', 'nav.favorites'],
+      ['local', 'nav.local'],
+      ['presets', 'nav.presets'],
+      ['downloads', 'nav.downloads'],
+      ['review', 'nav.review'],
+    ].forEach(([id, key]) => items.push(view(id, key)));
+
+    const player = (label, hint, run) => ({ group: t('cmd.groupPlayer'), icon: '▶', label, hint, run });
+    items.push(
+      player(t('cmd.playPause'), t('cmd.run'), () => $('#btn-play').click()),
+      player(t('cmd.next'), t('cmd.run'), () => $('#btn-next').click()),
+      player(t('cmd.prev'), t('cmd.run'), () => $('#btn-prev').click()),
+      player(t('cmd.shuffle'), t('cmd.run'), () => $('#btn-shuffle').click()),
+      player(t('cmd.repeat'), t('cmd.run'), () => $('#btn-repeat').click()),
+      player(t('cmd.favorite'), t('cmd.run'), () => $('#btn-np-fav').click()),
+      player(t('cmd.queue'), t('cmd.run'), () => toggleQueuePanel()),
+      player(t('cmd.fullscreen'), t('cmd.run'), () => openFullscreen())
+    );
+
+    const sleep = (label, value) => ({
+      group: t('cmd.groupSleep'),
+      icon: '⏱',
+      label,
+      hint: t('cmd.run'),
+      run: () => setSleepTimer(value),
+    });
+    items.push(
+      sleep(t('cmd.sleep15'), '15'),
+      sleep(t('cmd.sleep30'), '30'),
+      sleep(t('cmd.sleep60'), '60'),
+      sleep(t('cmd.sleepTrack'), 'track')
+    );
+
+    SETTINGS_TABS.forEach((tab) => {
+      items.push({
+        group: t('cmd.groupSettings'),
+        icon: '⚙',
+        label: t(tab.labelKey),
+        hint: t('cmd.go'),
+        run: () => openSettings(tab.id),
+      });
+    });
+    return items;
+  }
+
+  function renderCommandPalette(query = '') {
+    const list = $('#cmd-list');
+    if (!list) return;
+    const text = String(query || '').trim();
+    const search = {
+      group: t('cmd.groupSearch'),
+      icon: '⌕',
+      label: text ? t('cmd.searchFor', { query: text }) : t('cmd.searchOpen'),
+      hint: 'Enter',
+      run: () => runPaletteSearch(text),
+    };
+    const all = commandItems();
+    const needle = text.toLowerCase();
+    if (!text) {
+      cmdShown = [search].concat(all);
+    } else {
+      const matches = all.filter((item) =>
+        `${item.group} ${item.label} ${item.hint || ''}`.toLowerCase().includes(needle)
+      );
+      cmdShown = matches.length ? matches.concat(search) : [search];
+    }
+    cmdSel = 0;
+    if (!cmdShown.length) {
+      list.innerHTML = `<div class="cmd-empty">${t('cmd.empty')}</div>`;
+      return;
+    }
+    let group = '';
+    list.innerHTML = cmdShown
+      .map((item, index) => {
+        const head = item.group !== group ? `<div class="cmd-group">${esc(item.group)}</div>` : '';
+        group = item.group;
+        return `${head}<button type="button" class="cmd-item${index === 0 ? ' sel' : ''}" data-cmd="${index}">
+          <span class="ico">${esc(item.icon || '→')}</span>
+          <span class="txt"><strong>${esc(item.label)}</strong></span>
+          <span class="hint">${esc(item.hint || '')}</span>
+        </button>`;
+      })
+      .join('');
+  }
+
+  function moveCommand(delta) {
+    if (!cmdShown.length) return;
+    cmdSel = (cmdSel + delta + cmdShown.length) % cmdShown.length;
+    $$('#cmd-list .cmd-item').forEach((item) =>
+      item.classList.toggle('sel', Number(item.dataset.cmd) === cmdSel)
+    );
+    const active = $(`#cmd-list .cmd-item[data-cmd="${cmdSel}"]`);
+    if (active) active.scrollIntoView({ block: 'nearest' });
+  }
+
+  function runCommandAt(index) {
+    const item = cmdShown[index];
+    if (!item) return;
+    closeCommandPalette();
+    item.run();
+  }
+
+  function runPaletteSearch(query) {
+    const input = $('#global-search');
+    if (!input) return;
+    input.value = query || '';
+    focusSearch();
+    if (query) input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  }
+
+  function openCommandPalette() {
+    hideMenus();
+    const palette = $('#command-palette');
+    const input = $('#cmd-query');
+    if (!palette || !input) return;
+    palette.hidden = false;
+    input.value = '';
+    renderCommandPalette('');
+    setTimeout(() => input.focus(), 20);
+  }
+
+  function closeCommandPalette() {
+    const palette = $('#command-palette');
+    if (palette) palette.hidden = true;
+  }
+
+  function toggleCommandPalette() {
+    const palette = $('#command-palette');
+    if (!palette) return;
+    if (palette.hidden) openCommandPalette();
+    else closeCommandPalette();
+  }
+
+  function wireCommandPalette() {
+    const palette = $('#command-palette');
+    const input = $('#cmd-query');
+    if (!palette || !input) return;
+    palette.addEventListener('click', (event) => {
+      if (event.target === palette) {
+        closeCommandPalette();
+        return;
+      }
+      const item = event.target.closest('[data-cmd]');
+      if (item) runCommandAt(Number(item.dataset.cmd));
+    });
+    input.addEventListener('input', () => renderCommandPalette(input.value));
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        moveCommand(1);
+      } else if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        moveCommand(-1);
+      } else if (event.key === 'Enter') {
+        event.preventDefault();
+        runCommandAt(cmdSel);
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        closeCommandPalette();
+      }
+      event.stopPropagation();
+    });
+  }
+
   function updateExternalButton() {
     const button = $('#btn-open-external');
     const service = serviceById(state.currentService);
@@ -17161,7 +17353,7 @@ ${updatePanel()}
     document.addEventListener('keydown', (event) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        focusSearch();
+        toggleCommandPalette();
       }
       if (event.key === 'Escape') {
         hideServiceBanner();
@@ -18534,6 +18726,7 @@ ${updatePanel()}
     applyNavLayout(state.settings.navLayout, { save: false });
     wireNavLayout();
     wireUpdateNotice();
+    wireCommandPalette();
     wirePlayer();
     wireQueuePanel();
     wireOnboarding();

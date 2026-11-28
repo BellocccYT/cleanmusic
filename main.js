@@ -2947,6 +2947,7 @@ function createMainWindow() {
                 sidebarFixed: getComputedStyle(document.querySelector('#sidebar')).position === 'fixed',
                 clock: (document.querySelector('#topbar-clock') || {}).textContent || '',
                 topActions: document.querySelectorAll('.topbar-actions .topbar-icon').length,
+                topbarHeight: Math.round(document.querySelector('#topbar').getBoundingClientRect().height),
                 crispDrawer:
                   Number(getComputedStyle(document.querySelector('#sidebar')).zIndex) >
                     Number(getComputedStyle(document.querySelector('#nav-backdrop')).zIndex) &&
@@ -2990,6 +2991,7 @@ function createMainWindow() {
             !navResult.top.crispDrawer ||
             !/^\d{1,2}:\d{2}$/.test(navResult.top.clock) ||
             navResult.top.topActions !== 3 ||
+            navResult.top.topbarHeight < 56 ||
             !navResult.queueOpen ||
             !navResult.queueClosed ||
             !navResult.drawerOpen ||
@@ -3004,6 +3006,44 @@ function createMainWindow() {
             throw new Error('SMOKE_NAV_FAIL: ' + JSON.stringify(navResult));
           }
           console.log('SMOKE_NAV:', JSON.stringify(navResult));
+
+          // Command palette: Ctrl+K, filter, Enter opens the matching area.
+          const paletteResult = await mainWindow.webContents.executeJavaScript(`
+            (async () => {
+              const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+              document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
+              await wait(90);
+              const palette = document.querySelector('#command-palette');
+              const input = document.querySelector('#cmd-query');
+              const open = Boolean(palette && !palette.hidden && input);
+              const initial = document.querySelectorAll('#cmd-list .cmd-item').length;
+              if (!input) return { open, initial, filtered: 0, settings: false, closed: false };
+              input.value = 'einstellungen';
+              input.dispatchEvent(new Event('input', { bubbles: true }));
+              await wait(70);
+              const filtered = document.querySelectorAll('#cmd-list .cmd-item').length;
+              input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+              await wait(140);
+              return {
+                open,
+                initial,
+                filtered,
+                settings: document.querySelector('#view-settings').classList.contains('active'),
+                closed: palette.hidden,
+              };
+            })()
+          `);
+          if (
+            !paletteResult ||
+            !paletteResult.open ||
+            paletteResult.initial < 10 ||
+            paletteResult.filtered < 1 ||
+            !paletteResult.settings ||
+            !paletteResult.closed
+          ) {
+            throw new Error('SMOKE_PALETTE_FAIL: ' + JSON.stringify(paletteResult));
+          }
+          console.log('SMOKE_PALETTE:', JSON.stringify(paletteResult));
 
           // First steps assistant + "what's new" card (0.12).
           const onboardingResult = await mainWindow.webContents.executeJavaScript(`
