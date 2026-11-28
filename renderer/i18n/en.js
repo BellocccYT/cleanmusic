@@ -19,6 +19,10 @@
 
     'topbar.searchPlaceholder': 'Search for a song, artist or album …',
     'topbar.openInBrowser': 'In browser',
+    'topbar.queue': 'Queue',
+    'topbar.news': 'What’s new',
+    'topbar.appearance': 'Appearance',
+    'topbar.settings': 'Settings',
 
     'nav.groupStart': 'Start',
     'nav.home': 'Home',

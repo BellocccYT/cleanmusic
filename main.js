@@ -2945,7 +2945,20 @@ function createMainWindow() {
                 mode: root.dataset.nav,
                 topnav: getComputedStyle(document.querySelector('#topnav')).display !== 'none',
                 sidebarFixed: getComputedStyle(document.querySelector('#sidebar')).position === 'fixed',
+                clock: (document.querySelector('#topbar-clock') || {}).textContent || '',
+                topActions: document.querySelectorAll('.topbar-actions .topbar-icon').length,
+                crispDrawer:
+                  Number(getComputedStyle(document.querySelector('#sidebar')).zIndex) >
+                    Number(getComputedStyle(document.querySelector('#nav-backdrop')).zIndex) &&
+                  (getComputedStyle(document.querySelector('#nav-backdrop')).backdropFilter === 'none' ||
+                    !getComputedStyle(document.querySelector('#nav-backdrop')).backdropFilter),
               };
+              click('#btn-top-queue');
+              await wait(90);
+              const queueOpen = !document.querySelector('#queue-panel').hidden;
+              click('#btn-top-queue');
+              await wait(90);
+              const queueClosed = document.querySelector('#queue-panel').hidden;
               click('#btn-nav-drawer');
               await wait(80);
               const drawerOpen = document.querySelector('#sidebar').classList.contains('open') && !document.querySelector('#nav-backdrop').hidden;
@@ -2966,7 +2979,7 @@ function createMainWindow() {
               click('#view-settings [data-nav-layout="side"]');
               await wait(80);
               const back = root.dataset.nav;
-              return { top, drawerOpen, drawerClosed, notice, noticeClosed, back };
+              return { top, queueOpen, queueClosed, drawerOpen, drawerClosed, notice, noticeClosed, back };
             })()
           `);
           if (
@@ -2974,6 +2987,11 @@ function createMainWindow() {
             navResult.top.mode !== 'top' ||
             !navResult.top.topnav ||
             !navResult.top.sidebarFixed ||
+            !navResult.top.crispDrawer ||
+            !/^\d{1,2}:\d{2}$/.test(navResult.top.clock) ||
+            navResult.top.topActions !== 3 ||
+            !navResult.queueOpen ||
+            !navResult.queueClosed ||
             !navResult.drawerOpen ||
             !navResult.drawerClosed ||
             !navResult.notice.open ||

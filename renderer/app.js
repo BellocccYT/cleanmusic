@@ -2274,6 +2274,28 @@
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && $('#sidebar').classList.contains('open')) closeNavDrawer();
     });
+    $('#btn-top-queue').addEventListener('click', () => toggleQueuePanel());
+    $('#btn-top-notice').addEventListener('click', () => showUpdateNotice());
+    $('#btn-top-theme').addEventListener('click', () => openSettings('look'));
+    $('#btn-top-profile').addEventListener('click', () => openSettings('system'));
+    updateTopbarClock();
+    setInterval(updateTopbarClock, 30000);
+  }
+
+  function updateTopbarClock() {
+    const el = $('#topbar-clock');
+    if (!el) return;
+    const now = new Date();
+    el.textContent = new Intl.DateTimeFormat(CMI18n.locale(), {
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(now);
+    el.title = CMI18n.date(now, {
+      weekday: 'long',
+      day: '2-digit',
+      month: 'long',
+      year: 'numeric',
+    });
   }
 
   function navLayoutPanel() {
@@ -6005,6 +6027,10 @@
    * ---------------------------------------------------------------- */
 
   const WHATS_NEW = {
+    '2.5.2': [
+      'Obere Leiste im Flow-Stil: Marke, Pill-Navigation, Suchfeld, Warteschlange, Neuigkeiten, Darstellung, Uhrzeit und Avatar – wie im Interface-Prototyp.',
+      'Seitenleiste ohne Blur: Beim Öffnen des Menüs bleibt der Drawer scharf, der Hintergrund wird nur leicht abgedunkelt.',
+    ],
     '2.5.1': [
       'Navigation nach Wahl: Oben oder seitlich – umschaltbar in der neuen Update-Box und unter Einstellungen → Darstellung. Oben liegen die Hauptbereiche in der Titelleiste, der Rest im Menü; seitlich bleibt die gewohnte Leiste.',
       'Unterstützen: Die Update-Box und die Einstellungen führen direkt zu Ko-fi. Freiwillig – Extras bleiben kostenlos.',
@@ -6285,6 +6311,10 @@
   // part of the app (2.0.0). Older entries fall back to German – they describe
   // versions that only ever existed in German.
   const WHATS_NEW_EN = {
+    '2.5.2': [
+      'Top bar in the Flow style: brand, pill navigation, search, queue, news, appearance, clock and avatar – like the interface prototype.',
+      'Sidebar without blur: opening the menu keeps the drawer crisp and only dims the background slightly.',
+    ],
     '2.5.1': [
       'Navigation of your choice: top or side – switchable in the new update box and under Settings → Appearance. On top the main areas sit in the title bar and the rest in the menu; on the side the familiar bar stays.',
       'Support: the update box and the settings lead straight to Ko-fi. Voluntary – extras stay free.',

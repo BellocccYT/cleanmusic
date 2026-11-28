@@ -47,11 +47,22 @@
           autocomplete="off"
           spellcheck="false"
         />
-        <kbd>↵</kbd>
+        <kbd title="Strg K fokussiert die Suche, Enter sucht">Strg K</kbd>
       </div>
 
       <div class="topbar-actions">
         <button id="btn-open-external" class="btn ghost small" disabled data-i18n="topbar.openInBrowser">Im Browser</button>
+        <button id="btn-top-queue" class="topbar-icon topmode-only" title="Warteschlange" data-i18n-title="topbar.queue" aria-label="Warteschlange" data-i18n-aria-label="topbar.queue">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h11M4 12h11M4 18h7"></path><path d="M18 12v7"></path><circle cx="16.5" cy="19" r="1.5"></circle><path d="M18 12l3-1v4"></path></svg>
+        </button>
+        <button id="btn-top-notice" class="topbar-icon topmode-only" title="Neuigkeiten" data-i18n-title="topbar.news" aria-label="Neuigkeiten" data-i18n-aria-label="topbar.news">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 1 0-12 0c0 6-2 7-2 7h16s-2-1-2-7Z"></path><path d="M10.5 20a2 2 0 0 0 3 0"></path></svg>
+        </button>
+        <button id="btn-top-theme" class="topbar-icon topmode-only" title="Darstellung" data-i18n-title="topbar.appearance" aria-label="Darstellung" data-i18n-aria-label="topbar.appearance">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2.4M12 19.6V22M2 12h2.4M19.6 12H22M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M19.1 4.9l-1.7 1.7M6.6 17.4l-1.7 1.7"></path></svg>
+        </button>
+        <span id="topbar-clock" class="topbar-clock topmode-only"></span>
+        <button id="btn-top-profile" class="topbar-avatar topmode-only" title="Einstellungen" data-i18n-title="topbar.settings" aria-label="Einstellungen" data-i18n-aria-label="topbar.settings">CM</button>
       </div>
     </header>
 
@@ -160,6 +171,8 @@
         <p class="legal"><span data-i18n="nav.legal">Offizielle Web-Player, kein DRM-Bypass.</span><br /><span data-i18n="nav.legal2">Plugins optional und nicht enthalten.</span></p>
       </div>
     </nav>
+
+    <div id="nav-backdrop" class="nav-backdrop" hidden></div>
 
     <main id="content">
       <section id="view-home" class="view active"></section>
@@ -379,8 +392,6 @@
   <div id="service-menu" class="service-menu" hidden></div>
   <div id="ctx-menu" class="service-menu" hidden></div>
   <div id="ly-picker" class="ly-picker" hidden></div>
-
-  <div id="nav-backdrop" class="nav-backdrop" hidden></div>
 
   <div id="update-notice" class="update-notice" hidden>
     <div class="un-card" role="dialog" aria-modal="true" aria-labelledby="un-title">

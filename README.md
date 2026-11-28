@@ -900,7 +900,8 @@ da ist, bleibt der „Im Browser öffnen"-Fallback. Details:
 - **Navigation nach Wahl:** Oben oder seitlich – umschaltbar in der Update-Box
   nach einer neuen Version und unter *Einstellungen → Darstellung*. Oben liegen
   die Hauptbereiche in der Titelleiste, der Rest im Menü; seitlich bleibt die
-  gewohnte Leiste. Die Wahl gilt sofort und bleibt gespeichert.
+  gewohnte Leiste. Die Wahl gilt sofort und bleibt gespeichert. Die obere Leiste
+  zeigt zusätzlich Uhrzeit, Warteschlange, Neuigkeiten, Darstellung und Avatar.
 - **Update-Box:** Nach einem Update erscheint einmal eine große Übersicht mit
   den Neuerungen, der Navigationswahl und einem direkten **Ko-fi-Link**.
   Freiwillig – Extras bleiben kostenlos. In den Einstellungen lässt sie sich
