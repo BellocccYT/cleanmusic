@@ -23,6 +23,17 @@
         </div>
       </div>
 
+      <nav id="topnav" aria-label="Hauptnavigation">
+        <button class="topnav-item active" data-view="home" data-i18n="nav.home">Home</button>
+        <button class="topnav-item" data-view="search" data-i18n="nav.search">Suche</button>
+        <button class="topnav-item" data-view="mixes" data-i18n="nav.mixes">Mixes</button>
+        <button class="topnav-item" data-view="radio" data-i18n="nav.radio">Radio</button>
+        <button class="topnav-item" data-view="favorites" data-i18n="nav.groupLibrary">Bibliothek</button>
+        <button class="topnav-menu" id="btn-nav-drawer" title="Mehr" data-i18n-title="nav.more" aria-label="Mehr" data-i18n-aria-label="nav.more">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"></path></svg>
+        </button>
+      </nav>
+
       <div class="search-wrap">
         <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true">
           <circle cx="11" cy="11" r="7"></circle>
@@ -368,6 +379,51 @@
   <div id="service-menu" class="service-menu" hidden></div>
   <div id="ctx-menu" class="service-menu" hidden></div>
   <div id="ly-picker" class="ly-picker" hidden></div>
+
+  <div id="nav-backdrop" class="nav-backdrop" hidden></div>
+
+  <div id="update-notice" class="update-notice" hidden>
+    <div class="un-card" role="dialog" aria-modal="true" aria-labelledby="un-title">
+      <button class="icon-btn un-close" data-un="close" title="Schließen" data-i18n-title="common.close" aria-label="Schließen" data-i18n-aria-label="common.close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+      </button>
+      <span class="un-badge" data-i18n="un.badge">Update</span>
+      <h2 id="un-title" data-i18n="un.title">Neu in CleanMusic</h2>
+      <p class="un-lead" data-i18n="un.lead"></p>
+      <ul class="un-list" id="un-list"></ul>
+
+      <div class="un-nav">
+        <span class="un-label" data-i18n="un.navLabel">Navigation</span>
+        <div class="un-choice">
+          <button class="un-choice-card" data-nav-layout="side" aria-pressed="false">
+            <span class="un-mini un-mini-side" aria-hidden="true"></span>
+            <strong data-i18n="un.navSide">Seitlich</strong>
+            <small data-i18n="un.navSideHint"></small>
+          </button>
+          <button class="un-choice-card" data-nav-layout="top" aria-pressed="false">
+            <span class="un-mini un-mini-top" aria-hidden="true"></span>
+            <strong data-i18n="un.navTop">Oben</strong>
+            <small data-i18n="un.navTopHint"></small>
+          </button>
+        </div>
+        <small class="un-hint" data-i18n="un.navHint">Wird sofort angewendet.</small>
+      </div>
+
+      <div class="un-kofi">
+        <span class="un-heart">♥</span>
+        <div>
+          <strong data-i18n="un.kofiTitle">CleanMusic bleibt kostenlos.</strong>
+          <small data-i18n="un.kofiText"></small>
+        </div>
+        <button class="btn primary small" data-un="kofi" data-i18n="un.kofiButton">Auf Ko-fi unterstützen</button>
+      </div>
+
+      <div class="un-actions">
+        <button class="btn primary" data-un="ok" data-i18n="un.ok">Alles klar</button>
+        <button class="btn ghost small" data-un="settings" data-i18n="un.settings">Einstellungen öffnen</button>
+      </div>
+    </div>
+  </div>
 
   <div id="onboarding" class="onboarding" hidden></div>
 

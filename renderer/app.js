@@ -2225,6 +2225,114 @@
     }
   }
 
+  /* ---------------------------------------------------------------- *
+   * Navigation position (2.5.1): side is the classic sidebar, top moves
+   * the primary views into the title bar and keeps everything else in a
+   * slide-over sidebar.
+   * ---------------------------------------------------------------- */
+  function applyNavLayout(mode, options = {}) {
+    const next = mode === 'top' ? 'top' : 'side';
+    state.settings.navLayout = next;
+    document.documentElement.dataset.nav = next;
+    $$('[data-nav-layout]').forEach((btn) => {
+      const active = btn.dataset.navLayout === next;
+      btn.classList.toggle('active', active);
+      if (btn.classList.contains('un-choice-card')) btn.setAttribute('aria-pressed', String(active));
+    });
+    if (next !== 'top') closeNavDrawer();
+    if (options.save !== false) saveSettings();
+  }
+
+  function setNavLayout(mode) {
+    applyNavLayout(mode);
+    renderSettings();
+  }
+
+  function openNavDrawer() {
+    if (document.documentElement.dataset.nav !== 'top') return;
+    $('#sidebar').classList.add('open');
+    $('#nav-backdrop').hidden = false;
+    $('#btn-nav-drawer').setAttribute('aria-expanded', 'true');
+  }
+
+  function closeNavDrawer() {
+    $('#sidebar').classList.remove('open');
+    $('#nav-backdrop').hidden = true;
+    $('#btn-nav-drawer').setAttribute('aria-expanded', 'false');
+  }
+
+  function wireNavLayout() {
+    $$('#topnav [data-view]').forEach((button) => {
+      button.addEventListener('click', () => showView(button.dataset.view));
+    });
+    $('#btn-nav-drawer').addEventListener('click', (event) => {
+      event.stopPropagation();
+      if ($('#sidebar').classList.contains('open')) closeNavDrawer();
+      else openNavDrawer();
+    });
+    $('#nav-backdrop').addEventListener('click', closeNavDrawer);
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && $('#sidebar').classList.contains('open')) closeNavDrawer();
+    });
+  }
+
+  function navLayoutPanel() {
+    const mode = state.settings.navLayout === 'top' ? 'top' : 'side';
+    return `
+      <div class="panel" id="nav-layout-panel">
+        <h3>${t('settings.look.navTitle')}</h3>
+        <p class="muted small">${t('settings.look.navHint')}</p>
+        <div class="row">
+          <button class="radio-tag ${mode === 'side' ? 'active' : ''}" data-nav-layout="side">${t('settings.look.navSide')}</button>
+          <button class="radio-tag ${mode === 'top' ? 'active' : ''}" data-nav-layout="top">${t('settings.look.navTop')}</button>
+        </div>
+        <p class="muted small" style="margin-top:10px"><button class="link-btn" data-show-update-notice>${t('settings.look.navNotice')}</button></p>
+      </div>`;
+  }
+
+  function showUpdateNotice(version = currentVersion(), previous = '') {
+    const card = $('#update-notice');
+    if (!card) return;
+    const versions = previous ? whatsNewVersions(version, previous) : WHATS_NEW[version] ? [version] : [];
+    const notesFor = (entry) =>
+      CMI18n.lang() === 'en' && WHATS_NEW_EN[entry] ? WHATS_NEW_EN[entry] : WHATS_NEW[entry] || [];
+    const notes = (versions.length ? versions : [version]).flatMap(notesFor);
+    const list = $('#un-list');
+    if (list) list.innerHTML = notes.map((line) => `<li>${esc(line)}</li>`).join('');
+    card.hidden = false;
+    applyNavLayout(state.settings.navLayout, { save: false });
+  }
+
+  function hideUpdateNotice() {
+    const card = $('#update-notice');
+    if (card) card.hidden = true;
+  }
+
+  function wireUpdateNotice() {
+    const card = $('#update-notice');
+    if (!card) return;
+    card.addEventListener('click', (event) => {
+      const action = event.target.closest('[data-un]');
+      if (!action) return;
+      event.preventDefault();
+      const kind = action.dataset.un;
+      if (kind === 'kofi') {
+        bridge.openExternal(SUPPORT_URL);
+        return;
+      }
+      hideUpdateNotice();
+      if (kind === 'settings') openSettings('look');
+    });
+    document.addEventListener('click', (event) => {
+      const nav = event.target.closest('[data-nav-layout]');
+      if (nav) {
+        setNavLayout(nav.dataset.navLayout);
+        return;
+      }
+      if (event.target.closest('[data-show-update-notice]')) showUpdateNotice();
+    });
+  }
+
   function buildSidebar() {
     renderServiceNav();
     renderLibraryNav();
@@ -5897,6 +6005,11 @@
    * ---------------------------------------------------------------- */
 
   const WHATS_NEW = {
+    '2.5.1': [
+      'Navigation nach Wahl: Oben oder seitlich – umschaltbar in der neuen Update-Box und unter Einstellungen → Darstellung. Oben liegen die Hauptbereiche in der Titelleiste, der Rest im Menü; seitlich bleibt die gewohnte Leiste.',
+      'Unterstützen: Die Update-Box und die Einstellungen führen direkt zu Ko-fi. Freiwillig – Extras bleiben kostenlos.',
+      'Die Update-Box erscheint nach dem Update einmal groß und lässt sich in den Einstellungen erneut öffnen.',
+    ],
     '2.5.0': [
       'Englisch komplett (Beta): Cutter-Modus, Studio, Plugins, Freunde/Gruppen/Räume, Rückblick, Erste Schritte, „Neu in dieser Version“, Tastenkürzel, Support-, Update-, Discord- und System-Panels sind jetzt übersetzt – inklusive Relativzeiten („vor 5 Min.“), Datumsformaten, Kategorie-Namen im Cutter und den Rückblick-Bildern.',
       'Auch die kleinen Texte folgen der Sprache: Player-Status und Fehlermeldungen, Dienst-Banner, Zufallsnamen, Melde-Gründe und alle Toasts (Schlaf-Timer, Backup, Startmenü, Plugins, Freunde).',
@@ -6172,6 +6285,11 @@
   // part of the app (2.0.0). Older entries fall back to German – they describe
   // versions that only ever existed in German.
   const WHATS_NEW_EN = {
+    '2.5.1': [
+      'Navigation of your choice: top or side – switchable in the new update box and under Settings → Appearance. On top the main areas sit in the title bar and the rest in the menu; on the side the familiar bar stays.',
+      'Support: the update box and the settings lead straight to Ko-fi. Voluntary – extras stay free.',
+      'The update box appears once after an update and can be opened again from the settings.',
+    ],
     '2.5.0': [
       'English complete (beta): cutter mode, studio, plugins, friends/groups/rooms, recap, first steps, “New in this version”, keyboard shortcuts, support, update, Discord and system panels are translated now – including relative times (“5 min ago”), date formats, cutter category names and the recap images.',
       'The small texts follow the language too: player status and error messages, service banners, random names, report reasons and every toast (sleep timer, backup, Start menu, plugins, friends).',
@@ -6532,7 +6650,8 @@
     const version = currentVersion();
     const seen = readJSON(STORAGE.seenVersion, '');
     if (version && seen !== version) {
-      showWhatsNew(version, seen);
+      if (versionCompare(version, '2.5.1') >= 0) showUpdateNotice(version, seen);
+      else showWhatsNew(version, seen);
       markVersionSeen();
     }
   }
@@ -16527,6 +16646,8 @@
         ` : ''}
 
         ${settingsTab === 'look' ? `
+          ${navLayoutPanel()}
+
           ${themePanel()}
 
           ${performancePanel()}
@@ -16710,6 +16831,10 @@ ${updatePanel()}
         (name === 'playlist' && button.dataset.playlist === state.currentPlaylist);
       button.classList.toggle('active', Boolean(active));
     });
+    $$('#topnav [data-view]').forEach((button) => {
+      button.classList.toggle('active', button.dataset.view === name);
+    });
+    closeNavDrawer();
 
     const host = $('#service-host');
     host.classList.toggle('active', name === 'service');
@@ -18376,6 +18501,9 @@ ${updatePanel()}
     checkTrialReset(Date.now(), true);
     renderSettings();
     initSocial();
+    applyNavLayout(state.settings.navLayout, { save: false });
+    wireNavLayout();
+    wireUpdateNotice();
     wirePlayer();
     wireQueuePanel();
     wireOnboarding();

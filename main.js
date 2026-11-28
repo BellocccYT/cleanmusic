@@ -2929,6 +2929,64 @@ function createMainWindow() {
           console.log('SMOKE_SETTINGS:', JSON.stringify(settingsSmoke));
           if (!settingsSmoke.support) console.error('SMOKE_SUPPORT_FAIL: Unterstützen-Bereich fehlt im System-Tab');
 
+          // Navigation position (top/side) + large update notice.
+          const navResult = await mainWindow.webContents.executeJavaScript(`
+            (async () => {
+              const cm = window.CleanMusic;
+              const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+              const root = document.documentElement;
+              const click = (sel) => { const el = document.querySelector(sel); if (el) el.click(); };
+              cm.showView('settings');
+              cm.openSettings('look');
+              await wait(100);
+              click('[data-nav-layout="top"]');
+              await wait(100);
+              const top = {
+                mode: root.dataset.nav,
+                topnav: getComputedStyle(document.querySelector('#topnav')).display !== 'none',
+                sidebarFixed: getComputedStyle(document.querySelector('#sidebar')).position === 'fixed',
+              };
+              click('#btn-nav-drawer');
+              await wait(80);
+              const drawerOpen = document.querySelector('#sidebar').classList.contains('open') && !document.querySelector('#nav-backdrop').hidden;
+              document.querySelector('#nav-backdrop').click();
+              await wait(80);
+              const drawerClosed = !document.querySelector('#sidebar').classList.contains('open');
+              click('[data-show-update-notice]');
+              await wait(80);
+              const notice = {
+                open: !document.querySelector('#update-notice').hidden,
+                items: document.querySelectorAll('#un-list li').length,
+                kofi: Boolean(document.querySelector('#update-notice [data-un="kofi"]')),
+                choices: document.querySelectorAll('#update-notice [data-nav-layout]').length,
+              };
+              click('#update-notice [data-un="ok"]');
+              await wait(60);
+              const noticeClosed = document.querySelector('#update-notice').hidden;
+              click('#view-settings [data-nav-layout="side"]');
+              await wait(80);
+              const back = root.dataset.nav;
+              return { top, drawerOpen, drawerClosed, notice, noticeClosed, back };
+            })()
+          `);
+          if (
+            !navResult ||
+            navResult.top.mode !== 'top' ||
+            !navResult.top.topnav ||
+            !navResult.top.sidebarFixed ||
+            !navResult.drawerOpen ||
+            !navResult.drawerClosed ||
+            !navResult.notice.open ||
+            navResult.notice.items < 1 ||
+            !navResult.notice.kofi ||
+            navResult.notice.choices !== 2 ||
+            !navResult.noticeClosed ||
+            navResult.back !== 'side'
+          ) {
+            throw new Error('SMOKE_NAV_FAIL: ' + JSON.stringify(navResult));
+          }
+          console.log('SMOKE_NAV:', JSON.stringify(navResult));
+
           // First steps assistant + "what's new" card (0.12).
           const onboardingResult = await mainWindow.webContents.executeJavaScript(`
             (async () => {

@@ -897,6 +897,14 @@ da ist, bleibt der „Im Browser öffnen"-Fallback. Details:
   oder Live-Mitschnitte) starten auf der Startseite unter „Weiterhören“ mit
   Fortschritt und Restzeit dort, wo du aufgehört hast. Normale Songs beginnen
   weiterhin von vorn.
+- **Navigation nach Wahl:** Oben oder seitlich – umschaltbar in der Update-Box
+  nach einer neuen Version und unter *Einstellungen → Darstellung*. Oben liegen
+  die Hauptbereiche in der Titelleiste, der Rest im Menü; seitlich bleibt die
+  gewohnte Leiste. Die Wahl gilt sofort und bleibt gespeichert.
+- **Update-Box:** Nach einem Update erscheint einmal eine große Übersicht mit
+  den Neuerungen, der Navigationswahl und einem direkten **Ko-fi-Link**.
+  Freiwillig – Extras bleiben kostenlos. In den Einstellungen lässt sie sich
+  erneut öffnen.
 - **Video-Credits** im Cutter-Modus kopieren oder **als .txt speichern**.
 - **Medientasten** der Tastatur und das **Windows-Medien-Overlay** (mit Titel,
   Artist und Cover) steuern CleanMusic.

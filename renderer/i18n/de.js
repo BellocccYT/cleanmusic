@@ -1551,6 +1551,32 @@
     'tst.cardFailed': 'Karte konnte nicht übernommen werden.',
     'tst.summaryCopied': 'Zusammenfassung kopiert',
 
+    'un.badge': 'Update',
+    'un.title': 'Neu in CleanMusic',
+    'un.lead':
+      'Ruhiger und klarer: Navigation nach Wahl und ein direkter Weg zur Unterstützung.',
+    'un.navLabel': 'Navigation',
+    'un.navSide': 'Seitlich',
+    'un.navSideHint': 'Die gewohnte Leiste links.',
+    'un.navTop': 'Oben',
+    'un.navTopHint': 'Hauptbereiche in der Titelleiste, der Rest im Menü.',
+    'un.navHint': 'Wird sofort angewendet.',
+    'un.kofiTitle': 'CleanMusic bleibt kostenlos.',
+    'un.kofiText':
+      'Wenn du magst, unterstütze die Weiterentwicklung auf Ko-fi. Freiwillig – Extras bleiben kostenlos.',
+    'un.kofiButton': 'Auf Ko-fi unterstützen',
+    'un.ok': 'Alles klar',
+    'un.settings': 'Einstellungen öffnen',
+
+    'settings.look.navTitle': 'Navigation',
+    'settings.look.navHint':
+      'Wähle, wo die Hauptbereiche liegen. Die Wahl gilt sofort und bleibt gespeichert.',
+    'settings.look.navSide': 'Seitlich',
+    'settings.look.navTop': 'Oben',
+    'settings.look.navNotice': 'Update-Box erneut anzeigen',
+
+    'nav.more': 'Mehr',
+
     'plg.title': 'Plugins',
     'plg.intro':
       'CleanMusic bringt keine Plugins mit. Füge eine vertrauenswürdige <code>.js</code>-Datei hinzu oder zieh sie auf diesen Bereich. Neue Plugins bleiben ausgeschaltet, bis du sie bewusst aktivierst. Plugins laufen mit vollen Rechten.',

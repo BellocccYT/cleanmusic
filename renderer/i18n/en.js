@@ -1532,6 +1532,31 @@
     'tst.cardFailed': 'The card could not be added.',
     'tst.summaryCopied': 'Summary copied',
 
+    'un.badge': 'Update',
+    'un.title': 'New in CleanMusic',
+    'un.lead': 'Calmer and clearer: navigation of your choice and a direct way to support.',
+    'un.navLabel': 'Navigation',
+    'un.navSide': 'Side',
+    'un.navSideHint': 'The familiar bar on the left.',
+    'un.navTop': 'Top',
+    'un.navTopHint': 'Main areas in the title bar, the rest in the menu.',
+    'un.navHint': 'Applied immediately.',
+    'un.kofiTitle': 'CleanMusic stays free.',
+    'un.kofiText':
+      'If you like, support development on Ko-fi. Voluntary – extras stay free.',
+    'un.kofiButton': 'Support on Ko-fi',
+    'un.ok': 'Got it',
+    'un.settings': 'Open settings',
+
+    'settings.look.navTitle': 'Navigation',
+    'settings.look.navHint':
+      'Choose where the main areas live. Applies immediately and is remembered.',
+    'settings.look.navSide': 'Side',
+    'settings.look.navTop': 'Top',
+    'settings.look.navNotice': 'Show the update box again',
+
+    'nav.more': 'More',
+
     'plg.title': 'Plugins',
     'plg.intro':
       'CleanMusic ships without plugins. Add a trusted <code>.js</code> file or drag it onto this area. New plugins stay switched off until you enable them on purpose. Plugins run with full rights.',
