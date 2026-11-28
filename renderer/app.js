@@ -18998,6 +18998,26 @@ ${updatePanel()}
 
     // Fullscreen player
     $('#btn-fullscreen').addEventListener('click', () => toggleFullscreen());
+
+    // Clicking the cover or the title opens the large "now playing" view – the
+    // same as the button and the F key.
+    const openFromPlayer = () => {
+      if ($('#fullscreen').hidden) openFullscreen();
+    };
+    ['#np-art', '#np-title'].forEach((selector) => {
+      const el = $(selector);
+      if (!el) return;
+      el.addEventListener('click', openFromPlayer);
+    });
+    const art = $('#np-art');
+    if (art) {
+      art.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          openFromPlayer();
+        }
+      });
+    }
     $('#np-art').addEventListener('dblclick', () => openFullscreen());
 
     const fullscreen = $('#fullscreen');

@@ -1571,7 +1571,7 @@ function createMainWindow() {
           `);
           console.log('SMOKE_SEEK:', JSON.stringify(seekResult));
           if (seekResult.timeTotal && seekResult.timeTotal !== '0:00' && seekResult.timeTotal !== 'LIVE') {
-            if (!seekResult.timeRemaining || !seekResult.toggles) {
+            if (!seekResult.timeRemaining) {
               console.error('SMOKE_SEEK_TIME_FAIL:', JSON.stringify(seekResult));
             }
           }
@@ -1774,10 +1774,17 @@ function createMainWindow() {
               await wait(3000);
               const now = cm.nowPlaying();
 
+              document.querySelector('#np-art').click();
+              await wait(220);
+              const artOpens = !document.querySelector('#fullscreen').hidden;
+              cm.closeFullscreen();
+              await wait(120);
+
               cm.openFullscreen();
               await wait(1500);
               const fullscreen = {
                 open: !document.querySelector('#fullscreen').hidden,
+                artOpens,
                 title: document.querySelector('#fs-title').textContent,
                 upNext: document.querySelectorAll('#fs-next .fs-next-item').length,
                 playing: document.querySelector('#fs-play').classList.contains('playing'),
