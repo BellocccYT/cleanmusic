@@ -1743,6 +1743,8 @@
     'sleep.more': '5 Minuten mehr',
     'sleep.extended': 'Schlaf-Timer: noch {count} Minuten',
     'sleep.fading': 'Schlaf-Timer: Musik blendet langsam aus …',
+    'sleep.chipMinutes': '{count} Min.',
+    'sleep.chipTrack': 'Titelende',
 
     'sup.findCode':
       'Den Code findest du kostenlos auf meiner Ko-fi-Seite und im Discord – eine Spende ist freiwillig.',
@@ -1784,7 +1786,7 @@
     'sc.title': 'Tastenkürzel',
     'sc.close': 'Schließen',
     'sc.search.keys': 'Strg + K',
-    'sc.search.what': 'Suche',
+    'sc.search.what': 'Befehlspalette: Bereiche, Wiedergabe, Suchen (↑↓ wählen, Enter)',
     'sc.fullscreen.keys': 'F',
     'sc.fullscreen.what': 'Vollbild-Player an/aus',
     'sc.mute.keys': 'M',

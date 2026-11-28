@@ -1723,6 +1723,8 @@
     'sleep.more': '5 more minutes',
     'sleep.extended': 'Sleep timer: {count} more minutes',
     'sleep.fading': 'Sleep timer: fading out slowly …',
+    'sleep.chipMinutes': '{count} min',
+    'sleep.chipTrack': 'End of track',
 
     'sup.findCode':
       'You can get the code for free on my Ko-fi page and in Discord – a donation is voluntary.',
@@ -1763,7 +1765,7 @@
     'sc.title': 'Keyboard shortcuts',
     'sc.close': 'Close',
     'sc.search.keys': 'Ctrl + K',
-    'sc.search.what': 'Search',
+    'sc.search.what': 'Command palette: areas, playback, search (↑↓ choose, Enter)',
     'sc.fullscreen.keys': 'F',
     'sc.fullscreen.what': 'Fullscreen player on/off',
     'sc.mute.keys': 'M',

@@ -2289,6 +2289,30 @@ input[type="range"]:hover::-webkit-slider-thumb {
   gap: 8px;
 }
 
+/* Sleep timer chip: shows the remaining time next to the moon button. */
+.sleep-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--on-accent);
+  background: var(--accent);
+  border: 1px solid transparent;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.sleep-chip[hidden] { display: none; }
+.sleep-chip:hover { filter: brightness(1.08); }
+
+@media (max-width: 900px) {
+  .sleep-chip { display: none; }
+}
+
 #volume {
   width: 98px;
   --fill: 0%;

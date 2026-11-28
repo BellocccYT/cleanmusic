@@ -2966,6 +2966,20 @@ function createMainWindow() {
               document.querySelector('#nav-backdrop').click();
               await wait(80);
               const drawerClosed = !document.querySelector('#sidebar').classList.contains('open');
+              click('#btn-sleep');
+              await wait(80);
+              click('[data-sleep="15"]');
+              await wait(80);
+              const chipEl = document.querySelector('#sleep-chip');
+              const sleepChip = {
+                visible: Boolean(chipEl) && !chipEl.hidden,
+                text: chipEl ? chipEl.textContent.trim() : '',
+              };
+              click('#sleep-chip');
+              await wait(80);
+              click('[data-sleep="off"]');
+              await wait(80);
+              const sleepOff = chipEl.hidden;
               click('[data-show-update-notice]');
               await wait(80);
               const notice = {
@@ -2980,7 +2994,7 @@ function createMainWindow() {
               click('#view-settings [data-nav-layout="side"]');
               await wait(80);
               const back = root.dataset.nav;
-              return { top, queueOpen, queueClosed, drawerOpen, drawerClosed, notice, noticeClosed, back };
+              return { top, queueOpen, queueClosed, drawerOpen, drawerClosed, sleepChip, sleepOff, notice, noticeClosed, back };
             })()
           `);
           if (
@@ -2996,6 +3010,9 @@ function createMainWindow() {
             !navResult.queueClosed ||
             !navResult.drawerOpen ||
             !navResult.drawerClosed ||
+            !navResult.sleepChip.visible ||
+            !navResult.sleepChip.text ||
+            !navResult.sleepOff ||
             !navResult.notice.open ||
             navResult.notice.items < 1 ||
             !navResult.notice.kofi ||

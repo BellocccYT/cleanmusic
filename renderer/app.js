@@ -6027,6 +6027,13 @@
       event.stopPropagation();
       openSleepMenu($('#btn-sleep'));
     });
+    const sleepChip = $('#sleep-chip');
+    if (sleepChip) {
+      sleepChip.addEventListener('click', (event) => {
+        event.stopPropagation();
+        openSleepMenu(sleepChip);
+      });
+    }
     [volume, $('#btn-mute'), $('#volume-pct')].forEach((el) => {
       if (el) el.addEventListener('wheel', onVolumeWheel, { passive: false });
     });
@@ -12923,6 +12930,18 @@
     const label = sleepLabel();
     button.classList.toggle('active', Boolean(label));
     button.title = label ? t('sleep.titleWith', { label }) : t('sleep.title');
+    const chip = $('#sleep-chip');
+    if (chip) {
+      chip.hidden = !label;
+      if (label) {
+        chip.textContent = sleepTimer.endOfTrack
+          ? t('sleep.chipTrack')
+          : t('sleep.chipMinutes', {
+              count: Math.max(1, Math.ceil((sleepTimer.until - Date.now()) / 60000)),
+            });
+        chip.title = t('sleep.titleWith', { label });
+      }
+    }
   }
 
   function openSleepMenu(anchor) {
