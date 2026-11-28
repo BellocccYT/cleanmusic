@@ -2220,6 +2220,15 @@ h3 {
   text-align: center;
 }
 
+#t-dur {
+  cursor: pointer;
+  user-select: none;
+}
+
+#t-dur:hover {
+  color: var(--text);
+}
+
 .seek-row[hidden] {
   display: none;
 }
@@ -4663,6 +4672,12 @@ html[data-perf='saver'] .fs-glow { animation: none !important; opacity: .9; }
   gap: 10px;
   padding: 0 18px 10px;
   border-bottom: 1px solid var(--border-soft);
+}
+
+.queue-summary {
+  white-space: nowrap;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 .queue-autoplay {

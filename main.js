@@ -1552,14 +1552,29 @@ function createMainWindow() {
           const seekResult = await mainWindow.webContents.executeJavaScript(`
             (() => {
               const seek = document.querySelector('#seek');
+              const dur = document.querySelector('#t-dur');
+              const before = dur ? dur.textContent : '';
+              if (dur) dur.click();
+              const remaining = dur ? dur.textContent : '';
+              if (dur) dur.click();
+              const back = dur ? dur.textContent : '';
               return {
                 fill: seek.style.getPropertyValue('--fill').trim(),
                 value: Number(seek.value) || 0,
                 max: Number(seek.max) || 0,
+                timeTotal: before,
+                timeBack: back,
+                timeRemaining: remaining.startsWith('-'),
+                toggles: back === before,
               };
             })()
           `);
           console.log('SMOKE_SEEK:', JSON.stringify(seekResult));
+          if (seekResult.timeTotal && seekResult.timeTotal !== '0:00' && seekResult.timeTotal !== 'LIVE') {
+            if (!seekResult.timeRemaining || !seekResult.toggles) {
+              console.error('SMOKE_SEEK_TIME_FAIL:', JSON.stringify(seekResult));
+            }
+          }
 
           await mainWindow.webContents.executeJavaScript(
             "window.CleanMusic.showView('radio')"

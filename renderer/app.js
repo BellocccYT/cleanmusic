@@ -299,6 +299,7 @@
     favFilter: 'all',
     favQuery: '',      // search inside favourites (not stored)
     favSort: 'custom', // custom | added | title | artist – view only
+    showRemaining: false, // player time shows time left instead of total duration
     playlistQuery: '', // search inside the open playlist (not stored)
     creator: {
       tab: 'ncs',
@@ -5219,6 +5220,35 @@
     $('#fs-play').classList.toggle('loading', Boolean(on));
   }
 
+  // Clicking the total time switches to the remaining time (and back).
+  function currentDuration() {
+    if (Number.isFinite(audio.duration) && audio.duration > 0) return audio.duration;
+    const item = state.queue.items[state.queue.index];
+    return Number(item && item.duration) || 0;
+  }
+
+  function updateDurationLabel(total) {
+    const el = $('#t-dur');
+    if (!el) return;
+    if (state.nowMode === 'radio') {
+      el.textContent = 'LIVE';
+      el.title = '';
+      return;
+    }
+    const secs = Number(total) > 0 ? Number(total) : currentDuration();
+    el.textContent = secs
+      ? state.showRemaining
+        ? `-${fmtTime(Math.max(0, secs - audio.currentTime))}`
+        : fmtTime(secs)
+      : '0:00';
+    el.title = state.showRemaining ? t('player.timeTotal') : t('player.timeLeft');
+  }
+
+  function toggleRemainingTime() {
+    state.showRemaining = !state.showRemaining;
+    updateDurationLabel(currentDuration());
+  }
+
   async function playFromQueue(index, options = {}) {
     const item = state.queue.items[index];
     if (!item) return;
@@ -5238,7 +5268,8 @@
     seek.value = '0';
     setSeekFill(seek, 0, 1);
     $('#t-cur').textContent = live ? 'LIVE' : '0:00';
-    $('#t-dur').textContent = live ? 'LIVE' : item.duration ? fmtTime(item.duration) : '0:00';
+    if (live) $('#t-dur').textContent = 'LIVE';
+    else updateDurationLabel(item.duration);
 
     const seekRow = seek.closest('.seek-row');
     if (seekRow) seekRow.hidden = live;
@@ -6087,7 +6118,7 @@
       $('#seek').disabled = false;
       $('#seek').max = String(audio.duration);
       setSeekFill($('#seek'), audio.currentTime, audio.duration);
-      $('#t-dur').textContent = fmtTime(audio.duration);
+      updateDurationLabel(audio.duration);
 
       const row = $('#seek').closest('.seek-row');
       if (row) row.hidden = false;
@@ -6103,6 +6134,7 @@
       }
       setSeekFill(seek, audio.currentTime, audio.duration);
       $('#t-cur').textContent = fmtTime(audio.currentTime);
+      if (state.showRemaining) updateDurationLabel(audio.duration);
       updateFsProgress();
     });
 
@@ -6142,7 +6174,14 @@
       if (Number.isFinite(value)) audio.currentTime = value;
       setSeekFill(event.target, value, audio.duration);
       $('#t-cur').textContent = fmtTime(value);
+      if (state.showRemaining) updateDurationLabel(audio.duration);
     });
+
+    const durationLabel = $('#t-dur');
+    if (durationLabel) {
+      durationLabel.addEventListener('click', toggleRemainingTime);
+      durationLabel.title = t('player.timeLeft');
+    }
 
     const volume = $('#volume');
     Object.assign(vol, loadVolume());
@@ -12813,6 +12852,10 @@
 
     const { items, index } = state.queue;
     const current = items[index];
+    const remaining = items.slice(index + 1);
+    const restSecs = remaining.reduce((sum, entry) => sum + (Number(entry.duration) || 0), 0);
+    const summary =
+      remaining.length && restSecs ? t('queue.summary', { count: remaining.length, time: fmtLong(restSecs) }) : '';
     const seed = current && current.autoplay ? null : current;
     const labels = {
       queued: t('queue.queued'),
@@ -12862,6 +12905,7 @@
       </div>
       <div class="queue-tools">
         <label class="queue-autoplay"><input type="checkbox" data-q-action="autoplay" ${autoplayOn() ? 'checked' : ''} /> ${t('queue.autoplay')}</label>
+        ${summary ? `<span class="queue-summary muted small">${esc(summary)}</span>` : ''}
         <button class="btn ghost small" data-q-action="clear">${t('queue.clear')}</button>
       </div>
       <div class="queue-list">${body}</div>`;

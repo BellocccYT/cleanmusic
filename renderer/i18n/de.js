@@ -73,7 +73,9 @@
     'player.sleepTimer': 'Schlaf-Timer',
     'player.fullscreen': 'Vollbild-Player (F)',
     'player.mute': 'Stumm schalten (M)',
-    'player.volume': 'Lautstärke – Mausrad, M = stumm, +/−',
+    'player.volume': 'Lautstärke - Mausrad, M = stumm, +/-',
+    'player.timeLeft': 'Klicken: Restzeit anzeigen',
+    'player.timeTotal': 'Klicken: Gesamtlänge anzeigen',
 
     'playback.shuffleOn': 'Shuffle an',
     'playback.shuffleOff': 'Shuffle aus',
@@ -609,6 +611,7 @@
     'queue.close': 'Schließen',
     'queue.autoplay': 'Autoplay',
     'queue.clear': 'Eingereihte entfernen',
+    'queue.summary': '{count} Titel · {time}',
     'queue.removed': '{count} Titel entfernt',
     'queue.nothingToRemove': 'Nichts zum Entfernen',
     'queue.remove': 'Aus der Warteschlange entfernen',

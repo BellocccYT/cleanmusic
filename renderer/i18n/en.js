@@ -74,7 +74,9 @@
     'player.sleepTimer': 'Sleep timer',
     'player.fullscreen': 'Fullscreen player (F)',
     'player.mute': 'Mute (M)',
-    'player.volume': 'Volume – mouse wheel, M = mute, +/−',
+    'player.volume': 'Volume - mouse wheel, M = mute, +/-',
+    'player.timeLeft': 'Click: show time left',
+    'player.timeTotal': 'Click: show total length',
 
     'playback.shuffleOn': 'Shuffle on',
     'playback.shuffleOff': 'Shuffle off',
@@ -602,6 +604,7 @@
     'queue.close': 'Close',
     'queue.autoplay': 'Autoplay',
     'queue.clear': 'Remove queued',
+    'queue.summary': '{count} tracks · {time}',
     'queue.removed': 'Removed {count} tracks',
     'queue.nothingToRemove': 'Nothing to remove',
     'queue.remove': 'Remove from queue',
