@@ -1393,6 +1393,7 @@
       case 'releases': return state.releases.tracks;
       case 'pcharts': return state.pluginCharts.items;
       case 'rediscover': return rediscoverEntries();
+      case 'recent': return recentEntries(50);
       default:
         if (key && key.startsWith('playlist:')) {
           const playlist = playlistById(key.slice(9));
@@ -2611,6 +2612,20 @@
     return out.slice(0, 18);
   }
 
+  // The last titles you heard – newest first, radio excluded.
+  function recentEntries(limit = 12) {
+    return CMCollection.recent(history, limit);
+  }
+
+  function renderHomeRecent() {
+    const host = $('#home-recent');
+    const section = $('#home-recent-section');
+    if (!host || !section) return;
+    const list = recentEntries(12);
+    section.hidden = !list.length;
+    host.innerHTML = list.map((entry, index) => chartCard(entry, index, 'recent')).join('');
+  }
+
   function renderHomeRediscover() {
     const host = $('#home-rediscover');
     const section = $('#home-rediscover-section');
@@ -2747,6 +2762,17 @@
           <div id="home-resume" class="resume-row"></div>
         </section>
 
+        <section class="home-section" id="home-recent-section" hidden>
+          <div class="home-section-head">
+            <div class="home-section-title">
+              <h2>${t('home.recentTitle')}</h2>
+              <span class="muted small">${t('home.recentSub')}</span>
+            </div>
+            <button class="btn ghost small" data-home-action="play-recent">${ICONS.play} ${t('home.playRecent')}</button>
+          </div>
+          <div id="home-recent" class="charts-row"></div>
+        </section>
+
         <section class="home-section" id="home-friends" hidden></section>
 
         <section class="home-section">
@@ -2840,6 +2866,7 @@
 
     updateStatusChips();
     renderHomeResume();
+    renderHomeRecent();
     renderHomeRecs();
     renderHomeMixes();
     renderHomeFriends();
@@ -17627,6 +17654,9 @@ ${updatePanel()}
           case 'recs':
             loadRecs(true);
             return;
+          case 'play-recent':
+            if (recentEntries(50).length) playList('recent', 0);
+            return;
           case 'open-local':
             showView('local');
             return;
@@ -19424,6 +19454,7 @@ ${updatePanel()}
       const row = history.find((item) => item.entry.id === id);
       if (row) row.last = Date.now() - daysAgo * DAY;
       writeJSON(STORAGE.history, history);
+      renderHomeRecent();
       renderHomeRediscover();
       return Boolean(row);
     },
@@ -19436,6 +19467,8 @@ ${updatePanel()}
       pluginCharts: state.pluginCharts.items.length,
       pluginChartsError: state.pluginCharts.error,
       pluginChartsTab: Boolean(document.querySelector('[data-home-action="trend-plugin"]')),
+      recent: document.querySelectorAll('#home-recent .chart-card').length,
+      recentHidden: ($('#home-recent-section') || {}).hidden,
       rediscover: document.querySelectorAll('#home-rediscover .chart-card').length,
       rediscoverHidden: ($('#home-rediscover-section') || {}).hidden,
       recSeeds: recSeeds().artists.map((artist) => artist.name),

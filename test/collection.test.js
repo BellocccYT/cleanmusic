@@ -134,6 +134,19 @@ check('lastPlayed builds an id → time map', () => {
   assert.equal(C.lastPlayed(null).size, 0);
 });
 
+check('recent: newest first, radio skipped, limit respected', () => {
+  const rows = [
+    { entry: entry('a'), last: 5 },
+    { entry: entry('b', { kind: 'radio' }), last: 9 },
+    { entry: entry('c'), last: 7 },
+    { entry: null, last: 20 },
+  ];
+  assert.deepEqual(ids(C.recent(rows)), ['c', 'a']);
+  assert.deepEqual(ids(C.recent(rows, 1)), ['c']);
+  assert.deepEqual(ids(C.recent(null)), []);
+  assert.deepEqual(ids(C.recent([{ entry: entry('x'), last: 1 }], 0)), ['x'], 'Limit fällt auf 12 zurück');
+});
+
 check('playlist view: newest first, oldest, title, artist, search – stored indexes stay', () => {
   const rows = [
     { id: 'a', title: 'Zebra', artist: 'Björk', addedAt: 3000 },

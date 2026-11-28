@@ -310,6 +310,9 @@
     'home.badgePreview': '30 s Previews · legal',
     'home.resumeTitle': 'Weiterhören',
     'home.resumeSub': 'Lange Titel starten dort, wo du aufgehört hast',
+    'home.recentTitle': 'Zuletzt gehört',
+    'home.recentSub': 'Schnell noch einmal abspielen',
+    'home.playRecent': 'Alle abspielen',
 
     'resume.continued': 'Weiter bei {time}',
     'resume.percent': '{percent} % · noch {left}',

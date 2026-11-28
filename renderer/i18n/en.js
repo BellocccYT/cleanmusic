@@ -309,6 +309,9 @@
     'home.badgePreview': '30 s previews · legal',
     'home.resumeTitle': 'Continue listening',
     'home.resumeSub': 'Long tracks pick up where you stopped',
+    'home.recentTitle': 'Recently played',
+    'home.recentSub': 'Play it again quickly',
+    'home.playRecent': 'Play all',
 
     'resume.continued': 'Resuming at {time}',
     'resume.percent': '{percent} % · {left} left',

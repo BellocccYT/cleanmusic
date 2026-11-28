@@ -1865,6 +1865,8 @@ function createMainWindow() {
                 releasesError: releases.releasesError,
                 recorded,
                 history: cm.history().length,
+                recent: after.recent,
+                recentHidden: after.recentHidden,
                 rediscover: after.rediscover,
                 rediscoverHidden: after.rediscoverHidden,
                 recSeeds: after.recSeeds,
@@ -1872,6 +1874,9 @@ function createMainWindow() {
             })()
           `);
           console.log('SMOKE_HOME:', JSON.stringify(homeResult));
+          if (homeResult.recorded && (!homeResult.recent || homeResult.recentHidden)) {
+            throw new Error('SMOKE_HOME_RECENT_FAIL: ' + JSON.stringify(homeResult));
+          }
         } catch (error) {
           console.error('SMOKE_HOME_FAIL:', error.message);
         }

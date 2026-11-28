@@ -111,6 +111,18 @@
     return map;
   }
 
+  // Most recently heard titles, newest first – radio is skipped because there
+  // is no single title to replay. Limit defaults to 12.
+  function recent(rows, limit = 12) {
+    const max = Math.max(1, Math.trunc(Number(limit)) || 12);
+    return list(rows)
+      .filter((row) => row && row.entry && row.entry.kind !== 'radio')
+      .slice()
+      .sort((a, b) => (Number(b.last) || 0) - (Number(a.last) || 0))
+      .slice(0, max)
+      .map((row) => row.entry);
+  }
+
   /* --- Playlist view: sort and search without touching the stored order --- */
   const PLAYLIST_SORTS = ['custom', 'added', 'oldest', 'title', 'artist'];
 
@@ -170,6 +182,7 @@
     moved,
     recordHistory,
     lastPlayed,
+    recent,
     PLAYLIST_SORTS,
     playlistView,
     playlistViewActive,
