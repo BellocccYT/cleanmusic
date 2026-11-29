@@ -115,6 +115,8 @@
       '<svg class="ic" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path></svg>',
     info:
       '<svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v6"></path><path d="M12 7h.01"></path></svg>',
+    clock:
+      '<svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>',
     like:
       '<svg class="ic" viewBox="0 0 24 24"><path d="M7 10v10H4V10h3Z"></path><path d="M7 10l4-7c1.4 0 2.4 1 2.4 2.4V9h5.1a2 2 0 0 1 2 2.4l-1.2 6A2.5 2.5 0 0 1 16.8 20H7"></path></svg>',
     dislike:
@@ -326,6 +328,11 @@
     startOnLogin: false,
     fullscreen: false,
     collection: loadCollection(),
+    later: (readJSON(STORAGE.later, []) || [])
+      .filter((entry) => validEntry(entry))
+      .map((entry) => migrateEntry(entry))
+      .slice(0, 200),
+    laterQuery: '',
     matches: readJSON(STORAGE.matches, {}) || {},
     playback: CMPlayback.normalize(readJSON(STORAGE.playback, {})),
     settings: CMState.normalizeSettings(readJSON(STORAGE.settings, {})),
@@ -1434,6 +1441,7 @@
       case 'rediscover': return rediscoverEntries();
       case 'recent': return recentEntries(50);
       case 'historyview': return historyEntries();
+      case 'later': return filteredLater();
       case 'searchlocal': return localSearchEntries(state.query);
       default:
         if (key && key.startsWith('playlist:')) {
@@ -2135,6 +2143,10 @@
             <button class="service-menu-item" data-ctx-details>
               <span class="menu-ic">${ICONS.info}</span>
               <span class="menu-text">${t('menu.details')}</span>
+            </button>
+            <button class="service-menu-item" data-ctx-later>
+              <span class="menu-ic">${ICONS.clock}</span>
+              <span class="menu-text">${isLater(entries[0].id) ? t('menu.laterRemove') : t('menu.laterAdd')}</span>
             </button>`
           : ''
       }
@@ -2495,6 +2507,8 @@
   function renderLibraryNav() {
     const count = $('#fav-count');
     if (count) count.textContent = state.collection.favorites.length || '';
+    const laterCount = $('#later-count');
+    if (laterCount) laterCount.textContent = state.later.length || '';
 
     const host = $('#playlist-nav');
     if (!host) return;
@@ -2898,6 +2912,7 @@
       <button class="btn ghost small" data-sel-action="queue">${ICONS.queueNext} ${t('sel.queue')}</button>
       <button class="btn ghost small" data-sel-action="playlist">${ICONS.plus} ${t('sel.playlist')}</button>
       <button class="btn ghost small" data-sel-action="favorite">${ICONS.heart} ${t('sel.favorite')}</button>
+      <button class="btn ghost small" data-sel-action="later">${ICONS.clock} ${t('sel.later')}</button>
       <button class="icon-btn" data-sel-action="clear" title="${t('sel.clear')}">${ICONS.close}</button>`;
   }
 
@@ -2953,6 +2968,139 @@
       toast(t('sel.addedFavorites', { count: add.length }));
     } else {
       toast(t('sel.alreadyFavorites'));
+    }
+    clearSelection();
+  }
+
+  function isLater(id) {
+    return state.later.some((entry) => entry.id === id);
+  }
+
+  function toggleLater(entry) {
+    if (!entry || !validEntry(entry)) return false;
+    const at = state.later.findIndex((item) => item.id === entry.id);
+    if (at >= 0) {
+      state.later.splice(at, 1);
+      toast(t('later.removed', { title: entry.title }));
+    } else {
+      state.later = [storable(entry)].concat(state.later).slice(0, 200);
+      toast(t('later.added', { title: entry.title }));
+    }
+    writeJSON(STORAGE.later, state.later);
+    renderLibraryNav();
+    if (state.view === 'later') renderLater();
+    return at < 0;
+  }
+
+  function filteredLater() {
+    const words = String(state.laterQuery || '')
+      .toLowerCase()
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .split(/\s+/)
+      .filter(Boolean);
+    return state.later.filter((entry) => {
+      if (!words.length) return true;
+      const hay = `${entry.title || ''} ${entry.artist || ''} ${entry.album || ''}`
+        .toLowerCase()
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f]/g, '');
+      return words.every((word) => hay.includes(word));
+    });
+  }
+
+  function laterRowsHtml() {
+    const list = filteredLater();
+    if (list.length) {
+      return `<div class="song-list">${list.map((entry, index) => songRow(entry, index, 'later')).join('')}</div>`;
+    }
+    if (String(state.laterQuery || '').trim()) {
+      return `<div class="empty compact">
+                <div class="empty-icon">⌕</div>
+                <h3>${t('search.noHits')}</h3>
+                <p>${t('later.noMatch')}</p>
+              </div>`;
+    }
+    return `<div class="empty compact">
+              <div class="empty-icon">◷</div>
+              <h3>${t('later.emptyTitle')}</h3>
+              <p>${t('later.emptyText')}</p>
+              <button class="btn primary" data-later-action="search">${t('home.searchSongs')}</button>
+            </div>`;
+  }
+
+  function updateLaterRows() {
+    const host = $('#later-rows');
+    if (host) host.innerHTML = laterRowsHtml();
+    const count = $('#later-view-count');
+    if (count) {
+      count.textContent = String(state.laterQuery || '').trim()
+        ? t('playlist.countOf', { shown: filteredLater().length, total: state.later.length })
+        : '';
+    }
+  }
+
+  function renderLater() {
+    const host = $('#view-later');
+    if (!host) return;
+    const total = state.later.length;
+    const list = filteredLater();
+    host.innerHTML = `
+      <div class="page">
+        <div class="page-head">
+          <div>
+            <div class="eyebrow">${t('nav.groupLibrary')}</div>
+            <h2>${t('nav.later')}</h2>
+            <p>${total ? t('later.summary', { count: total }) : t('later.intro')}</p>
+          </div>
+          <div class="page-actions">
+            ${total ? `<button class="btn ghost small" data-later-action="clear">${t('later.clear')}</button>` : ''}
+            ${
+              list.length
+                ? `<button class="btn ghost small" data-later-action="shuffle">${ICONS.shuffle} ${t('player.shuffle')}</button>
+                   <button class="btn primary small" data-later-action="play">${ICONS.play} ${t('row.play')}</button>`
+                : ''
+            }
+          </div>
+        </div>
+        ${
+          total > 1
+            ? `<div class="playlist-tools">
+                 <input id="later-filter" type="search" placeholder="${t('later.searchPlaceholder')}" value="${esc(
+                   state.laterQuery
+                 )}" spellcheck="false" aria-label="${t('later.searchAria')}" />
+                 <span class="muted small" id="later-view-count">${
+                   String(state.laterQuery || '').trim()
+                     ? esc(t('playlist.countOf', { shown: list.length, total }))
+                     : ''
+                 }</span>
+               </div>`
+            : ''
+        }
+        <div id="later-rows">${laterRowsHtml()}</div>
+      </div>`;
+  }
+
+  function clearLater() {
+    state.later = [];
+    writeJSON(STORAGE.later, []);
+    renderLibraryNav();
+    renderLater();
+    toast(t('later.cleared'));
+  }
+
+  function laterSelection() {
+    const entries = selectionEntries();
+    if (!entries.length) return;
+    const add = CMCollection.fresh(state.later, entries.map((entry) => storable(entry)));
+    if (!add.length) {
+      toast(t('later.already'));
+    } else {
+      state.later = add.concat(state.later).slice(0, 200);
+      writeJSON(STORAGE.later, state.later);
+      renderLibraryNav();
+      if (state.view === 'later') renderLater();
+      toast(t('later.addedMany', { count: add.length }));
     }
     clearSelection();
   }
@@ -16267,6 +16415,7 @@
       schema: window.CMMigrations ? window.CMMigrations.SCHEMA_VERSION : 1,
       version: (state.info && state.info.version) || '', exportedAt: new Date().toISOString(),
       collection: state.collection, credits: state.credits, history, settings, taste: state.taste,
+      later: state.later,
     };
   }
 
@@ -16308,7 +16457,7 @@
   }
 
   function mergeBackup(data) {
-    const counts = { favorites: 0, playlists: 0, credits: 0, history: 0, taste: 0 };
+    const counts = { favorites: 0, playlists: 0, credits: 0, history: 0, taste: 0, later: 0 };
     const collection = data.collection && typeof data.collection === 'object' ? data.collection : {};
 
     const favorites = Array.isArray(collection.favorites) ? collection.favorites.map(migrateEntry).filter(validEntry) : [];
@@ -16352,6 +16501,16 @@
           counts.playlists += 1;
         }
       });
+
+    (Array.isArray(data.later) ? data.later : []).forEach((raw) => {
+      if (!validEntry(raw)) return;
+      const entry = migrateEntry(raw);
+      if (state.later.some((item) => item.id === entry.id)) return;
+      state.later.push(storable(entry));
+      counts.later += 1;
+    });
+    state.later = state.later.slice(0, 200);
+    writeJSON(STORAGE.later, state.later);
 
     (Array.isArray(data.credits) ? data.credits : []).forEach((credit) => {
       if (!credit || typeof credit.id !== 'string' || typeof credit.credit !== 'string') return;
@@ -16436,6 +16595,7 @@
     saveSettings();
     persistCredits();
     onCollectionChanged({ favorites: true });
+    if (state.view === 'later') renderLater();
     applyTheme();
     applyVolume();
     // Visualizer choices are part of the backup, so apply them right away
@@ -16481,6 +16641,7 @@
         credits: counts.credits,
         history: counts.history,
         taste: counts.taste ? t('backup.taste', { count: counts.taste }) : '',
+        later: counts.later ? t('backup.later', { count: counts.later }) : '',
       })
     );
     return counts;
@@ -17952,6 +18113,7 @@ ${updatePanel()}
 
     if (name === 'review') renderReview();
     if (name === 'history') renderHistory();
+    if (name === 'later') renderLater();
     if (name === 'downloads') loadDownloads();
     if (name === 'presets') renderPresets();
     if (name === 'mixes') renderMixes();
@@ -18039,6 +18201,7 @@ ${updatePanel()}
       ['creator', 'nav.creator'],
       ['favorites', 'nav.favorites'],
       ['history', 'nav.history'],
+      ['later', 'nav.later'],
       ['local', 'nav.local'],
       ['presets', 'nav.presets'],
       ['downloads', 'nav.downloads'],
@@ -18280,6 +18443,9 @@ ${updatePanel()}
           return;
         case 'favorite':
           favoriteSelection();
+          return;
+        case 'later':
+          laterSelection();
           return;
         case 'clear':
           clearSelection();
@@ -18713,6 +18879,13 @@ ${updatePanel()}
         return;
       }
 
+      if (event.target.closest('[data-ctx-later]')) {
+        const entry = ctxEntries[0];
+        hideMenus();
+        if (entry) toggleLater(entry);
+        return;
+      }
+
       const radioItem = event.target.closest('[data-ctx-radio]');
       if (radioItem) {
         const entry = ctxEntries[0];
@@ -18722,7 +18895,8 @@ ${updatePanel()}
       }
 
       const tasteItem = event.target.closest('[data-ctx-taste]');
-      if (tasteItem) {        const mode = tasteItem.dataset.ctxTaste;
+      if (tasteItem) {
+        const mode = tasteItem.dataset.ctxTaste;
         const entries = ctxEntries.slice();
         hideMenus();
         if (mode.startsWith('artist-')) {
@@ -18949,6 +19123,41 @@ ${updatePanel()}
       if (!event.target || event.target.id !== 'history-filter') return;
       state.historyQuery = event.target.value.slice(0, 80);
       updateHistoryRows();
+    });
+
+    $('#view-later').addEventListener('input', (event) => {
+      if (!event.target || event.target.id !== 'later-filter') return;
+      state.laterQuery = event.target.value.slice(0, 80);
+      updateLaterRows();
+    });
+
+    $('#view-later').addEventListener('click', (event) => {
+      const action = event.target.closest('[data-later-action]');
+      if (!action) return;
+      switch (action.dataset.laterAction) {
+        case 'play':
+          playList('later', 0);
+          return;
+        case 'shuffle':
+          playListShuffled('later');
+          return;
+        case 'search':
+          showView('search');
+          focusSearch();
+          return;
+        case 'clear':
+          askConfirm({
+            title: t('later.clear'),
+            text: t('later.clearConfirm'),
+            confirm: t('later.clear'),
+            danger: true,
+          }).then((ok) => {
+            if (ok) clearLater();
+          });
+          return;
+        default:
+          return;
+      }
     });
 
     $('#view-history').addEventListener('click', (event) => {
@@ -21375,6 +21584,18 @@ ${updatePanel()}
         fresh: CMCollection.fresh(favorites, [{ id: 'smoke-new' }, { id: 'smoke-new' }]).length === 1,
         history: historyRows.length === 1 && historyRows[0].entry.id === 'smoke-history',
       };
+    },
+    laterTest: () => {
+      const entry = currentItem() || state.collection.favorites[0] || state.later[0];
+      if (!entry) return { ok: false };
+      const before = state.later.length;
+      toggleLater(entry);
+      const added = state.later.length === before + 1;
+      showView('later');
+      const rows = document.querySelectorAll('#view-later .song-row').length;
+      const nav = Boolean(document.querySelector('#sidebar [data-view="later"]'));
+      toggleLater(entry);
+      return { ok: true, added, rows, nav, removed: !state.later.some((item) => item.id === entry.id) };
     },
     sessionTest: () => {
       const backup = state.queue;

@@ -263,6 +263,10 @@ Wunsch **nach Ordner**.
   Katalogtreffern an.
 - **Deine Playlists auf der Startseite:** die ersten Sammlungen als Karten zum
   direkten Öffnen, mit „Neu“ für eine frische Playlist.
+- **Später hören:** Rechtsklick → *Später hören* (oder das Uhr-Symbol in der
+  Mehrfachauswahl) legt Titel in eine eigene Merkliste unter **Bibliothek →
+  Später hören** – mit Suche, Abspielen, Shuffle und Leeren. Nichts davon
+  verlässt das Gerät.
 - **Warteschlange:** Das Panel zeigt oben eine **Jetzt-läuft-Karte** mit Cover,
   Titel, Herz, Play/Pause und Fortschritt. Darunter lässt sich die Warteschlange
   **durchsuchen**, die kommenden Titel mit Gesamtzeit sehen, einzelne entfernen,

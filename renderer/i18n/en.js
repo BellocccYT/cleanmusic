@@ -34,6 +34,7 @@
     'nav.groupLibrary': 'Library',
     'nav.favorites': 'Favorites',
     'nav.history': 'History',
+    'nav.later': 'Listen later',
     'nav.local': 'Local music',
     'nav.presets': 'Presets',
     'nav.newPlaylist': 'New playlist',
@@ -464,6 +465,21 @@
     'history.emptyText': 'Play a track, a preview or a local file – it will be here afterwards.',
     'history.cleared': 'History cleared.',
 
+    'later.summary': '{count} tracks saved for later – newest first.',
+    'later.intro': 'Save tracks with the clock icon – they wait here until you have time.',
+    'later.searchPlaceholder': 'Search “Listen later” …',
+    'later.searchAria': 'Search “Listen later”',
+    'later.noMatch': 'No saved track matches this search.',
+    'later.emptyTitle': 'Nothing saved for later',
+    'later.emptyText': 'Right-click a track → “Listen later”, or use the clock in the multi-select bar.',
+    'later.added': '“{title}” saved for later.',
+    'later.removed': '“{title}” removed from “Listen later”.',
+    'later.addedMany': '{count} tracks saved for later.',
+    'later.already': 'These tracks are already in “Listen later”.',
+    'later.clear': 'Clear list',
+    'later.clearConfirm': 'Remove all saved tracks from “Listen later”? Favourites and playlists stay.',
+    'later.cleared': '“Listen later” cleared.',
+
     'session.continue': 'Continue: {title}',
     'session.count': '{count} tracks in the queue',
     'session.at': 'at {time}',
@@ -475,6 +491,7 @@
     'sel.queue': 'Add to queue',
     'sel.playlist': 'Add to playlist',
     'sel.favorite': 'Add to favourites',
+    'sel.later': 'Listen later',
     'sel.clear': 'Clear selection',
     'sel.addedFavorites': '{count} added to favourites.',
     'sel.alreadyFavorites': 'These tracks are already in your favourites.',
@@ -694,6 +711,8 @@
     'menu.copyShare': 'Copy share link',
     'menu.details': 'Details',
     'menu.trackRadio': 'Start track radio',
+    'menu.laterAdd': 'Listen later',
+    'menu.laterRemove': 'Remove from “Listen later”',
 
     'details.heading': 'Track info',
     'details.title': 'Title',
@@ -1321,8 +1340,9 @@
     'settings.levellerOff': 'Volume levelling off',
 
     'backup.restored':
-      'Restored: {favorites} favourites, {playlists} playlists, {credits} credits, {history} history tracks{taste}',
+      'Restored: {favorites} favourites, {playlists} playlists, {credits} credits, {history} history tracks{taste}{later}',
     'backup.taste': ', {count} taste marks',
+    'backup.later': ', {count} saved for later',
 
     'mobile.desktopOnly': 'Only available in the desktop app.',
 

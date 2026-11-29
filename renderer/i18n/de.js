@@ -33,6 +33,7 @@
     'nav.groupLibrary': 'Bibliothek',
     'nav.favorites': 'Favoriten',
     'nav.history': 'Verlauf',
+    'nav.later': 'Später hören',
     'nav.local': 'Lokale Musik',
     'nav.presets': 'Vorlagen',
     'nav.newPlaylist': 'Neue Playlist',
@@ -465,6 +466,21 @@
     'history.emptyText': 'Spiele einen Titel, eine Vorschau oder eine lokale Datei – danach findest du sie hier wieder.',
     'history.cleared': 'Verlauf gelöscht.',
 
+    'later.summary': '{count} Titel für später – zuletzt gemerkt zuerst.',
+    'later.intro': 'Merke dir Titel mit dem Uhr-Symbol – sie warten hier, bis du Zeit hast.',
+    'later.searchPlaceholder': 'In „Später hören“ suchen …',
+    'later.searchAria': 'In „Später hören“ suchen',
+    'later.noMatch': 'Kein gemerkter Titel passt zu dieser Suche.',
+    'later.emptyTitle': 'Nichts für später',
+    'later.emptyText': 'Rechtsklick auf einen Titel → „Später hören“ oder das Uhr-Symbol in der Mehrfachauswahl.',
+    'later.added': '„{title}“ für später gemerkt.',
+    'later.removed': '„{title}“ aus „Später hören“ entfernt.',
+    'later.addedMany': '{count} Titel für später gemerkt.',
+    'later.already': 'Diese Titel sind schon in „Später hören“.',
+    'later.clear': 'Liste leeren',
+    'later.clearConfirm': 'Alle gemerkten Titel aus „Später hören“ entfernen? Favoriten und Playlists bleiben.',
+    'later.cleared': '„Später hören“ geleert.',
+
     'session.continue': 'Weiterhören: {title}',
     'session.count': '{count} Titel in der Warteschlange',
     'session.at': 'bei {time}',
@@ -476,6 +492,7 @@
     'sel.queue': 'Zur Warteschlange',
     'sel.playlist': 'Zur Playlist',
     'sel.favorite': 'Zu Favoriten',
+    'sel.later': 'Später hören',
     'sel.clear': 'Auswahl aufheben',
     'sel.addedFavorites': '{count} zu den Favoriten hinzugefügt.',
     'sel.alreadyFavorites': 'Diese Titel sind schon in deinen Favoriten.',
@@ -702,6 +719,8 @@
     'menu.copyShare': 'Link zum Teilen kopieren',
     'menu.details': 'Details',
     'menu.trackRadio': 'Titel-Radio starten',
+    'menu.laterAdd': 'Später hören',
+    'menu.laterRemove': 'Aus „Später hören“ entfernen',
 
     'details.heading': 'Titel-Info',
     'details.title': 'Titel',
@@ -1337,8 +1356,9 @@
     'settings.levellerOff': 'Lautstärke-Angleichung aus',
 
     'backup.restored':
-      'Wiederhergestellt: {favorites} Favoriten, {playlists} Playlists, {credits} Credits, {history} Verlaufstitel{taste}',
+      'Wiederhergestellt: {favorites} Favoriten, {playlists} Playlists, {credits} Credits, {history} Verlaufstitel{taste}{later}',
     'backup.taste': ', {count} Geschmacks-Markierungen',
+    'backup.later': ', {count} für später',
 
     'mobile.desktopOnly': 'Nur in der Desktop-App verfügbar.',
 

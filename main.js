@@ -1713,6 +1713,7 @@ function createMainWindow() {
               await wait(160);
               const homePlaylists = document.querySelectorAll('#home-playlists .home-playlist').length;
               const session = cm.sessionTest();
+              const later = cm.laterTest();
 
               cm.showView('favorites');
               const favRows = document.querySelectorAll('#view-favorites .song-list .song-row').length;
@@ -1796,6 +1797,7 @@ function createMainWindow() {
                 queueProgress,
                 queueCleared,
                 session,
+                later,
                 homePlaylists,
                 navPlaylists: document.querySelectorAll('#playlist-nav [data-playlist]').length,
                 plRows: plRows.length,
@@ -1831,6 +1833,12 @@ function createMainWindow() {
             !libraryResult.session.saved ||
             libraryResult.session.index !== 1 ||
             !libraryResult.session.card ||
+            !libraryResult.later ||
+            !libraryResult.later.ok ||
+            !libraryResult.later.added ||
+            libraryResult.later.rows < 1 ||
+            !libraryResult.later.nav ||
+            !libraryResult.later.removed ||
             !libraryResult.selectionVisible ||
             !libraryResult.selectionText.includes('ausgewählt') ||
             !libraryResult.selectionCleared ||
@@ -7468,7 +7476,7 @@ async function smokeI18n() {
       };
       // Walk every main view in English: a missing key would surface as
       // "nav.home"-style text, so the sweep checks the rendered output.
-      const views = ['home', 'search', 'mixes', 'radio', 'favorites', 'history', 'local', 'presets', 'downloads', 'creator', 'review', 'settings'];
+      const views = ['home', 'search', 'mixes', 'radio', 'favorites', 'history', 'later', 'local', 'presets', 'downloads', 'creator', 'review', 'settings'];
       const rawKeys = [];
       for (const view of views) {
         const item = document.querySelector('[data-view="' + view + '"]');
@@ -7586,7 +7594,7 @@ async function smokeI18n() {
     languagePanel: Boolean(languageUi.panel && languageUi.select && languageUi.restart),
     settings: Boolean(settingsEnglish.playback && settingsEnglish.look && settingsEnglish.system && settingsEnglish.plugins),
     mainLanguage,
-    views: 12,
+    views: 13,
   };
   const untranslatedNext = english.next === start.next;
   if (
