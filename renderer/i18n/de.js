@@ -316,6 +316,8 @@
     'home.badgePreview': '30 s Previews · legal',
     'home.resumeTitle': 'Weiterhören',
     'home.resumeSub': 'Lange Titel starten dort, wo du aufgehört hast',
+    'home.sessionTitle': 'Letzte Sitzung',
+    'home.sessionSub': 'Deine Warteschlange von zuletzt – auf Wunsch weiterhören',
     'home.recentTitle': 'Zuletzt gehört',
     'home.recentSub': 'Schnell noch einmal abspielen',
     'home.playRecent': 'Alle abspielen',
@@ -454,6 +456,12 @@
     'history.emptyTitle': 'Noch nichts gehört',
     'history.emptyText': 'Spiele einen Titel, eine Vorschau oder eine lokale Datei – danach findest du sie hier wieder.',
     'history.cleared': 'Verlauf gelöscht.',
+
+    'session.continue': 'Weiterhören: {title}',
+    'session.count': '{count} Titel in der Warteschlange',
+    'session.at': 'bei {time}',
+    'session.dismiss': 'Sitzung verwerfen',
+    'session.dismissed': 'Letzte Sitzung verworfen.',
     'fav.filterRadio': 'Radio · {count}',
     'fav.summary':
       '{tracks} Titel · {radio} Sender – gemischt aus Vorschauen, Plugin-Quellen, lokalen Dateien und Radio.',

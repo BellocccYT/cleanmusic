@@ -315,6 +315,8 @@
     'home.badgePreview': '30 s previews · legal',
     'home.resumeTitle': 'Continue listening',
     'home.resumeSub': 'Long tracks pick up where you stopped',
+    'home.sessionTitle': 'Last session',
+    'home.sessionSub': 'Your queue from last time – continue when you like',
     'home.recentTitle': 'Recently played',
     'home.recentSub': 'Play it again quickly',
     'home.playRecent': 'Play all',
@@ -453,6 +455,12 @@
     'history.emptyTitle': 'Nothing played yet',
     'history.emptyText': 'Play a track, a preview or a local file – it will be here afterwards.',
     'history.cleared': 'History cleared.',
+
+    'session.continue': 'Continue: {title}',
+    'session.count': '{count} tracks in the queue',
+    'session.at': 'at {time}',
+    'session.dismiss': 'Discard session',
+    'session.dismissed': 'Last session discarded.',
     'fav.filterRadio': 'Radio · {count}',
     'fav.summary':
       '{tracks} tracks · {radio} stations – mixed from previews, plugin sources, local files and radio.',
