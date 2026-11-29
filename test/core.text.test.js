@@ -103,4 +103,17 @@ check('uid and todayKey have the expected shape', () => {
   assert.match(text.todayKey(), /^\d{4}-\d{2}-\d{2}$/);
 });
 
+check('greetingKey follows the time of day and wraps around', () => {
+  assert.equal(text.greetingKey(6), 'morning');
+  assert.equal(text.greetingKey(9.9), 'morning');
+  assert.equal(text.greetingKey(10), 'day');
+  assert.equal(text.greetingKey(16), 'day');
+  assert.equal(text.greetingKey(17), 'evening');
+  assert.equal(text.greetingKey(21.5), 'evening');
+  assert.equal(text.greetingKey(22), 'night');
+  assert.equal(text.greetingKey(4), 'night');
+  assert.equal(text.greetingKey(26), 'night');
+  assert.equal(text.greetingKey(-1), 'night');
+});
+
 console.log(`\n${checks} passed, 0 failed`);

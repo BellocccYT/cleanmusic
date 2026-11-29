@@ -1732,6 +1732,16 @@ function createMainWindow() {
               if (selectionQueue) selectionQueue.click();
               await wait(160);
               const selectionCleared = Boolean(selectionBar && selectionBar.hidden);
+              let trackRadioItem = false;
+              if (selRows[0]) {
+                selRows[0].dispatchEvent(
+                  new MouseEvent('contextmenu', { bubbles: true, clientX: 120, clientY: 120 })
+                );
+                await wait(90);
+                trackRadioItem = Boolean(document.querySelector('[data-ctx-radio]'));
+                const ctxMenu = document.querySelector('#ctx-menu');
+                if (ctxMenu) ctxMenu.hidden = true;
+              }
               if (favTitle) {
                 cm.search(favTitle);
                 await wait(220);
@@ -1763,6 +1773,7 @@ function createMainWindow() {
                 selectionVisible,
                 selectionText,
                 selectionCleared,
+                trackRadioItem,
                 searchLocal,
                 historyRows,
                 historyFiltered,
@@ -1819,6 +1830,7 @@ function createMainWindow() {
             !libraryResult.selectionVisible ||
             !libraryResult.selectionText.includes('ausgewählt') ||
             !libraryResult.selectionCleared ||
+            !libraryResult.trackRadioItem ||
             !libraryResult.homePlaylists
           ) {
             console.error('SMOKE_PLAYLIST_EXTRA_FAIL: ' + JSON.stringify(libraryResult));
@@ -2046,6 +2058,8 @@ function createMainWindow() {
               await wait(200);
               const after = cm.home();
               return {
+                greeting: (document.querySelector('#home-greeting') || {}).textContent || '',
+                greetingSub: (document.querySelector('.home-greeting-sub') || {}).textContent || '',
                 releases: releases.releases,
                 releaseCards: releases.releaseCards,
                 releasesError: releases.releasesError,
@@ -2060,6 +2074,10 @@ function createMainWindow() {
             })()
           `);
           console.log('SMOKE_HOME:', JSON.stringify(homeResult));
+          const greetings = ['Guten Morgen', 'Guten Tag', 'Guten Abend', 'Gute Nacht'];
+          if (!greetings.includes(homeResult.greeting) || !homeResult.greetingSub) {
+            console.error('SMOKE_HOME_GREETING_FAIL: ' + JSON.stringify(homeResult));
+          }
           if (homeResult.recorded && (!homeResult.recent || homeResult.recentHidden)) {
             throw new Error('SMOKE_HOME_RECENT_FAIL: ' + JSON.stringify(homeResult));
           }

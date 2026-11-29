@@ -309,6 +309,11 @@
     'home.searchSong': 'Song suchen',
     'home.heroTitle1': 'Alle Dienste.',
     'home.heroTitle2': 'Ein Startpunkt.',
+    'home.greetingSub': 'Weiterhören, kurz mischen, oder einfach laufen lassen.',
+    'home.greeting.morning': 'Guten Morgen',
+    'home.greeting.day': 'Guten Tag',
+    'home.greeting.evening': 'Guten Abend',
+    'home.greeting.night': 'Gute Nacht',
     'home.heroText':
       'Streaming im offiziellen Web-Player, Vorschauen direkt in der App, lokale Musik nativ. Dein Login bleibt, wo er hingehört.',
     'home.addFolder': 'Ordner hinzufügen',
@@ -612,6 +617,8 @@
 
     'radio.tagClassical': 'Klassik',
     'radio.title': 'Radio, das wirklich läuft',
+    'radio.trackStarted': 'Titel-Radio zu „{title}“ – {count} Titel dazu.',
+    'radio.trackStartedSolo': 'Titel-Radio zu „{title}“ – es kommen passende Titel dazu, sobald welche gefunden sind.',
     'radio.intro':
       'Öffentliche Streams – volle Songs, kein Login, kein DRM. Läuft direkt in CleanMusic. Mit ♥ landen Sender in deinen Favoriten.',
     'radio.searchPlaceholder': 'Sender suchen …',
@@ -690,6 +697,7 @@
     'menu.addManyTo': '{count} Titel hinzufügen zu',
     'menu.copyShare': 'Link zum Teilen kopieren',
     'menu.details': 'Details',
+    'menu.trackRadio': 'Titel-Radio starten',
 
     'details.heading': 'Titel-Info',
     'details.title': 'Titel',

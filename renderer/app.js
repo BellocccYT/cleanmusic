@@ -25,6 +25,7 @@
     shuffled,
     primaryArtist,
     todayKey,
+    greetingKey,
     stringSeed,
     seededShuffle,
   } = CMText;
@@ -2151,6 +2152,15 @@
       }
       ${
         tasteEntry
+          ? `<button class="service-menu-item" data-ctx-radio>
+               <span class="menu-ic">${ICONS.radio}</span>
+               <span class="menu-text">${t('menu.trackRadio')}</span>
+             </button>
+             <div class="menu-sep"></div>`
+          : ''
+      }
+      ${
+        tasteEntry
           ? `<div class="service-menu-label">${t('menu.taste')}</div>
              <button class="service-menu-item" data-ctx-taste="like">
                <span class="menu-ic">${ICONS.like}</span>
@@ -2227,6 +2237,19 @@
       confirm: t('common.close'),
       info: true,
     });
+  }
+
+  async function startTrackRadio(entry) {
+    if (!entry || entry.kind === 'radio') return;
+    const seed = queueCopy(entry);
+    state.queue = queueSlice.replace([seed], 0, 'track-radio', { shuffleBase: null });
+    playFromQueue(0);
+    const added = await fetchAutoplay(seed, state.queue, 0).catch(() => 0);
+    toast(
+      added
+        ? t('radio.trackStarted', { title: entry.title, count: added })
+        : t('radio.trackStartedSolo', { title: entry.title })
+    );
   }
 
   function hideMenus() {
@@ -2367,7 +2390,15 @@
     $('#btn-top-theme').addEventListener('click', () => openSettings('look'));
     $('#btn-top-profile').addEventListener('click', () => openSettings('system'));
     updateTopbarClock();
-    setInterval(updateTopbarClock, 30000);
+    setInterval(() => {
+      updateTopbarClock();
+      if (state.view === 'home') updateHomeGreeting();
+    }, 30000);
+  }
+
+  function updateHomeGreeting() {
+    const el = $('#home-greeting');
+    if (el) el.textContent = t(`home.greeting.${greetingKey()}`);
   }
 
   function updateTopbarClock() {
@@ -2998,10 +3029,8 @@
         <section class="hero">
           <div class="hero-copy">
             <div class="eyebrow">The Music Launcher</div>
-            <h1>${t('home.heroTitle1')}<br /><span class="grad">${t('home.heroTitle2')}</span></h1>
-            <p>
-              ${t('home.heroText')}
-            </p>
+            <h1 class="home-greeting" id="home-greeting">${t(`home.greeting.${greetingKey()}`)}</h1>
+            <p class="home-greeting-sub">${t('home.greetingSub')}</p>
             <div class="quick-actions">
               <button class="quick-action primary" data-home-action="search">
                 ${ICONS.search} ${t('home.searchSong')} <kbd>Strg K</kbd>
@@ -18584,9 +18613,16 @@ ${updatePanel()}
         return;
       }
 
+      const radioItem = event.target.closest('[data-ctx-radio]');
+      if (radioItem) {
+        const entry = ctxEntries[0];
+        hideMenus();
+        if (entry) startTrackRadio(entry);
+        return;
+      }
+
       const tasteItem = event.target.closest('[data-ctx-taste]');
-      if (tasteItem) {
-        const mode = tasteItem.dataset.ctxTaste;
+      if (tasteItem) {        const mode = tasteItem.dataset.ctxTaste;
         const entries = ctxEntries.slice();
         hideMenus();
         if (mode.startsWith('artist-')) {

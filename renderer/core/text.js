@@ -100,6 +100,18 @@
     ).padStart(2, '0')}`;
   }
 
+  // Time-of-day greeting for the home page: morning | day | evening | night.
+  // Accepts an hour (0–23); anything else uses the current time.
+  function greetingKey(hour) {
+    const raw = hour === undefined || hour === null || hour === '' ? new Date().getHours() : Number(hour);
+    const value = Number.isFinite(raw) ? Math.floor(raw) : new Date().getHours();
+    const h = ((value % 24) + 24) % 24;
+    if (h >= 5 && h < 10) return 'morning';
+    if (h >= 10 && h < 17) return 'day';
+    if (h >= 17 && h < 22) return 'evening';
+    return 'night';
+  }
+
   function stringSeed(value) {
     let hash = 2166136261;
     const text = String(value || '');
@@ -140,6 +152,7 @@
     shuffled,
     primaryArtist,
     todayKey,
+    greetingKey,
     stringSeed,
     seededShuffle,
   };

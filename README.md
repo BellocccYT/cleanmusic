@@ -246,6 +246,12 @@ Wunsch **nach Ordner**.
   die Auswahl auf.
 - **Titel-Info:** Rechtsklick → *Details* zeigt für jeden Eintrag Titel,
   Artist, Album, Länge, Quelle, Lizenz, Stream-sicher, Datei und Link.
+- **Titel-Radio:** Rechtsklick → *Titel-Radio starten* macht aus einem Song
+  eine eigene Warteschlange mit passenden Titeln (Artist-Radio, Plugins und
+  Geschmacksprofil), die danach normal weiterläuft.
+- **Tageszeit-Gruß:** Die Startseite begrüßt morgens, tagsüber, abends oder
+  nachts – „Weiterhören, kurz mischen, oder einfach laufen lassen.“ Der Gruß
+  wechselt auch, wenn die App lange offen bleibt.
 - **Verlauf & Zuletzt gehört:** Die Startseite zeigt die zuletzt gehörten Titel
   zum direkten Weiterspielen; **Bibliothek → Verlauf** enthält alles Gehörte
   (nur auf diesem Gerät), mit Suche, „Alle abspielen“, Shuffle und Löschen nach
