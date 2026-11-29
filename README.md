@@ -244,8 +244,8 @@ Wunsch **nach Ordner**.
   sortieren.
 - **Mehrfachauswahl:** **Strg/Cmd + Klick** wählt mehrere Titel aus,
   **Shift + Klick** einen ganzen Bereich. Unten erscheint eine Leiste mit
-  *Abspielen*, *Zur Warteschlange*, *Zur Playlist* und *Zu Favoriten*; Esc hebt
-  die Auswahl auf.
+  *Abspielen*, *Zur Warteschlange*, *Zur Playlist*, *Zu Favoriten* und
+  *Später hören*; Esc hebt die Auswahl auf.
 - **Titel-Info:** Rechtsklick → *Details* zeigt für jeden Eintrag Titel,
   Artist, Album, Länge, Quelle, Lizenz, Stream-sicher, Datei und Link.
   Rechtsklick auf Cover/Titel im Player öffnet dieselben Aktionen für den
@@ -278,6 +278,10 @@ Wunsch **nach Ordner**.
   Warteschlange gegen Autoplay und neue Titel. Esc schließt das Panel. Jede
   Playlist lässt sich außerdem **duplizieren** („… (Kopie)“), inklusive aller
   Titel.
+- **Playlist-Ordner:** Seitenleiste → *Neuer Ordner* oder im Playlist-Kopf
+  **Ordner** wählen. Jeder Ordner lässt sich auf- und zuklappen, umbenennen
+  oder löschen (die Playlists bleiben erhalten). Playlists ohne Ordner stehen
+  weiterhin oben.
 - **Smart-Playlists** (ab 1.19.0): Seitenleiste → *Smart-Playlist*. Du wählst Quellen
   (Favoriten, lokale Musik, Verlauf, andere Playlists, Vorschläge, Charts) und
   Filter (stream-sicher, mit Credit, seit X Tagen nicht gehört, ohne Dislikes)

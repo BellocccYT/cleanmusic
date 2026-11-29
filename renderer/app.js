@@ -527,6 +527,7 @@
               updatedAt: Number(playlist.updatedAt) || Date.now(),
               // Preset key ("gaming:safe") when the playlist came from a template.
               preset: typeof playlist.preset === 'string' ? playlist.preset.slice(0, 80) : '',
+              folderId: typeof playlist.folderId === 'string' ? playlist.folderId : '',
               items: Array.isArray(playlist.items)
                 ? playlist.items.map(migrateEntry).filter(validEntry)
                 : [],
@@ -538,8 +539,17 @@
             return entry;
           })
       : [];
+    const folders = Array.isArray(raw.folders)
+      ? raw.folders
+          .filter((folder) => folder && typeof folder.id === 'string' && typeof folder.name === 'string')
+          .map((folder) => ({
+            id: folder.id,
+            name: folder.name.slice(0, 60),
+            createdAt: Number(folder.createdAt) || Date.now(),
+          }))
+      : [];
 
-    return { favorites, playlists };
+    return { favorites, playlists, folders };
   }
 
   // Local taste profile: explicit "mehr/weniger davon", plus skips. Nothing
@@ -618,6 +628,135 @@
 
   function playlistById(id) {
     return state.collection.playlists.find((playlist) => playlist.id === id) || null;
+  }
+
+  function folderById(id) {
+    return state.collection.folders.find((folder) => folder.id === id) || null;
+  }
+
+  function folderForPlaylist(playlist) {
+    return playlist && playlist.folderId ? folderById(playlist.folderId) : null;
+  }
+
+  function createFolder(name) {
+    const folder = {
+      id: uid(),
+      name: String(name || t('folder.defaultName')).trim().slice(0, 60) || t('folder.defaultName'),
+      createdAt: Date.now(),
+    };
+    state.collection.folders.push(folder);
+    onCollectionChanged({ playlists: true });
+    return folder;
+  }
+
+  async function promptNewFolder(playlistId = '') {
+    const name = await askText({
+      title: t('folder.new'),
+      text: t('folder.newText'),
+      value: t('folder.defaultName'),
+      confirm: t('folder.create'),
+    });
+    if (!name) return null;
+    const folder = createFolder(name);
+    if (playlistId) setPlaylistFolder(playlistId, folder.id, { quiet: true });
+    toast(t('folder.created', { name: folder.name }));
+    return folder;
+  }
+
+  function setPlaylistFolder(playlistId, folderId, options = {}) {
+    const playlist = playlistById(playlistId);
+    if (!playlist) return;
+    const folder = folderId ? folderById(folderId) : null;
+    if (folder) playlist.folderId = folder.id;
+    else delete playlist.folderId;
+    playlist.updatedAt = Date.now();
+    onCollectionChanged({ playlists: true });
+    if (!options.quiet) {
+      toast(folder ? t('folder.assigned', { name: folder.name, playlist: playlist.name }) : t('folder.removed', { playlist: playlist.name }));
+    }
+  }
+
+  async function renameFolder(id) {
+    const folder = folderById(id);
+    if (!folder) return;
+    const name = await askText({
+      title: t('folder.rename'),
+      value: folder.name,
+      confirm: t('folder.save'),
+    });
+    if (!name) return;
+    folder.name = String(name).trim().slice(0, 60) || folder.name;
+    onCollectionChanged({ playlists: true });
+  }
+
+  async function deleteFolder(id) {
+    const folder = folderById(id);
+    if (!folder) return;
+    const ok = await askConfirm({
+      title: t('folder.delete'),
+      text: t('folder.deleteText', { name: folder.name }),
+      confirm: t('folder.delete'),
+      danger: true,
+    });
+    if (!ok) return;
+    state.collection.folders = state.collection.folders.filter((item) => item.id !== id);
+    state.collection.playlists.forEach((playlist) => {
+      if (playlist.folderId === id) delete playlist.folderId;
+    });
+    onCollectionChanged({ playlists: true });
+    toast(t('folder.deleted', { name: folder.name }));
+  }
+
+  function openPlaylistFolderMenu(anchor) {
+    const playlist = playlistById(state.currentPlaylist);
+    if (!playlist) return;
+    hideMenus();
+    const menu = $('#ctx-menu');
+    if (!menu) return;
+    const current = playlist.folderId || '';
+    menu.innerHTML = `
+      <div class="service-menu-label">${t('folder.assign')}</div>
+      ${state.collection.folders
+        .slice()
+        .sort((a, b) => a.name.localeCompare(b.name, CMI18n.locale()))
+        .map(
+          (folder) => `<button class="service-menu-item" data-pl-folder="${esc(folder.id)}">
+            <span class="menu-ic">${ICONS.folder}</span>
+            <span class="menu-text">${esc(folder.name)}</span>
+            ${folder.id === current ? '<span class="menu-count">✓</span>' : ''}
+          </button>`
+        )
+        .join('')}
+      <button class="service-menu-item" data-pl-folder="">
+        <span class="menu-ic">${ICONS.list}</span>
+        <span class="menu-text">${t('folder.none')}</span>
+        ${current ? '' : '<span class="menu-count">✓</span>'}
+      </button>
+      <div class="menu-sep"></div>
+      <button class="service-menu-item" data-pl-folder-new>
+        <span class="menu-ic">${ICONS.plus}</span>
+        <span class="menu-text">${t('folder.new')}</span>
+      </button>`;
+    positionMenu(menu, anchor);
+  }
+
+  function openFolderMenu(anchor, folderId) {
+    const folder = folderById(folderId);
+    if (!folder) return;
+    hideMenus();
+    const menu = $('#ctx-menu');
+    if (!menu) return;
+    menu.innerHTML = `
+      <div class="service-menu-label">${esc(folder.name)}</div>
+      <button class="service-menu-item" data-folder-rename="${esc(folder.id)}">
+        <span class="menu-ic">${ICONS.edit}</span>
+        <span class="menu-text">${t('folder.rename')}</span>
+      </button>
+      <button class="service-menu-item" data-folder-delete="${esc(folder.id)}">
+        <span class="menu-ic">${ICONS.trash}</span>
+        <span class="menu-text">${t('folder.delete')}</span>
+      </button>`;
+    positionMenu(menu, anchor);
   }
 
   function createPlaylist(name, preset = '', smart = null) {
@@ -2299,12 +2438,17 @@
   const NAV_STATE_KEY = STORAGE.nav;
   const savedNav = readJSON(NAV_STATE_KEY, {});
   let navState = Object.assign(
-    { services: false, creator: false },
+    { services: false, creator: false, folders: {} },
     savedNav && typeof savedNav === 'object' ? savedNav : {}
   );
+  if (!navState.folders || typeof navState.folders !== 'object') navState.folders = {};
 
   function saveNavState() {
-    writeJSON(NAV_STATE_KEY, { services: Boolean(navState.services), creator: Boolean(navState.creator) });
+    writeJSON(NAV_STATE_KEY, {
+      services: Boolean(navState.services),
+      creator: Boolean(navState.creator),
+      folders: navState.folders,
+    });
   }
 
   function serviceButton(service) {
@@ -2528,23 +2672,41 @@
           Number(Boolean(b.smart)) - Number(Boolean(a.smart)) ||
           a.name.localeCompare(b.name, CMI18n.locale())
       );
-    host.innerHTML = playlists
-      .map(
-        (playlist) => `
-          <button
-            class="nav-item playlist-item ${
-              state.view === 'playlist' && state.currentPlaylist === playlist.id ? 'active' : ''
-            }"
-            data-playlist="${esc(playlist.id)}"
-            data-drop="playlist:${esc(playlist.id)}"
-            title="${esc(playlist.name)}${playlist.smart ? t('nav.smartSuffix') : ''}"
-          >
-            <span class="nav-ic">${playlist.smart ? ICONS.spark : ICONS.list}</span>
-            <span class="svc-name">${esc(playlist.name)}</span>
-            <span class="nav-count">${playlist.items.length || ''}</span>
-          </button>`
-      )
-      .join('');
+    const playlistButton = (playlist) => `
+      <button
+        class="nav-item playlist-item ${
+          state.view === 'playlist' && state.currentPlaylist === playlist.id ? 'active' : ''
+        }"
+        data-playlist="${esc(playlist.id)}"
+        data-drop="playlist:${esc(playlist.id)}"
+        title="${esc(playlist.name)}${playlist.smart ? t('nav.smartSuffix') : ''}"
+      >
+        <span class="nav-ic">${playlist.smart ? ICONS.spark : ICONS.list}</span>
+        <span class="svc-name">${esc(playlist.name)}</span>
+        <span class="nav-count">${playlist.items.length || ''}</span>
+      </button>`;
+    const inFolder = (folderId) => playlists.filter((playlist) => playlist.folderId === folderId);
+    const loose = playlists.filter((playlist) => !folderForPlaylist(playlist));
+    const folders = state.collection.folders
+      .slice()
+      .sort((a, b) => a.name.localeCompare(b.name, CMI18n.locale()));
+    host.innerHTML = `${loose.map(playlistButton).join('')}${folders
+      .map((folder) => {
+        const items = inFolder(folder.id);
+        const open = navState.folders[folder.id] !== false;
+        return `<div class="nav-folder" data-folder="${esc(folder.id)}">
+          <div class="nav-folder-head">
+            <button class="nav-item nav-folder-toggle" data-folder-toggle="${esc(folder.id)}" aria-expanded="${open}">
+              <span class="nav-ic nav-folder-chevron">${open ? '▾' : '▸'}</span>
+              <span class="svc-name">${esc(folder.name)}</span>
+              <span class="nav-count">${items.length || ''}</span>
+            </button>
+            <button class="nav-folder-menu" data-folder-menu="${esc(folder.id)}" title="${t('folder.menu')}">⋯</button>
+          </div>
+          <div class="nav-folder-items" ${open ? '' : 'hidden'}>${items.map(playlistButton).join('')}</div>
+        </div>`;
+      })
+      .join('')}`;
   }
 
   /* ---------------------------------------------------------------- *
@@ -4542,6 +4704,7 @@
             }
             ${items.length ? `<button class="btn ghost small" data-pl-action="share" title="${t('playlist.shareTitle')}">${ICONS.copy} ${t('playlist.share')}</button>` : ''}
             <button class="btn ghost small" data-pl-action="rename">${ICONS.edit} ${t('playlist.rename')}</button>
+            <button class="btn ghost small" data-pl-action="folder">${ICONS.folder} ${t('folder.button')}</button>
             ${smart ? '' : `<button class="btn ghost small" data-pl-action="duplicate">${ICONS.copy} ${t('playlist.duplicate')}</button>`}
             <button class="btn ghost small danger" data-pl-action="delete">${ICONS.trash} ${t('playlist.delete')}</button>
             ${
@@ -16477,8 +16640,20 @@
   }
 
   function mergeBackup(data) {
-    const counts = { favorites: 0, playlists: 0, credits: 0, history: 0, taste: 0, later: 0 };
+    const counts = { favorites: 0, playlists: 0, credits: 0, history: 0, taste: 0, later: 0, folders: 0 };
     const collection = data.collection && typeof data.collection === 'object' ? data.collection : {};
+
+    (Array.isArray(collection.folders) ? collection.folders : [])
+      .filter((folder) => folder && typeof folder.id === 'string' && typeof folder.name === 'string')
+      .forEach((folder) => {
+        if (folderById(folder.id)) return;
+        state.collection.folders.push({
+          id: folder.id,
+          name: folder.name.slice(0, 60),
+          createdAt: Number(folder.createdAt) || Date.now(),
+        });
+        counts.folders += 1;
+      });
 
     const favorites = Array.isArray(collection.favorites) ? collection.favorites.map(migrateEntry).filter(validEntry) : [];
     const known = new Set(state.collection.favorites.map((entry) => entry.id));
@@ -16505,8 +16680,12 @@
           });
           // Rules win over old items, but nothing is rebuilt or deleted here.
           if (smart) existing.smart = smart;
+          if (!existing.folderId && playlist.folderId && folderById(playlist.folderId)) {
+            existing.folderId = playlist.folderId;
+          }
           existing.updatedAt = Date.now();
         } else {
+          const folderId = playlist.folderId && folderById(playlist.folderId) ? playlist.folderId : '';
           state.collection.playlists.push({
             id: playlist.id,
             name: String(playlist.name || 'Playlist').slice(0, 80),
@@ -16515,6 +16694,7 @@
             // Templates keep their key, otherwise the Vorlagen page would
             // create a duplicate playlist after a restore.
             preset: typeof playlist.preset === 'string' ? playlist.preset.slice(0, 80) : '',
+            ...(folderId ? { folderId } : {}),
             ...(smart ? { smart } : {}),
             items: items.map(storable),
           });
@@ -16662,6 +16842,7 @@
         history: counts.history,
         taste: counts.taste ? t('backup.taste', { count: counts.taste }) : '',
         later: counts.later ? t('backup.later', { count: counts.later }) : '',
+        folders: counts.folders ? t('backup.folders', { count: counts.folders }) : '',
       })
     );
     return counts;
@@ -18788,6 +18969,10 @@ ${updatePanel()}
         promptNewPlaylist();
         return;
       }
+      if (event.target.closest('#btn-new-folder')) {
+        promptNewFolder();
+        return;
+      }
       if (event.target.closest('#btn-smart-playlist')) {
         promptSmartPlaylist();
         return;
@@ -18804,6 +18989,21 @@ ${updatePanel()}
         saveNavState();
         renderServiceNav();
         syncServiceActive();
+        return;
+      }
+
+      const folderToggle = event.target.closest('[data-folder-toggle]');
+      if (folderToggle) {
+        const id = folderToggle.dataset.folderToggle;
+        navState.folders[id] = navState.folders[id] === false;
+        saveNavState();
+        renderLibraryNav();
+        return;
+      }
+
+      const folderMenu = event.target.closest('[data-folder-menu]');
+      if (folderMenu) {
+        openFolderMenu(folderMenu, folderMenu.dataset.folderMenu);
         return;
       }
 
@@ -18882,6 +19082,33 @@ ${updatePanel()}
       if (qShare) {
         hideMenus();
         shareQueue();
+        return;
+      }
+
+      const playlistFolder = event.target.closest('[data-pl-folder]');
+      if (playlistFolder) {
+        hideMenus();
+        setPlaylistFolder(state.currentPlaylist, playlistFolder.dataset.plFolder || '');
+        return;
+      }
+
+      if (event.target.closest('[data-pl-folder-new]')) {
+        hideMenus();
+        promptNewFolder(state.currentPlaylist);
+        return;
+      }
+
+      const folderRename = event.target.closest('[data-folder-rename]');
+      if (folderRename) {
+        hideMenus();
+        renameFolder(folderRename.dataset.folderRename);
+        return;
+      }
+
+      const folderDelete = event.target.closest('[data-folder-delete]');
+      if (folderDelete) {
+        hideMenus();
+        deleteFolder(folderDelete.dataset.folderDelete);
         return;
       }
 
@@ -19251,6 +19478,9 @@ ${updatePanel()}
           return;
         case 'rename':
           renamePlaylist(state.currentPlaylist);
+          return;
+        case 'folder':
+          openPlaylistFolderMenu(action);
           return;
         case 'duplicate': {
           const source = playlistById(state.currentPlaylist);
@@ -21604,6 +21834,25 @@ ${updatePanel()}
         fresh: CMCollection.fresh(favorites, [{ id: 'smoke-new' }, { id: 'smoke-new' }]).length === 1,
         history: historyRows.length === 1 && historyRows[0].entry.id === 'smoke-history',
       };
+    },
+    folderTest: () => {
+      const playlist = state.collection.playlists[0];
+      if (!playlist) return { ok: false };
+      const folder = createFolder('Smoke Folder');
+      setPlaylistFolder(playlist.id, folder.id, { quiet: true });
+      renderLibraryNav();
+      const group = document.querySelector(`.nav-folder[data-folder="${folder.id}"]`);
+      const inside = group ? group.querySelector(`[data-playlist="${playlist.id}"]`) : null;
+      navState.folders[folder.id] = false;
+      renderLibraryNav();
+      const items = document.querySelector(`.nav-folder[data-folder="${folder.id}"] .nav-folder-items`);
+      const collapsed = Boolean(items && items.hidden);
+      navState.folders[folder.id] = true;
+      renderLibraryNav();
+      setPlaylistFolder(playlist.id, '', { quiet: true });
+      state.collection.folders = state.collection.folders.filter((item) => item.id !== folder.id);
+      onCollectionChanged({ playlists: true });
+      return { ok: true, group: Boolean(group), inside: Boolean(inside), collapsed };
     },
     laterTest: () => {
       const entry = currentItem() || state.collection.favorites[0] || state.later[0];

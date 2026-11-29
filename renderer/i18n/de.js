@@ -37,6 +37,8 @@
     'nav.local': 'Lokale Musik',
     'nav.presets': 'Vorlagen',
     'nav.newPlaylist': 'Neue Playlist',
+    'nav.newFolder': 'Neuer Ordner',
+    'nav.newFolderTitle': 'Playlists in einem Ordner bündeln',
     'nav.newPlaylistTitle': 'Neue Playlist (auch per Drag & Drop)',
     'nav.smartPlaylist': 'Smart-Playlist',
     'nav.smartPlaylistTitle': 'Smart-Playlist aus Regeln erstellen',
@@ -537,6 +539,24 @@
     'playlist.duplicate': 'Duplizieren',
     'playlist.copyName': '{name} (Kopie)',
     'playlist.duplicated': 'Playlist „{name}“ angelegt.',
+
+    'folder.button': 'Ordner',
+    'folder.menu': 'Ordner-Menü',
+    'folder.assign': 'In Ordner',
+    'folder.none': 'Kein Ordner',
+    'folder.new': 'Neuer Ordner',
+    'folder.newText': 'Gib dem Ordner einen Namen – die Playlist wird direkt hineingelegt.',
+    'folder.defaultName': 'Neuer Ordner',
+    'folder.create': 'Anlegen',
+    'folder.created': 'Ordner „{name}“ angelegt.',
+    'folder.assigned': '„{playlist}“ liegt jetzt in „{name}“.',
+    'folder.removed': '„{playlist}“ liegt wieder oben ohne Ordner.',
+    'folder.rename': 'Ordner umbenennen',
+    'folder.save': 'Speichern',
+    'folder.delete': 'Ordner löschen',
+    'folder.deleteText':
+      'Der Ordner „{name}“ wird entfernt. Die Playlists darin bleiben erhalten und stehen danach wieder oben.',
+    'folder.deleted': 'Ordner „{name}“ gelöscht.',
     'playlist.delete': 'Löschen',
     'playlist.extending': 'Sucht …',
     'playlist.extend': 'Erweitern',
@@ -1359,9 +1379,10 @@
     'settings.levellerOff': 'Lautstärke-Angleichung aus',
 
     'backup.restored':
-      'Wiederhergestellt: {favorites} Favoriten, {playlists} Playlists, {credits} Credits, {history} Verlaufstitel{taste}{later}',
+      'Wiederhergestellt: {favorites} Favoriten, {playlists} Playlists, {credits} Credits, {history} Verlaufstitel{taste}{later}{folders}',
     'backup.taste': ', {count} Geschmacks-Markierungen',
     'backup.later': ', {count} für später',
+    'backup.folders': ', {count} Ordner',
 
     'mobile.desktopOnly': 'Nur in der Desktop-App verfügbar.',
 

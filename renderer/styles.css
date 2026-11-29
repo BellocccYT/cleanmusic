@@ -2625,6 +2625,56 @@ input[type="range"]:hover::-webkit-slider-thumb {
   gap: 2px;
 }
 
+.nav-folder {
+  margin: 3px 0 2px;
+}
+
+.nav-folder-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.nav-folder-toggle {
+  flex: 1;
+  min-width: 0;
+}
+
+.nav-folder-chevron {
+  width: 14px;
+  justify-content: center;
+  font-size: 10px;
+  color: var(--muted-2);
+}
+
+.nav-folder-menu {
+  width: 22px;
+  height: 28px;
+  flex: none;
+  border-radius: 6px;
+  color: var(--muted-2);
+  font-size: 14px;
+  line-height: 1;
+}
+
+.nav-folder-menu:hover {
+  color: var(--text);
+  background: rgba(var(--tint), 0.07);
+}
+
+.nav-folder-items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-left: 14px;
+  padding-left: 8px;
+  border-left: 1px solid var(--border-soft);
+}
+
+.nav-folder-items[hidden] {
+  display: none;
+}
+
 .nav-new {
   color: var(--muted-2);
 }

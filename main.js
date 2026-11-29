@@ -1643,6 +1643,7 @@ function createMainWindow() {
 
               const plRows = document.querySelectorAll('#view-playlist .song-row');
               const firstInPlaylist = plRows[0] ? plRows[0].dataset.trackId : null;
+              const folder = cm.folderTest();
               if (plRows[0]) plRows[0].click();
               await wait(1800);
               const now = cm.nowPlaying();
@@ -1783,6 +1784,7 @@ function createMainWindow() {
                 playlists: st.playlists,
                 duplicate,
                 duplicateItems: duplicateItems ? duplicateItems.items : 0,
+                folder,
                 queueSave,
                 queueShare,
                 queueSort,
@@ -1816,6 +1818,11 @@ function createMainWindow() {
           if (
             !libraryResult.duplicate ||
             !libraryResult.duplicateItems ||
+            !libraryResult.folder ||
+            !libraryResult.folder.ok ||
+            !libraryResult.folder.group ||
+            !libraryResult.folder.inside ||
+            !libraryResult.folder.collapsed ||
             !libraryResult.queueSave ||
             !libraryResult.queueShare ||
             !libraryResult.queueSort ||

@@ -38,6 +38,8 @@
     'nav.local': 'Local music',
     'nav.presets': 'Presets',
     'nav.newPlaylist': 'New playlist',
+    'nav.newFolder': 'New folder',
+    'nav.newFolderTitle': 'Group playlists in a folder',
     'nav.newPlaylistTitle': 'New playlist (drag & drop works too)',
     'nav.smartPlaylist': 'Smart playlist',
     'nav.smartPlaylistTitle': 'Create a smart playlist from rules',
@@ -535,6 +537,24 @@
     'playlist.duplicate': 'Duplicate',
     'playlist.copyName': '{name} (copy)',
     'playlist.duplicated': 'Playlist “{name}” created.',
+
+    'folder.button': 'Folder',
+    'folder.menu': 'Folder menu',
+    'folder.assign': 'Move to folder',
+    'folder.none': 'No folder',
+    'folder.new': 'New folder',
+    'folder.newText': 'Give the folder a name – the playlist is moved into it right away.',
+    'folder.defaultName': 'New folder',
+    'folder.create': 'Create',
+    'folder.created': 'Folder “{name}” created.',
+    'folder.assigned': '“{playlist}” is now in “{name}”.',
+    'folder.removed': '“{playlist}” is back at the top without a folder.',
+    'folder.rename': 'Rename folder',
+    'folder.save': 'Save',
+    'folder.delete': 'Delete folder',
+    'folder.deleteText':
+      'The folder “{name}” is removed. Its playlists stay and move back to the top.',
+    'folder.deleted': 'Folder “{name}” deleted.',
     'playlist.delete': 'Delete',
     'playlist.extending': 'Searching …',
     'playlist.extend': 'Extend',
@@ -1343,9 +1363,10 @@
     'settings.levellerOff': 'Volume levelling off',
 
     'backup.restored':
-      'Restored: {favorites} favourites, {playlists} playlists, {credits} credits, {history} history tracks{taste}{later}',
+      'Restored: {favorites} favourites, {playlists} playlists, {credits} credits, {history} history tracks{taste}{later}{folders}',
     'backup.taste': ', {count} taste marks',
     'backup.later': ', {count} saved for later',
+    'backup.folders': ', {count} folders',
 
     'mobile.desktopOnly': 'Only available in the desktop app.',
 
