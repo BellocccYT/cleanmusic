@@ -149,6 +149,47 @@
   height: 15px;
 }
 
+/* Eintrag im „Mehr“-Blatt (nur Handy): beschriftet, damit man ihn findet. */
+.cm-connect-row {
+  display: none;
+}
+html[data-mobile] .cm-connect-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: calc(100% - 16px);
+  margin: 2px 8px 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--accent);
+  background: color-mix(in oklab, var(--accent) 16%, transparent);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+html[data-mobile] .cm-connect-row svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  fill: none;
+  stroke: var(--accent2);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+html[data-mobile] .cm-connect-row span {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+html[data-mobile] .cm-connect-row strong {
+  font-size: 13.5px;
+}
+html[data-mobile] .cm-connect-row small {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
 /* --- Feinschliff ------------------------------------------------------ */
 
 /* „App installieren“ (Bridge) */

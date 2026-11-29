@@ -233,6 +233,7 @@
     if (!document.getElementById('app')) return;
     if (root.dataset.mobile === '1') buildMobileShell();
     else removeMobileShell();
+    mountChrome();
   }
 
   document.addEventListener('DOMContentLoaded', syncShell);
@@ -655,40 +656,44 @@
   function probeHelper() {
     if (helper.probed) return helper.probed;
     helper.probed = (async () => {
-      const candidates = helperCandidates();
-      if (!candidates.length) return helper;
-      const givenToken = GIVEN_TOKEN;
-      const storedToken = readStored(HELPER_TOKEN_KEY);
       try {
-        const response = await fetch(`${candidates[0]}/helper.json`, { cache: 'no-store' });
-        if (!response.ok) return helper;
-        const info = await response.json();
-        if (!info || info.helper !== true) return helper;
-        helper.url = candidates[0];
-        helper.version = String(info.version || '');
-        helper.source = String(info.source || 'yt-dlp');
-        helper.token = String(info.token || '') || givenToken || storedToken;
-        // Passwort-Modus: der Schlüssel steht nicht in der Antwort, also muss
-        // er mitgebracht (Einladungslink) oder gemerkt worden sein.
-        if (info.auth === 'password' && !helper.token) {
-          helper.needsPassword = true;
-        } else {
-          // Ohne yt-dlp antwortet der Helfer trotzdem – dann bleibt es bei den
-          // Vorschauen, statt mit Fehlern um sich zu werfen.
-          helper.ready = info.ok !== false;
-          if (helper.ready) {
-            writeStored(HELPER_URL_KEY, helper.url);
-            if (givenToken) writeStored(HELPER_TOKEN_KEY, givenToken);
+        const candidates = helperCandidates();
+        if (!candidates.length) return helper;
+        const givenToken = GIVEN_TOKEN;
+        const storedToken = readStored(HELPER_TOKEN_KEY);
+        try {
+          const response = await fetch(`${candidates[0]}/helper.json`, { cache: 'no-store' });
+          if (!response.ok) return helper;
+          const info = await response.json();
+          if (!info || info.helper !== true) return helper;
+          helper.url = candidates[0];
+          helper.version = String(info.version || '');
+          helper.source = String(info.source || 'yt-dlp');
+          helper.token = String(info.token || '') || givenToken || storedToken;
+          // Passwort-Modus: der Schlüssel steht nicht in der Antwort, also muss
+          // er mitgebracht (Einladungslink) oder gemerkt worden sein.
+          if (info.auth === 'password' && !helper.token) {
+            helper.needsPassword = true;
+          } else {
+            // Ohne yt-dlp antwortet der Helfer trotzdem – dann bleibt es bei den
+            // Vorschauen, statt mit Fehlern um sich zu werfen.
+            helper.ready = info.ok !== false;
+            if (helper.ready) {
+              writeStored(HELPER_URL_KEY, helper.url);
+              if (givenToken) writeStored(HELPER_TOKEN_KEY, givenToken);
+            }
           }
+        } catch {
+          /* kein Helfer */
         }
-      } catch {
-        /* kein Helfer */
+        return helper;
+      } finally {
+        // Immer: auch ohne Helfer muss der Verbinden-Knopf erscheinen.
+        syncConnectButton();
+        if (helper.needsPassword && document.getElementById('topbar')) {
+          openConnectDialog(GIVEN_HELPER);
+        }
       }
-      syncConnectButton();
-      if (helper.needsPassword && document.getElementById('topbar')) {
-        openConnectDialog(GIVEN_HELPER);
-      }
-      return helper;
     })();
     return helper.probed;
   }
@@ -1428,8 +1433,6 @@
   function connectButtonEl() {
     let button = document.getElementById('cm-connect');
     if (button) return button;
-    const topbar = document.querySelector('#topbar .topbar-actions') || document.getElementById('topbar');
-    if (!topbar) return null;
     button = document.createElement('button');
     button.type = 'button';
     button.id = 'cm-connect';
@@ -1440,16 +1443,55 @@
       '<path d="M6 9h12v4a6 6 0 0 1-12 0z"></path><path d="M12 19v2"></path></svg>' +
       '<span>Mit PC verbinden</span>';
     button.addEventListener('click', () => openConnectDialog());
-    topbar.appendChild(button);
+    const topbar = document.getElementById('topbar');
+    if (topbar) topbar.appendChild(button);
+    mountChrome();
     return button;
   }
 
+  /* Die Kopfzeile hat auf dem Handy keine Aktionsleiste (`mobile.css` blendet
+   * `.topbar-actions` aus). Dann hängen wir die Knöpfe direkt in die Kopfzeile
+   * und bieten zusätzlich einen beschrifteten Eintrag im „Mehr“-Blatt an. */
+  function mountChrome() {
+    const topbar = document.getElementById('topbar');
+    if (!topbar) return;
+    const actions = topbar.querySelector('.topbar-actions');
+    const actionsVisible = actions && getComputedStyle(actions).display !== 'none';
+    const target = actionsVisible ? actions : topbar;
+    ['cm-connect', 'cm-install'].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el && el.parentElement !== target) target.appendChild(el);
+    });
+  }
+
+  function connectRowEl() {
+    let row = document.getElementById('cm-connect-row');
+    if (row) return row;
+    const sidebar = document.getElementById('sidebar');
+    if (!sidebar) return null;
+    row = document.createElement('button');
+    row.type = 'button';
+    row.id = 'cm-connect-row';
+    row.className = 'cm-connect-row';
+    row.hidden = true;
+    row.innerHTML =
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v6"></path><path d="M15 3v6"></path>' +
+      '<path d="M6 9h12v4a6 6 0 0 1-12 0z"></path><path d="M12 19v2"></path></svg>' +
+      '<span><strong>Volle Titel</strong><small>Mit dem Quellen-Helfer verbinden</small></span>';
+    row.addEventListener('click', () => openConnectDialog());
+    sidebar.insertBefore(row, sidebar.firstChild);
+    return row;
+  }
+
   function syncConnectButton() {
+    mountChrome();
     const button = connectButtonEl();
-    if (!button) return;
+    const row = connectRowEl();
     // Auch in der installierten App sichtbar: dort fehlt die Adresszeile, also
     // ist der Knopf der einzige Weg, den Helfer (nach-)zuverbinden.
-    button.hidden = Boolean(helper.ready);
+    const show = !helper.ready;
+    if (button) button.hidden = !show;
+    if (row) row.hidden = !show;
   }
 
   function openConnectDialog(prefillUrl) {
