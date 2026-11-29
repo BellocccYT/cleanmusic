@@ -343,6 +343,10 @@ function createHelperServer(options = {}) {
   // Konto und ohne Cookies, wenn yt-dlp das Plugin installiert hat.
   const potProvider = String(options.potProvider || '');
   // Für alle yt-dlp-Aufrufe dieser Instanz.
+  // Zusatzargumente für den Extraktor (CM_YT_ARGS), z. B.
+  // "youtube:formats=missing_pot" – Formate, die ohne PO-Token auskommen.
+  const ytArgsRaw = String(options.ytArgs || '');
+
   const applyExtraArgs = () => {
     extraArgs = [
       ...(cookieFile ? ['--cookies', cookieFile] : []),
@@ -350,6 +354,7 @@ function createHelperServer(options = {}) {
       ...(potProvider
         ? ['--extractor-args', `youtubepot-bgutilhttp:base_url=${potProvider}`]
         : []),
+      ...(ytArgsRaw ? ['--extractor-args', ytArgsRaw] : []),
     ];
   };
   applyExtraArgs();
@@ -608,6 +613,14 @@ function createHelperServer(options = {}) {
           }
           report.client = wanted || (clientArgs.length ? 'custom' : 'default');
           const ref = String(url.searchParams.get('ref') || '5NV6Rdv1a3I');
+          // Optional: nur Formate ohne PO-Token verlangen (kostenloser Versuch).
+          const nopot = url.searchParams.get('nopot') === '1';
+          const savedExtra = extraArgs;
+          if (nopot) {
+            extraArgs = [...extraArgs, '--extractor-args', 'youtube:formats=missing_pot'];
+            cache.clear();
+            report.nopot = true;
+          }
           try {
             const stream = await getStream(ref);
             report.resolve = { ok: true, host: new URL(stream.url).host, duration: stream.duration };
@@ -618,6 +631,7 @@ function createHelperServer(options = {}) {
             report.resolve = { ok: false, error: String(error.message || error).slice(0, 900) };
           } finally {
             if (wanted) clientArgs = previous;
+            if (nopot) extraArgs = savedExtra;
           }
         }
         json(res, 200, report);
@@ -843,6 +857,7 @@ pre{white-space:pre-wrap;word-break:break-word;background:#0b0e14;border:1px sol
     <button type="button" data-c="web_embedded">web_embedded</button>
     <button type="button" data-c="default,-web">default,-web</button>
     <button type="button" id="all" class="all">Alle testen</button>
+    <button type="button" id="nopot" class="all">Ohne PO-Token testen</button>
   </div>
   <div class="cookies">
     <span>„Sign in to confirm you're not a bot"? Dann eine <b>cookies.txt</b> hochladen
@@ -855,9 +870,9 @@ pre{white-space:pre-wrap;word-break:break-word;background:#0b0e14;border:1px sol
 </div>
 <script>
 var pw=document.getElementById('pw'),go=document.getElementById('go'),out=document.getElementById('out');
-function run(client){
-  go.disabled=true; out.hidden=false; out.className=''; out.textContent='prüfe'+(client?' mit Client '+client:'')+' …';
-  var q='/diag?resolve=1'+(client?'&client='+encodeURIComponent(client):'');
+function run(client,nopot){
+  go.disabled=true; out.hidden=false; out.className=''; out.textContent='prüfe'+(client?' mit Client '+client:'')+(nopot?' ohne PO-Token':'')+' …';
+  var q='/diag?resolve=1'+(client?'&client='+encodeURIComponent(client):'')+(nopot?'&nopot=1':'');
   fetch(q,{headers:{'X-CM-Token':pw.value},cache:'no-store'})
     .then(function(r){return r.text().then(function(t){return {s:r.status,t:t};});})
     .then(function(res){
@@ -898,6 +913,7 @@ function testAll(){
   next();
 }
 document.getElementById('all').addEventListener('click',testAll);
+document.getElementById('nopot').addEventListener('click',function(){ run('',true); });
 var ckgo=document.getElementById('ckgo'), ckinfo=document.getElementById('ckinfo');
 ckgo.addEventListener('click',function(){
   var file=document.getElementById('ck').files[0];
@@ -1021,10 +1037,12 @@ if (require.main === module) {
   const proxyUrl = argValue(argv, '--proxy') || env.CM_PROXY || '';
   // PO-Token-Geber (ohne Konto, ohne Cookies): CM_POT_PROVIDER=http://127.0.0.1:4416
   const potProvider = argValue(argv, '--pot-provider') || env.CM_POT_PROVIDER || '';
+  // Freie Extraktor-Argumente, z. B. CM_YT_ARGS="youtube:formats=missing_pot"
+  const ytArgs = argValue(argv, '--yt-args') || env.CM_YT_ARGS || '';
   // Player-Client für YouTube (tv, web_safari, ios …) – hilft, wenn Cloud-IPs
   // „Sign in to confirm you're not a bot“ bekommen.
   const ytClient = argValue(argv, '--yt-client') || env.CM_YT_CLIENT || '';
-  const helper = createHelperServer({ port, token, passwordMode, cookieFile, proxyUrl, potProvider, ytClient, binPath, log: (...args) => console.log(...args) });
+  const helper = createHelperServer({ port, token, passwordMode, cookieFile, proxyUrl, potProvider, ytArgs, ytClient, binPath, log: (...args) => console.log(...args) });
 
   helper.server.listen(port, host, () => {
     const lan = localIPv4();
