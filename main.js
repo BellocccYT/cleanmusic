@@ -1651,12 +1651,14 @@ function createMainWindow() {
               await wait(150);
               const queueMore = document.querySelector('[data-q-action="more"]');
               let queueSave = false;
+              let queueShare = false;
               let queueSort = false;
               let queueDedupe = false;
               if (queueMore) {
                 queueMore.click();
                 await wait(90);
                 queueSave = Boolean(document.querySelector('[data-q-save]'));
+                queueShare = Boolean(document.querySelector('[data-q-share]'));
                 queueSort = Boolean(document.querySelector('[data-q-sort="title"]'));
                 queueDedupe = Boolean(document.querySelector('[data-q-dedupe]'));
                 const menu = document.querySelector('#ctx-menu');
@@ -1781,6 +1783,7 @@ function createMainWindow() {
                 duplicate,
                 duplicateItems: duplicateItems ? duplicateItems.items : 0,
                 queueSave,
+                queueShare,
                 queueSort,
                 queueDedupe,
                 queueLocked,
@@ -1812,6 +1815,7 @@ function createMainWindow() {
             !libraryResult.duplicate ||
             !libraryResult.duplicateItems ||
             !libraryResult.queueSave ||
+            !libraryResult.queueShare ||
             !libraryResult.queueSort ||
             !libraryResult.queueDedupe ||
             !libraryResult.queueLocked ||

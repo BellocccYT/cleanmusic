@@ -1728,6 +1728,7 @@
     'quickSearch',
     'fullscreen',
     'mute',
+    'like',
     'volume',
     'playPause',
     'seek',
@@ -9074,6 +9075,33 @@
     setInterval(supportTick, 60 * 60 * 1000);
   }
 
+  async function shareQueue() {
+    if (!window.CMShare) return;
+    const { items, index } = state.queue;
+    const list = items.slice(index >= 0 ? index : 0);
+    if (!list.length) {
+      toast(t('share.nothing'));
+      return;
+    }
+    const name = t('queue.shareName');
+    const result = await window.CMShare.encodePlaylist(name, list);
+    if (!result.code) {
+      toast(t('share.nothing'));
+      return;
+    }
+    const link = `${PLAYLIST_PAGE}#${result.code}`;
+    const text = t('share.text', { name, count: result.shared, link });
+    const ok = await bridge.copyText(text);
+    toast(
+      ok
+        ? t('share.copied', {
+            count: result.shared,
+            skipped: result.skipped ? t('share.skipped', { count: result.skipped }) : '',
+          })
+        : t('common.copyFailed')
+    );
+  }
+
   async function sharePlaylist(id) {
     const playlist = playlistById(id);
     if (!playlist || !window.CMShare) return null;
@@ -13626,6 +13654,9 @@
           ? `<div class="menu-sep"></div>
              <button class="service-menu-item" data-q-save>
                <span class="menu-text">${t('queue.save')}</span>
+             </button>
+             <button class="service-menu-item" data-q-share>
+               <span class="menu-text">${t('queue.share')}</span>
              </button>`
           : ''
       }`;
@@ -18599,6 +18630,13 @@ ${updatePanel()}
         return;
       }
 
+      const qShare = event.target.closest('[data-q-share]');
+      if (qShare) {
+        hideMenus();
+        shareQueue();
+        return;
+      }
+
       if (event.target.closest('[data-ctx-share]')) {
         const entry = ctxEntries[0];
         hideMenus();
@@ -19910,6 +19948,14 @@ ${updatePanel()}
       if (typing && event.target.type !== 'range') return;
 
       const key = event.key;
+      if (key === 'l' || key === 'L') {
+        const item = currentItem();
+        if (item) {
+          event.preventDefault();
+          toggleFavorite(item);
+        }
+        return;
+      }
       if (key === '?' || key === 'F1') {
         event.preventDefault();
         showShortcuts();

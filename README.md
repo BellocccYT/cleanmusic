@@ -263,8 +263,9 @@ Wunsch **nach Ordner**.
   Titel, Herz, Play/Pause und Fortschritt. Darunter lässt sich die Warteschlange
   **durchsuchen**, die kommenden Titel mit Gesamtzeit sehen, einzelne entfernen,
   per **„Kommende entfernen“** (mit Rückfrage, danach **Rückgängig**) leeren,
-  **nach Titel oder Artist sortieren**, **Duplikate entfernen** und die
-  kommenden Titel **als Playlist speichern**. Das Schloss **sperrt** die
+  **nach Titel oder Artist sortieren**, **Duplikate entfernen**, die
+  kommenden Titel **als Playlist speichern** oder die **Warteschlange teilen**
+  (Playlist-Link mit Code). Das Schloss **sperrt** die
   Warteschlange gegen Autoplay und neue Titel. Esc schließt das Panel. Jede
   Playlist lässt sich außerdem **duplizieren** („… (Kopie)“), inklusive aller
   Titel.
@@ -925,6 +926,7 @@ da ist, bleibt der „Im Browser öffnen"-Fallback. Details:
   Dienste und die letzten Suchen; tippen filtert, Pfeiltasten wählen, Enter
   führt aus. Mit Text wird daraus direkt eine Suche.
 - **/** springt ins Suchfeld, **Esc** schließt Warteschlange, Menüs und Dialoge.
+- **L** legt den laufenden Titel in die Favoriten (auch außerhalb des Vollbilds).
 - **F** öffnet den Vollbild-Player (Leertaste, Pfeiltasten, N/P, Esc).
 - **M** stumm, **+ / −** lauter/leiser, **Mausrad** auf dem Lautstärkeregler.
 - **Infobereich (Tray):** Symbol mit aktuellem Titel, Play/Pause, Weiter, Zurück.
