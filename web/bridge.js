@@ -839,11 +839,18 @@
 
   // Fehler des Helfers sichtbar machen, statt still auf die Vorschau zu fallen.
   let lastHelperNotice = '';
+  function helperLabel() {
+    try {
+      return new URL(currentHelper().url).host;
+    } catch {
+      return 'Helfer';
+    }
+  }
   function noteHelperError(message) {
     const text = String(message || '').trim();
     if (!text || text === lastHelperNotice) return;
     lastHelperNotice = text;
-    toast(`Helfer: ${text}`);
+    toast(`Helfer (${helperLabel()}): ${text}`);
   }
 
   /* ------------------------------------------------------------------ *
@@ -1316,6 +1323,11 @@
           return bridge.pluginResolve(id, best.refId);
         }
         console.info('[CleanMusic Web] Kein Helfer-Treffer für', terms);
+        // Sichtbar machen, statt still auf die Vorschau zu fallen.
+        if (lastHelperNotice !== 'no-hit') {
+          lastHelperNotice = 'no-hit';
+          toast(`Helfer: kein Treffer (${helperLabel()}).`);
+        }
         return { ok: false, error: 'Kein Treffer.' };
       } catch (error) {
         noteHelperError(error.message || error);
