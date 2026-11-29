@@ -324,7 +324,7 @@ function safeEqual(a, b) {
 function corsHeaders() {
   return {
     'access-control-allow-origin': '*',
-    'access-control-allow-methods': 'GET, HEAD, OPTIONS',
+    'access-control-allow-methods': 'GET, HEAD, POST, DELETE, OPTIONS',
     'access-control-allow-headers': 'range, x-cm-token, content-type',
     'access-control-expose-headers': 'content-length, content-range, accept-ranges',
     'access-control-max-age': '86400',
@@ -337,13 +337,16 @@ function createHelperServer(options = {}) {
   // Passwort-Modus: für einen Helfer, den mehrere Leute nutzen. Dann steht der
   // Token NICHT in /helper.json, sondern muss bekannt sein.
   const passwordMode = Boolean(options.passwordMode);
-  const cookieFile = String(options.cookieFile || '');
+  let cookieFile = String(options.cookieFile || '');
   const proxyUrl = String(options.proxyUrl || '');
   // Für alle yt-dlp-Aufrufe dieser Instanz.
-  extraArgs = [
-    ...(cookieFile ? ['--cookies', cookieFile] : []),
-    ...(proxyUrl ? ['--proxy', proxyUrl] : []),
-  ];
+  const applyExtraArgs = () => {
+    extraArgs = [
+      ...(cookieFile ? ['--cookies', cookieFile] : []),
+      ...(proxyUrl ? ['--proxy', proxyUrl] : []),
+    ];
+  };
+  applyExtraArgs();
   if (options.ytClient) setYoutubeClient(options.ytClient);
   const log = typeof options.log === 'function' ? options.log : () => {};
   const cache = new Map(); // refId -> { at, stream }
@@ -433,7 +436,9 @@ function createHelperServer(options = {}) {
       res.end();
       return;
     }
-    if (req.method !== 'GET' && req.method !== 'HEAD') {
+    // Hochladen (Cookies) ist der einzige schreibende Aufruf.
+    const isUpload = url.pathname === '/cookies' && (req.method === 'POST' || req.method === 'DELETE');
+    if (!isUpload && req.method !== 'GET' && req.method !== 'HEAD') {
       json(res, 405, { error: 'methode', message: 'Nur GET/HEAD.' });
       return;
     }
@@ -611,6 +616,54 @@ function createHelperServer(options = {}) {
         return;
       }
 
+      // Cookies hochladen (cookies.txt, Netscape-Format) – bequemer als eine
+      // Base64-Variable. Liegt neben dem Helfer, wird bei jedem Aufruf benutzt.
+      if (url.pathname === '/cookies' && (req.method === 'POST' || req.method === 'DELETE')) {
+        if (req.method === 'DELETE') {
+          try {
+            if (cookieFile) fs.unlinkSync(cookieFile);
+          } catch {
+            /* war schon weg */
+          }
+          cookieFile = '';
+          applyExtraArgs();
+          json(res, 200, { ok: true, cookies: 0 });
+          return;
+        }
+        let body = '';
+        let tooLarge = false;
+        for await (const chunk of req) {
+          body += chunk;
+          if (body.length > 2 * 1024 * 1024) {
+            tooLarge = true;
+            break;
+          }
+        }
+        if (tooLarge) {
+          json(res, 413, { error: 'gross', message: 'Datei ist größer als 2 MB.' });
+          return;
+        }
+        const text = body.trim();
+        const looksLikeCookies = /youtube\.com|google\.com/i.test(text) && /\t/.test(text);
+        if (!looksLikeCookies) {
+          json(res, 400, { error: 'format', message: 'Das sieht nicht wie eine cookies.txt aus (Netscape-Format mit Tabs).' });
+          return;
+        }
+        const target = cookieFile || path.join(os.tmpdir(), 'cleanmusic-cookies.txt');
+        try {
+          fs.writeFileSync(target, text + '\n', { mode: 0o600 });
+        } catch (error) {
+          json(res, 500, { error: 'schreiben', message: `Konnte nicht speichern: ${error.message}` });
+          return;
+        }
+        cookieFile = target;
+        applyExtraArgs();
+        const count = text.split('\n').filter((line) => line && !line.startsWith('#')).length;
+        log(`Cookies gespeichert (${count} Zeilen) in ${target}`);
+        json(res, 200, { ok: true, cookies: count, file: target });
+        return;
+      }
+
       // Nur zum Prüfen des Passworts im Verbindungs-Dialog der App.
       if (url.pathname === '/auth') {
         json(res, 200, { ok: true });
@@ -752,6 +805,14 @@ pre{white-space:pre-wrap;word-break:break-word;background:#0b0e14;border:1px sol
   border:1px solid #232c3a;font-size:12px;font-weight:500}
 .clients button:hover{border-color:#5b8cff}
 .clients .all{background:#1f2a3c;border-color:#3a4a63;font-weight:600}
+.cookies{margin-top:14px;padding-top:12px;border-top:1px solid #232c3a;font-size:12px;color:#8d99ac}
+.cookies span{display:block;margin-bottom:8px;line-height:1.5}
+.cookies b{color:#e8ecf3}
+.cookies input[type=file]{width:100%;margin-bottom:8px;font-size:12px;color:#8d99ac}
+.cookies button{width:auto;padding:8px 12px;border-radius:10px;background:#161c27;border:1px solid #3a4a63;
+  color:#e8ecf3;font-size:12.5px;font-weight:600}
+.cookies small{display:block;margin-top:8px;color:#8d99ac}
+.cookies small.bad{color:#ff9aa5}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;white-space:pre-wrap}
 </style></head><body>
 <div class="card">
@@ -769,6 +830,13 @@ pre{white-space:pre-wrap;word-break:break-word;background:#0b0e14;border:1px sol
     <button type="button" data-c="web_embedded">web_embedded</button>
     <button type="button" data-c="default,-web">default,-web</button>
     <button type="button" id="all" class="all">Alle testen</button>
+  </div>
+  <div class="cookies">
+    <span>„Sign in to confirm you're not a bot"? Dann eine <b>cookies.txt</b> hochladen
+      (Browser-Erweiterung „Get cookies.txt LOCALLY", Wegwerf-Konto).</span>
+    <input id="ck" type="file" accept=".txt,text/plain">
+    <button type="button" id="ckgo">Cookies speichern</button>
+    <small id="ckinfo"></small>
   </div>
   <pre id="out" hidden></pre>
 </div>
@@ -817,6 +885,25 @@ function testAll(){
   next();
 }
 document.getElementById('all').addEventListener('click',testAll);
+var ckgo=document.getElementById('ckgo'), ckinfo=document.getElementById('ckinfo');
+ckgo.addEventListener('click',function(){
+  var file=document.getElementById('ck').files[0];
+  function say(text,bad){ ckinfo.textContent=text; ckinfo.className=bad?'bad':''; }
+  if(!file){ say('Bitte zuerst eine cookies.txt auswaehlen.',true); return; }
+  var reader=new FileReader();
+  reader.onload=function(){
+    say('lade hoch …');
+    fetch('/cookies',{method:'POST',headers:{'X-CM-Token':pw.value,'content-type':'text/plain'},body:String(reader.result)})
+      .then(function(r){return r.json().then(function(d){return {s:r.status,d:d};});})
+      .then(function(x){
+        if(x.s===200) say('Gespeichert: '+x.d.cookies+' Cookies. Jetzt „Pruefen" klicken.');
+        else say('Fehler: '+(x.d.message||x.s),true);
+      })
+      .catch(function(e){ say('Nicht erreichbar: '+e.message,true); });
+  };
+  reader.onerror=function(){ say('Datei konnte nicht gelesen werden.',true); };
+  reader.readAsText(file);
+});
 pw.addEventListener('keydown',function(e){if(e.key==='Enter')run('');});
 pw.focus();
 </script>
