@@ -7063,6 +7063,8 @@
     '2.6.1': [
       'Neuer Songtext-Stil „Inferno“: Links lodert eine Flammenwand mit aufsteigenden Glutfunken, rechts zucken Blitze durch ein Gewitter – dazwischen fliegen die Wörter von beiden Seiten ein.',
       'Fette Buchstaben mit dicker schwarzer Kontur und Farbverlauf aus Feuer oder Eis (je nach Cover), ein Schlüsselwort mit Schockwelle, Flammen und Blitze im Takt der Musik.',
+      'Theme-Hintergrund „Feuer & Eis“: ein echtes Bild als Hintergrund, langsam fahrend, mit dunklem Schleier hinter der ganzen App. Er hat einen eigenen Code – Einstellungen → Darstellung → Hintergrund.',
+      'Vier weitere Bilder-Hintergründe zur freien Auswahl: Neon-Stadt, Gewitter, Polarlicht und Abendrot – als Vorschau-Karten in den Einstellungen.',
     ],
     '2.6.0': [
       'Der Player schwebt jetzt abgerundet über dem Fensterrand – und lässt sich unter Einstellungen → Darstellung wieder als klassische Leiste zeigen.',
@@ -7363,6 +7365,8 @@
     '2.6.1': [
       'New lyric style “Inferno”: a wall of flames with glowing embers on the left, lightning crackling through a storm on the right – the words fly in from both sides in between.',
       'Chunky letters with a thick black rim and a fire or ice gradient (from the cover), a keyword that lands with a shockwave, flames and lightning pulsing with the music.',
+      'Theme background “Fire & Ice”: a real picture behind the whole app, drifting slowly under a dark veil. It has its own code – Settings → Appearance → Background.',
+      'Four more picture backgrounds to pick freely: Neon city, Thunderstorm, Aurora and Sunset – shown as preview cards in Settings.',
     ],
     '2.6.0': [
       'The player now floats rounded above the window edge – and can be switched back to the classic bar under Settings → Appearance.',
@@ -7790,7 +7794,11 @@
   const BACKGROUNDS = [
     // 2.7: real picture backgrounds ("Theme-Hintergründe"). The picture lives
     // in renderer/assets/backgrounds/; `theme` is the file name.
-    { id: 'fv', label: 'Feuer & Eis', labelEn: 'Fire & Ice', theme: 'fv-fire-ice.svg' },
+    { id: 'fv', label: 'Feuer & Eis', labelEn: 'Fire & Ice', theme: 'fv-fire-ice.png', fallback: 'fv-fire-ice.svg' },
+    { id: 'neon', label: 'Neon-Stadt', labelEn: 'Neon city', theme: 'neon-city.svg' },
+    { id: 'storm', label: 'Gewitter', labelEn: 'Thunderstorm', theme: 'thunderstorm.svg' },
+    { id: 'polar', label: 'Polarlicht', labelEn: 'Aurora', theme: 'polar-light.svg' },
+    { id: 'sunset', label: 'Abendrot', labelEn: 'Sunset', theme: 'sunset-dunes.svg' },
     { id: 'none', label: 'Keiner', labelEn: 'None' },
     { id: 'aurora', label: 'Aurora', labelEn: 'Aurora' },
     { id: 'gradient', label: 'Verlauf', labelEn: 'Gradient' },
@@ -7849,7 +7857,10 @@
     const layer = $('#app-bg');
     if (layer) {
       if (bg && bg.theme) {
-        layer.style.setProperty('--bg-theme', `url("assets/backgrounds/${bg.theme}")`);
+        // A picture plus optional fallback: the browser takes the first file
+        // that loads, so a dropped-in photo wins over the drawn version.
+        const urls = [bg.theme, bg.fallback].filter(Boolean).map((file) => `url("assets/backgrounds/${file}")`);
+        layer.style.setProperty('--bg-theme', urls.join(', '));
         root.dataset.bgTheme = id;
       } else {
         layer.style.removeProperty('--bg-theme');
@@ -7883,15 +7894,23 @@
 
   function backgroundPanelHtml() {
     const active = state.settings.background || 'none';
+    const themes = BACKGROUNDS.filter((bg) => bg.theme);
+    const flats = BACKGROUNDS.filter((bg) => !bg.theme);
+    const themeCard = (bg) => {
+      const locked = lockedTitle('background', bg.id);
+      return `<button class="bg-card ${bg.id === active ? 'active' : ''}${lockedClass('background', bg.id)}" data-bg-id="${bg.id}"${locked ? ` title="${esc(locked)}"` : ''}>
+          <span class="bg-card-img"><img src="assets/backgrounds/${esc(bg.fallback || bg.theme)}" alt="" loading="lazy" /></span>
+          <span class="bg-card-name">${esc(backgroundLabel(bg))}</span>
+        </button>`;
+    };
     return `
         <div class="bg-picker">
           <strong>${t('settings.look.background')}</strong>
-          <div class="radio-tags">${BACKGROUNDS.map(
-            (bg) => {
-              const locked = lockedTitle('background', bg.id);
-              return `<button class="radio-tag ${bg.id === active ? 'active' : ''}${lockedClass('background', bg.id)}" data-bg-id="${bg.id}"${locked ? ` title="${esc(locked)}"` : ''}>${esc(backgroundLabel(bg))}</button>`;
-            }
-          ).join('')}</div>
+          <div class="bg-gallery">${themes.map(themeCard).join('')}</div>
+          <div class="radio-tags">${flats.map((bg) => {
+            const locked = lockedTitle('background', bg.id);
+            return `<button class="radio-tag ${bg.id === active ? 'active' : ''}${lockedClass('background', bg.id)}" data-bg-id="${bg.id}"${locked ? ` title="${esc(locked)}"` : ''}>${esc(backgroundLabel(bg))}</button>`;
+          }).join('')}</div>
         </div>
         <label class="toggle-row advanced-only" style="margin-top:10px">
           <span>
@@ -9360,7 +9379,7 @@
     const item = S.itemCode(answer);
     if (item) {
       setSupporter(S.grant(supporterState(), answer, Date.now()));
-      toast(t('sup.itemUnlocked', { name: esc(itemName(item)) }));
+      toast(t('sup.itemUnlocked', { name: itemName(item) }));
       return true;
     }
     toast(t('sup.wrongCode'));
@@ -9400,7 +9419,7 @@
       return false;
     }
     setSupporter(next);
-    toast(t('sup.itemUnlocked', { name: esc(name) }));
+    toast(t('sup.itemUnlocked', { name }));
     return true;
   }
 
@@ -17960,30 +17979,103 @@
       .join('') || `<span class="plugin-perm low">${t('plg.noPermsChip')}</span>`}</div>`;
   }
 
-  function pluginCard(plugin) {
-    const status = plugin.status;
-    const ready = isPluginReady(plugin);
-    const busy = state.plugins.loading;
-    let line = '';
+  // Plugin overview: every card shows state, name and status at a glance.
+  // File, permissions and settings sit behind one click. Query and filter are
+  // view-only and survive re-renders (open state lives in a Map).
+  const pluginUi = { query: '', filter: 'all', open: new Map() };
 
-    if (plugin.error) {
-      line = `<span class="status-chip warn"><i></i>${t('plg.errorChip')}</span><span class="plugin-detail">${esc(plugin.error)}</span>`;
-    } else if (plugin.enabled && status) {
-      line = `<span class="status-chip ${ready ? 'ok' : 'warn'}"><i></i>${esc(
-        status.text || (ready ? t('plg.ready') : t('plg.notReadyChip'))
-      )}</span>${
-        status.detail
-          ? `<span class="plugin-detail" title="${esc(status.detail)}">${esc(status.detail)}</span>`
-          : ''
-      }`;
-    } else if (plugin.enabled && !plugin.loaded) {
-      line = `<span class="status-chip"><i></i>${t('plg.loadingChip')}</span>`;
+  function pluginProblem(plugin) {
+    return Boolean(plugin && (plugin.error || plugin.manifestError));
+  }
+
+  function pluginCounts(list) {
+    return (list || []).reduce(
+      (counts, plugin) => {
+        counts.all += 1;
+        if (plugin.enabled) counts.on += 1;
+        else counts.off += 1;
+        if (pluginProblem(plugin)) counts.problem += 1;
+        return counts;
+      },
+      { all: 0, on: 0, off: 0, problem: 0 }
+    );
+  }
+
+  function pluginSearchText(plugin) {
+    const permissions = Array.isArray(plugin.permissions) ? plugin.permissions.map((item) => `${item.label} ${item.detail}`) : [];
+    return normKey(
+      [plugin.name, plugin.description, plugin.file, plugin.id, plugin.source && plugin.source.label, ...permissions]
+        .filter(Boolean)
+        .join(' ')
+    );
+  }
+
+  function pluginVisible() {
+    const query = normKey(pluginUi.query);
+    // The “problem” chip disappears once nothing is broken – fall back to all.
+    if (pluginUi.filter === 'problem' && !pluginCounts(state.plugins.list).problem) pluginUi.filter = 'all';
+    const list = (state.plugins.list || []).filter((plugin) => {
+      if (pluginUi.filter === 'on' && !plugin.enabled) return false;
+      if (pluginUi.filter === 'off' && plugin.enabled) return false;
+      if (pluginUi.filter === 'problem' && !pluginProblem(plugin)) return false;
+      return !query || pluginSearchText(plugin).includes(query);
+    });
+    // Overview first: problems, then active plugins, alphabetical inside.
+    return list.sort((a, b) => {
+      const rank = (plugin) => (pluginProblem(plugin) ? 0 : plugin.enabled ? 1 : 2);
+      return rank(a) - rank(b) || String(a.name || a.id).localeCompare(String(b.name || b.id), CMI18n.locale());
+    });
+  }
+
+  function pluginIsOpen(plugin) {
+    if (pluginUi.open.has(plugin.id)) return pluginUi.open.get(plugin.id);
+    if (pluginProblem(plugin)) return true;
+    // The common case is a single plugin – then its details are simply open.
+    return (state.plugins.list || []).length <= 1;
+  }
+
+  function pluginMeta(plugin) {
+    const fields =
+      plugin.enabled && plugin.loaded && plugin.settings && Array.isArray(plugin.settings.fields)
+        ? plugin.settings.fields.length
+        : 0;
+    const perms = Array.isArray(plugin.permissions)
+      ? plugin.permissions.length
+        ? t('plg.metaPerms', { count: plugin.permissions.length })
+        : t('plg.noPermsChip')
+      : t('plg.legacyChip', { version: plugin.api || 2 });
+    return [fields ? t('plg.metaFields', { count: fields }) : '', perms].filter(Boolean).join(' · ');
+  }
+
+  function pluginCard(plugin) {
+    const busy = state.plugins.loading;
+    const ready = isPluginReady(plugin);
+    const problem = pluginProblem(plugin);
+    const detail = plugin.error
+      ? plugin.error
+      : plugin.manifestError
+        ? t('plg.manifestBad', { error: plugin.manifestError })
+        : plugin.enabled && plugin.status && plugin.status.detail
+          ? plugin.status.detail
+          : '';
+
+    let chip;
+    if (problem) {
+      chip = `<span class="status-chip warn"><i></i>${t('plg.errorChip')}</span>`;
+    } else if (plugin.enabled && plugin.status) {
+      chip = `<span class="status-chip ${ready ? 'ok' : 'warn'}"><i></i>${esc(
+        plugin.status.text || (ready ? t('plg.ready') : t('plg.notReadyChip'))
+      )}</span>`;
+    } else if (plugin.enabled) {
+      chip = `<span class="status-chip"><i></i>${t('plg.loadingChip')}</span>`;
+    } else {
+      chip = `<span class="status-chip"><i></i>${t('plg.offChip')}</span>`;
     }
 
-    const flags = (status && status.flags) || {};
+    const flags = (plugin.status && plugin.status.flags) || {};
     const actions =
       plugin.enabled && plugin.loaded
-        ? plugin.actions
+        ? (plugin.actions || [])
             .filter((action) => !action.when || flags[action.when])
             .map(
               (action) =>
@@ -17992,7 +18084,7 @@
                 )}" ${busy ? 'disabled' : ''}>${esc(action.label)}</button>`
             )
             .concat(
-              plugin.links.map(
+              (plugin.links || []).map(
                 (link) =>
                   `<a class="btn ghost small" href="${esc(link.url)}" target="_blank" rel="noreferrer">${esc(
                     link.label
@@ -18003,33 +18095,105 @@
         : '';
 
     return `
-      <div class="plugin-card ${plugin.enabled ? 'on' : ''}">
-        <label class="toggle-row">
-          <span>
-            <strong>${esc(plugin.name)}${
-              plugin.version ? ` <span class="plugin-version">${esc(plugin.version)}</span>` : ''
-            }</strong>
-            ${plugin.description ? `<small>${esc(plugin.description)}</small>` : ''}
-            <small class="plugin-file" title="${esc(plugin.file)}">${esc(plugin.file)}</small>
-            ${pluginPermissionChips(plugin)}
+      <div class="plugin-card ${plugin.enabled ? 'on' : ''} ${problem ? 'problem' : ''}" data-plugin-card="${esc(plugin.id)}">
+        <label class="toggle-row plugin-head">
+          <span class="plugin-lead">
+            <span class="plugin-dot ${problem ? 'warn' : !plugin.enabled ? 'off' : ready ? 'ok' : 'warn'}" aria-hidden="true"></span>
+            <span class="plugin-lead-text">
+              <span class="plugin-title-line">
+                <strong>${esc(plugin.name)}</strong>
+                ${
+                  plugin.version
+                    ? `<span class="plugin-version">${/^v/i.test(String(plugin.version)) ? '' : 'v'}${esc(plugin.version)}</span>`
+                    : ''
+                }
+                ${chip}
+              </span>
+              ${plugin.description ? `<small class="plugin-desc">${esc(plugin.description)}</small>` : ''}
+              ${detail ? `<small class="plugin-note" title="${esc(detail)}">${esc(detail)}</small>` : ''}
+            </span>
           </span>
           <input type="checkbox" data-plugin-toggle="${esc(plugin.id)}" ${plugin.enabled ? 'checked' : ''} ${
             busy ? 'disabled' : ''
-          } />
+          } aria-label="${esc(t('plg.toggleAria', { name: plugin.name }))}" />
         </label>
-        ${line ? `<div class="plugin-status">${line}</div>` : ''}
-        ${actions ? `<div class="row">${actions}</div>` : ''}
-        ${pluginSettingsForm(plugin)}
-        ${pluginPanelsHtml(plugin, 'settings')}
-        ${plugin.enabled && plugin.help ? `<p class="muted small plugin-help">${esc(plugin.help)}</p>` : ''}
-        ${plugin.enabled && plugin.notice ? `<p class="muted small plugin-notice">${esc(plugin.notice)}</p>` : ''}
+        ${actions ? `<div class="plugin-actions row">${actions}</div>` : ''}
+        <details class="plugin-more" data-plugin-more="${esc(plugin.id)}" ${pluginIsOpen(plugin) ? 'open' : ''}>
+          <summary class="plugin-more-summary">
+            <span class="plugin-more-caret" aria-hidden="true"></span>
+            <span>${t('plg.details')}</span>
+            <span class="plugin-more-meta">${esc(pluginMeta(plugin))}</span>
+          </summary>
+          <div class="plugin-more-body">
+            <p class="plugin-path" title="${esc(plugin.file)}"><code>${esc(plugin.file)}</code></p>
+            ${pluginPermissionChips(plugin)}
+            ${pluginSettingsForm(plugin)}
+            ${pluginPanelsHtml(plugin, 'settings')}
+            ${plugin.enabled && plugin.help ? `<p class="muted small plugin-help">${esc(plugin.help)}</p>` : ''}
+            ${plugin.enabled && plugin.notice ? `<p class="muted small plugin-notice">${esc(plugin.notice)}</p>` : ''}
+          </div>
+        </details>
       </div>`;
   }
 
+  function pluginStatsHtml(counts) {
+    return `
+      <span class="plugin-stat ${counts.on ? 'ok' : ''}"><b>${counts.on}</b> ${t('plg.statActive')}</span>
+      <span class="plugin-stat"><b>${counts.all}</b> ${t('plg.statFound')}</span>
+      ${counts.problem ? `<span class="plugin-stat warn"><b>${counts.problem}</b> ${t('plg.statProblem')}</span>` : ''}`;
+  }
+
+  function pluginFilterTags(counts) {
+    return [
+      ['all', 'plg.filterAll', counts.all],
+      ['on', 'plg.filterOn', counts.on],
+      ['off', 'plg.filterOff', counts.off],
+      ['problem', 'plg.filterProblem', counts.problem],
+    ]
+      .filter(([id, key, count]) => id !== 'problem' || count)
+      .map(
+        ([id, key, count]) =>
+          `<button class="radio-tag ${pluginUi.filter === id ? 'active' : ''}" data-plugin-filter="${id}">${t(key)} <span class="plugin-tag-count">${count}</span></button>`
+      )
+      .join('');
+  }
+
+  function pluginCardsHtml() {
+    const list = state.plugins.list || [];
+    if (!list.length) {
+      return `<p class="muted small">${state.plugins.loaded ? t('plg.none') : t('plg.searching')}</p>`;
+    }
+    const shown = pluginVisible();
+    if (!shown.length) {
+      return `<p class="muted small plugin-nohit">${t('plg.noMatch', { query: esc(pluginUi.query.trim()) })}</p>`;
+    }
+    return shown.map(pluginCard).join('');
+  }
+
+  function syncPluginTools() {
+    const counts = pluginCounts(state.plugins.list);
+    const stats = $('#plugin-stats');
+    if (stats) stats.innerHTML = pluginStatsHtml(counts);
+    const tags = $('#plugin-filter-tags');
+    if (tags) tags.innerHTML = pluginFilterTags(counts);
+    const expand = $('#plugin-expand');
+    if (expand) expand.textContent = pluginVisible().every(pluginIsOpen) ? t('plg.collapseAll') : t('plg.expandAll');
+  }
+
+  // Rows-only update: the search field keeps focus and caret while typing.
+  function renderPluginList() {
+    const host = $('#plugin-list');
+    if (!host) return;
+    host.innerHTML = pluginCardsHtml();
+    syncPluginTools();
+  }
+
   function pluginPanel() {
-    const list = state.plugins.list;
+    const list = state.plugins.list || [];
     const dirs = state.plugins.dirs;
     const fullPlugin = matchPlugin();
+    const counts = pluginCounts(list);
+    if (pluginUi.filter === 'problem' && !counts.problem) pluginUi.filter = 'all';
 
     return `
       <div class="panel" id="plugins-panel">
@@ -18051,15 +18215,25 @@
               })}</p>`
             : ''
         }
-        <div class="plugin-list">
-          ${
-            list.length
-              ? list.map(pluginCard).join('')
-              : `<p class="muted small">${
-                  state.plugins.loaded ? t('plg.none') : t('plg.searching')
-                }</p>`
-          }
-        </div>
+        ${
+          list.length
+            ? `<div class="plugin-overview">
+                 <div class="plugin-stats" id="plugin-stats">${pluginStatsHtml(counts)}</div>
+                 <div class="playlist-tools plugin-tools">
+                   <input id="plugin-filter" type="search" placeholder="${t('plg.searchPlaceholder')}" value="${esc(
+                     pluginUi.query
+                   )}" spellcheck="false" aria-label="${t('plg.searchAria')}" />
+                   <div class="radio-tags" id="plugin-filter-tags" role="group" aria-label="${t('plg.filterAria')}">${pluginFilterTags(
+                     counts
+                   )}</div>
+                   <button class="btn ghost small" id="plugin-expand" data-plugin-expand="toggle">${
+                     pluginVisible().every(pluginIsOpen) ? t('plg.collapseAll') : t('plg.expandAll')
+                   }</button>
+                 </div>
+               </div>`
+            : ''
+        }
+        <div class="plugin-list" id="plugin-list">${pluginCardsHtml()}</div>
         ${
           fullPlugin
             ? `<label class="toggle-row" style="margin-top:14px">
@@ -20016,6 +20190,21 @@ ${updatePanel()}
         return;
       }
 
+      const pluginFilter = event.target.closest('[data-plugin-filter]');
+      if (pluginFilter) {
+        pluginUi.filter = pluginFilter.dataset.pluginFilter || 'all';
+        renderPluginList();
+        return;
+      }
+
+      const pluginExpand = event.target.closest('[data-plugin-expand]');
+      if (pluginExpand) {
+        const open = !pluginVisible().every(pluginIsOpen);
+        pluginVisible().forEach((plugin) => pluginUi.open.set(plugin.id, open));
+        renderPluginList();
+        return;
+      }
+
       const pluginGlobal = event.target.closest('[data-plugin-global]');
       if (pluginGlobal) {
         if (pluginGlobal.dataset.pluginGlobal === 'open') {
@@ -20044,6 +20233,11 @@ ${updatePanel()}
     });
 
     $('#view-settings').addEventListener('input', (event) => {
+      if (event.target.id === 'plugin-filter') {
+        pluginUi.query = event.target.value;
+        renderPluginList();
+        return;
+      }
       if (event.target.id === 'opt-bass') setTone(Number(event.target.value), undefined);
       else if (event.target.id === 'opt-treble') setTone(undefined, Number(event.target.value));
       const band = event.target.closest('[data-eq-band]');
@@ -20058,6 +20252,16 @@ ${updatePanel()}
         drawEqCurve();
       }
     });
+
+    // <details> does not bubble its toggle event – capture it on the view.
+    $('#view-settings').addEventListener(
+      'toggle',
+      (event) => {
+        const more = event.target && event.target.closest ? event.target.closest('details[data-plugin-more]') : null;
+        if (more) pluginUi.open.set(more.dataset.pluginMore, more.open);
+      },
+      true
+    );
 
     $('#view-settings').addEventListener('change', async (event) => {
       if (event.target.id === 'opt-language') {

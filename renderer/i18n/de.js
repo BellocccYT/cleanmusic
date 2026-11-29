@@ -1814,6 +1814,24 @@
     'plg.ready': 'Bereit',
     'plg.notReadyChip': 'Nicht bereit',
     'plg.loadingChip': 'Wird geladen …',
+    'plg.offChip': 'Aus',
+    'plg.details': 'Details & Einstellungen',
+    'plg.metaFields': '{count} Einstellungen',
+    'plg.metaPerms': '{count} Berechtigungen',
+    'plg.statActive': 'aktiv',
+    'plg.statFound': 'gefunden',
+    'plg.statProblem': 'Problem',
+    'plg.filterAll': 'Alle',
+    'plg.filterOn': 'Aktiv',
+    'plg.filterOff': 'Aus',
+    'plg.filterProblem': 'Probleme',
+    'plg.searchPlaceholder': 'Plugin suchen …',
+    'plg.searchAria': 'Plugins durchsuchen',
+    'plg.filterAria': 'Plugins filtern',
+    'plg.expandAll': 'Alle ausklappen',
+    'plg.collapseAll': 'Alle einklappen',
+    'plg.noMatch': 'Kein Plugin passt zu „{query}“.',
+    'plg.toggleAria': 'Plugin „{name}“ ein- oder ausschalten',
 
     'dc.title': 'Discord Rich Presence',
     'dc.text':
@@ -1926,7 +1944,7 @@
     'sup.itemIntro':
       '„{label}“ ist ein eigener Theme-Hintergrund mit eigenem Code – nicht der allgemeine Supporter-Code.',
     'sup.itemHint':
-      'Der Code bleibt auf diesem Gerät gespeichert. Tipp: Groß-/Kleinschreibung und Bindestriche sind egal.',
+      'Der Code bleibt auf diesem Gerät gespeichert. Tipp: Groß-/Kleinschreibung und Bindestriche sind egal. Die anderen Bilder-Hintergründe (Neon-Stadt, Gewitter, Polarlicht, Abendrot) sind ohne Code wählbar.',
     'sup.itemWrong': 'Dieser Code passt nicht zu diesem Hintergrund.',
     'sup.itemUnlocked': '„{name}“ ist freigeschaltet.',
     'sup.itemNeedsCode': 'Eigener Code nötig – zum Eingeben anklicken',

@@ -1,0 +1,63 @@
+{
+  "take": {
+    "source": "C:\\Users\\Belloccc\\Documents\\Audioaufzeichnungen\\Aufzeichnung (72).m4a",
+    "imported": "2026-11-28",
+    "master": "marketing/media/voice-de-take1-master.wav",
+    "duration": 30.53,
+    "speechSpan": 25.86,
+    "words": 55,
+    "rateWpm": 108,
+    "loudnessIn": -28.97,
+    "truePeakIn": -6.31,
+    "note": "Ein Take, keine Schnitte. Master: Highpass 80 Hz, -16 LUFS, TP -1.5 dBTP, 48 kHz mono 24 bit. Alle Zeiten hier gelten 1:1 für den Master (kein Vorlauf abgeschnitten)."
+  },
+
+  "lines": [
+    { "n": 1, "in": 0.42, "out": 2.60, "text": "Deine Musik liegt über fünf Apps verteilt." },
+    { "n": 2, "in": 3.46, "out": 5.28, "text": "CleanMusic sammelt sie an einem Ort." },
+    { "n": 3, "in": 5.92, "out": 9.38, "text": "Offizielle Web-Player, deine eigenen Dateien und Radio." },
+    { "n": 4, "in": 10.28, "out": 12.78, "text": "Alles in einem Fenster." },
+    { "n": 5, "in": 13.44, "out": 19.62, "text": "Und für Videos: freie Musik mit Lizenz und fertigem Credit, direkt zum Kopieren." },
+    { "n": 6, "in": 20.58, "out": 24.66, "text": "Für Streams: Overlays und Songwünsche, wenn du willst." },
+    { "n": 7, "in": 25.74, "out": 29.68, "text": "Kostenlos, kein Konto wird benötigt, Link in der Bio." }
+  ],
+
+  "pauses": [0.86, 0.64, 0.90, 0.66, 0.96, 1.08],
+
+  "shots": [
+    { "id": "hook", "in": 0.00, "out": 2.75, "line": 1, "picture": "Vollbild-Player, Platte dreht, langsamer Push-in", "overlay": "5 Apps." },
+    { "id": "hook2", "in": 2.75, "out": 3.40, "line": 1, "picture": "harter Schnitt, gleiche Einstellung, 1,15x groesser", "overlay": "1 Fenster." },
+    { "id": "home", "in": 3.40, "out": 5.86, "line": 2, "picture": "Startseite, ruhiger Zoom auf 'Neu für dich'", "overlay": "CleanMusic" },
+    { "id": "rail", "in": 5.86, "out": 7.30, "line": 3, "picture": "Dienstleiste scrollt durch", "overlay": "Offizielle Web-Player" },
+    { "id": "local", "in": 7.30, "out": 9.90, "line": 3, "picture": "lokale Musikliste, kurzer Push-in", "overlay": "Dateien · Radio" },
+    { "id": "player", "in": 9.90, "out": 13.40, "line": 4, "picture": "Punch-in auf laufenden Titel: Cover, Titel, Artist", "overlay": null },
+    { "id": "cutter", "in": 13.40, "out": 16.15, "line": 5, "picture": "Cutter-Modus, Titel mit Lizenz-Chips, Wellenform", "overlay": "Freie Musik" },
+    { "id": "license", "in": 16.15, "out": 18.60, "line": 5, "picture": "Nahaufnahme Lizenz-Badge + Credit-Zeile", "overlay": "CC BY 4.0 · Credit" },
+    { "id": "copy", "in": 18.60, "out": 20.50, "line": 5, "picture": "Klick auf 'Credit kopieren', Toast erscheint", "overlay": "fertig zum Einfuegen" },
+    { "id": "overlay", "in": 20.50, "out": 22.20, "line": 6, "picture": "OBS-Overlay-Karte, neutraler Hintergrund", "overlay": "Fuer Streams" },
+    { "id": "styles", "in": 22.20, "out": 24.80, "line": 6, "picture": "Stil-Raster, zweimal wechseln, Chat-Wunsch daneben", "overlay": "optional" },
+    { "id": "cta", "in": 24.80, "out": 30.53, "line": 7, "picture": "Logo, URL, Inoffiziell-Hinweis klein", "overlay": "Kostenlos · ohne Konto" }
+  ],
+
+  "captions": [
+    { "in": 0.42, "text": "Deine Musik liegt" },
+    { "in": 1.29, "text": "über fünf Apps verteilt." },
+    { "in": 3.46, "text": "CleanMusic sammelt sie" },
+    { "in": 4.47, "text": "an einem Ort." },
+    { "in": 5.92, "text": "Offizielle Web-Player," },
+    { "in": 7.26, "text": "deine eigenen Dateien" },
+    { "in": 8.37, "text": "und Radio." },
+    { "in": 10.28, "text": "Alles in einem Fenster." },
+    { "in": 13.44, "text": "Und für Videos:" },
+    { "in": 14.55, "text": "freie Musik mit Lizenz" },
+    { "in": 16.97, "text": "und fertigem Credit," },
+    { "in": 18.66, "text": "direkt zum Kopieren." },
+    { "in": 20.58, "text": "Für Streams:" },
+    { "in": 22.20, "text": "Overlays und Songwünsche," },
+    { "in": 24.30, "text": "wenn du willst." },
+    { "in": 25.74, "text": "Kostenlos," },
+    { "in": 26.74, "text": "kein Konto wird benötigt." },
+    { "in": 28.06, "text": "Link in der Bio." },
+    { "in": 29.90, "text": null }
+  ]
+}

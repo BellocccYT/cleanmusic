@@ -3060,6 +3060,39 @@ function createMainWindow() {
                 const applied = Boolean(card() && card().classList.contains('active') && !card().classList.contains('extra-locked'));
                 const allOpen = !cm.extraLocked('lyricsEffect', 'neon') && !cm.extraLocked('background', 'lava');
 
+                // 2.7: a theme background has its own code – the public code and
+                // the trial keep it closed, the right code applies it.
+                cm.openSettings('look');
+                await wait(150);
+                const fvChip = q('#view-settings [data-bg-id="fv"]');
+                const fvLocked = Boolean(fvChip && fvChip.classList.contains('extra-locked')) && cm.extraLocked('background', 'fv');
+                fvChip.click();
+                await wait(180);
+                const fvDialog = !q('#dialog').hidden && q('#dialog-title').textContent === 'Code für diesen Hintergrund' && /Feuer & Eis/.test(q('#dialog-text').textContent);
+                q('#dialog-input').value = 'falsch';
+                q('#dialog-form').requestSubmit();
+                await wait(150);
+                const fvWrong = cm.extraLocked('background', 'fv') && cm.supporterExtras().background !== 'fv';
+                q('#view-settings [data-bg-id="fv"]').click();
+                await wait(150);
+                q('#dialog-input').value = 'fv-fire-ice';
+                q('#dialog-form').requestSubmit();
+                await wait(220);
+                const fvThemeVar = (q('#app-bg').style.getPropertyValue('--bg-theme') || '');
+                const fvOn = !cm.extraLocked('background', 'fv') && cm.supporterExtras().background === 'fv' &&
+                  document.documentElement.dataset.bg === 'fv' && document.documentElement.dataset.bgTheme === 'fv' &&
+                  fvThemeVar.includes('fv-fire-ice.svg');
+                // 2.7: the picture picker is a gallery; the other four are free.
+                const gallery = q('#view-settings .bg-gallery');
+                const cards = gallery ? gallery.querySelectorAll('[data-bg-id]').length : 0;
+                const images = gallery ? gallery.querySelectorAll('img').length : 0;
+                q('#view-settings [data-bg-id="neon"]').click();
+                await wait(200);
+                const neonOn = cm.supporterExtras().background === 'neon' && document.documentElement.dataset.bg === 'neon' &&
+                  !cm.extraLocked('background', 'neon');
+                cm.supporterExtras({ background: extrasBefore.background === 'custom' ? 'none' : extrasBefore.background });
+                const themeBg = { locked: fvLocked, dialog: fvDialog, wrong: fvWrong, on: fvOn, var: fvThemeVar, cards, images, neonOn };
+
                 // Ko-fi hint: never in the smoke run, needs 10 h, once in 30 days, "Nicht mehr zeigen" sticks.
                 cm.kofiHintReset();
                 const hint = {
@@ -3082,12 +3115,14 @@ function createMainWindow() {
                 ['theme', 'lyricsEffect', 'vizStyle'].forEach((key) => { if (extrasNow[key] !== extrasBefore[key]) restore[key] = extrasBefore[key]; });
                 cm.supporterExtras(restore);
                 cm.supporterSet(before);
-                return { fresh, trialMarked, trialOpen, reset, once, marked, freeOpen, navOk, navDialog, dialogOk, wrongLocked, how: after.how, applied, allOpen, hint };
+                return { fresh, trialMarked, trialOpen, reset, once, marked, freeOpen, navOk, navDialog, dialogOk, wrongLocked, how: after.how, applied, allOpen, themeBg, hint };
               })()
             `);
             const h = sup.hint || {};
+            const tb = sup.themeBg || {};
             const supOk = sup.fresh && sup.trialMarked && sup.trialOpen && sup.reset && sup.once && sup.marked && sup.freeOpen &&
               sup.navOk && sup.navDialog && sup.dialogOk && sup.wrongLocked && sup.how === 'code' && sup.applied && sup.allOpen &&
+              tb.locked && tb.dialog && tb.wrong && tb.on && tb.cards === 5 && tb.images === 5 && tb.neonOn &&
               h.smoke === false && h.under === false && h.shown === true && h.card && h.closed && h.again === false && h.month === true && h.off;
             if (!supOk) throw new Error(JSON.stringify(sup));
             console.log('SMOKE_SUPPORTER:', JSON.stringify(sup));
@@ -3561,8 +3596,8 @@ function createMainWindow() {
               s && s.stageMode && s.fills && s.words > 0 && s.big > (name === 'chat' ? 0.05 : 0.12) &&
               (name === 'lyricvideo' || (s.frames >= 1 && s.chunks >= 2)) &&
               (name !== 'cinema' || s.spectrum);
-            // 2.3.1: nineteen motion styles; every style the app reports must pass.
-            const names = ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss'];
+            // 2.3.1: twenty motion styles; every style the app reports must pass.
+            const names = ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno'];
             const broken = Array.from(new Set(names.concat(Object.keys(styles)))).filter((name) => !styleOk(name, styles[name]));
             const castOk = stage.cast && stage.cast.count === 2 && stage.cast.images === 2 && stage.cast.behind && stage.cast.motion;
             if (broken.length || !(stage.idleOpacity < 0.05 && stage.activeOpacity > 0.95) || stage.plainEffectStage || !castOk) {
@@ -3581,9 +3616,9 @@ function createMainWindow() {
           // Effect picker: images for every motion style, one click applies it.
           try {
             const picker = await mainWindow.webContents.executeJavaScript('window.CleanMusic.lyricsPickerTest()');
-            if (!(picker && picker.open && picker.cards === 19 && picker.images === 19 && picker.loaded === 19 && picker.applied === 'poster' && picker.closed &&
+            if (!(picker && picker.open && picker.cards === 20 && picker.images === 20 && picker.loaded === 20 && picker.applied === 'poster' && picker.closed &&
               picker.categories && picker.categories.groups === 4 && picker.categories.night === 5 && picker.categories.nightHasCinema &&
-              picker.categories.basicHidden && picker.categories.basicOnly && picker.categories.all === 19)) {
+              picker.categories.basicHidden && picker.categories.basicOnly && picker.categories.all === 20)) {
               throw new Error(JSON.stringify(picker));
             }
             console.log('SMOKE_LYRIC_PICKER:', JSON.stringify(picker));
@@ -4047,10 +4082,43 @@ function createMainWindow() {
               const syntheticDrop = await window.cm.pluginImportDropped(
                 new File(['test'], 'synthetic-plugin.js', { type: 'text/javascript' })
               );
+              // The plugin list is an overview: counts, search, filters and a
+              // details toggle per card (all view-only).
+              const input = document.querySelector('#plugin-filter');
+              const expand = document.querySelector('[data-plugin-expand]');
+              const cards = document.querySelectorAll('#plugin-list .plugin-card').length;
+              let filtered = null;
+              let cleared = null;
+              if (input) {
+                input.value = 'zzz-kein-plugin';
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+                filtered = Boolean(document.querySelector('#plugin-list .plugin-nohit'));
+                input.value = '';
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+                cleared = document.querySelectorAll('#plugin-list .plugin-card').length === cards;
+              }
+              let details = null;
+              if (expand && cards) {
+                const state = () => [...document.querySelectorAll('#plugin-list details[data-plugin-more]')].map((d) => d.open);
+                const before = state();
+                expand.click();
+                const after = state();
+                details = before.length > 0 && before.join(',') !== after.join(',');
+                expand.click();
+              }
+              const overview = {
+                cards,
+                stats: document.querySelectorAll('#plugin-stats .plugin-stat').length,
+                filters: document.querySelectorAll('#plugin-filter-tags [data-plugin-filter]').length,
+                filtered,
+                cleared,
+                togglesDetails: details,
+              };
               return {
                 addButton: Boolean(document.querySelector('[data-plugin-global="add"]')),
                 dropTarget: Boolean(document.querySelector('#plugins-panel')),
                 rejectsUnselectedFile: Boolean(syntheticDrop && syntheticDrop.error),
+                overview,
               };
             })()
           `);

@@ -640,6 +640,13 @@ ihre eigenen Optionen; die Tab-Leiste bleibt beim Scrollen oben stehen.
   Optional ein eigenes MP4/WebM/GIF (max. 300 MB); es bleibt am ursprünglichen Speicherort, wird
   stumm abgespielt und nie in die Musik-Audio-Kette geleitet. Animationen pausieren im Hintergrund,
   bei „Bewegung aus“, `prefers-reduced-motion` und optional im Akkubetrieb.
+- **Theme-Hintergründe (Bild):** fünf echte Bilder hinter der ganzen App, langsam fahrend und von
+  einem dunklen Schleier gedämpft, damit Listen lesbar bleiben. In *Einstellungen → Darstellung →
+  Hintergrund* als Vorschau-Karten: „Feuer & Eis“ (Flammenwand links, Plasma und Blitze rechts, ohne
+  Schriftzug – eigener Code `FV-FIRE-ICE`, nicht der allgemeine Supporter-Code), dazu „Neon-Stadt“,
+  „Gewitter“, „Polarlicht“ und „Abendrot“ frei wählbar. Nichts wird erzwungen: Standard bleibt „Keiner“.
+  Die Vektorgrafiken liegen in `renderer/assets/backgrounds/` und entstehen mit
+  `node tools/make-backgrounds.js` neu.
 
 ### Handy-Fernbedienung, Mini-Player & Windows
 
