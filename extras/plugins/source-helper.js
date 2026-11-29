@@ -204,30 +204,44 @@ function normalizeHeaders(raw) {
   return out;
 }
 
+const BOT_PATTERN = /sign in to confirm|not a bot|bot check|confirm you.re not a bot/i;
+
+/**
+ * Holt die Audio-URL zu einer Video-ID.
+ *
+ * Die Bot-Prüfung von YouTube flackert: dieselbe IP wird mal abgewiesen und
+ * Sekunden später durchgelassen. Deshalb wird hier mehrfach probiert:
+ *   1. wie eingestellt
+ *   2. nach kurzer Pause nochmal (fängt das Flackern)
+ *   3. ohne Web-Client (`default,-web`), wenn nichts fest eingestellt ist
+ */
 async function resolveStream(bin, refId) {
   if (!ID_RE.test(String(refId || ''))) throw new Error('Ungültige Referenz.');
   const url = `https://www.youtube.com/watch?v=${refId}`;
-  const run = async () => {
-    const out = await ytdlp(bin, [...ytdlpBase(), '-f', AUDIO_FORMAT, '-J', url]);
-    return streamFromInfo(JSON.parse(out), refId);
-  };
+  const configured = clientArgs;
+  const run = async () =>
+    streamFromInfo(JSON.parse(await ytdlp(bin, [...ytdlpBase(), '-f', AUDIO_FORMAT, '-J', url])), refId);
+
+  let lastError = null;
   try {
-    return await run();
-  } catch (error) {
-    const text = String((error && error.message) || error);
-    // „Sign in to confirm you're not a bot“ kommt vom Web-Client. Ist kein
-    // Client fest eingestellt, einmal ohne ihn probieren – das rettet viele
-    // Cloud-IPs, ohne dass jemand etwas konfigurieren muss.
-    if (clientArgs.length === 0 && /sign in to confirm|not a bot|bot check/i.test(text)) {
-      const previous = clientArgs;
-      setYoutubeClient('default,-web');
+    for (let step = 0; step < 3; step += 1) {
       try {
+        if (step === 1) await new Promise((resolve) => setTimeout(resolve, 1200));
+        if (step === 2) {
+          if (configured.length) break;
+          setYoutubeClient('default,-web');
+          await new Promise((resolve) => setTimeout(resolve, 500));
+        }
         return await run();
-      } finally {
-        clientArgs = previous;
+      } catch (error) {
+        lastError = error;
+        const text = String((error && error.message) || error);
+        if (!BOT_PATTERN.test(text)) throw error;
       }
     }
-    throw error;
+    throw lastError || new Error('Nicht abspielbar.');
+  } finally {
+    clientArgs = configured;
   }
 }
 
