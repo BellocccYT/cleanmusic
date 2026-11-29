@@ -245,6 +245,48 @@ async function resolveStream(bin, refId) {
   }
 }
 
+/** Holt die ersten 64 KB einer Stream-URL – so wie es /stream später tut. */
+function probeMedia(stream, hop = 0) {
+  return new Promise((resolve) => {
+    let target;
+    try {
+      target = new URL(stream.url);
+    } catch {
+      resolve({ ok: false, error: 'Ungültige Stream-URL.' });
+      return;
+    }
+    const client = target.protocol === 'http:' ? http : https;
+    const headers = { ...(stream.headers || {}), range: 'bytes=0-65535' };
+    const req = client.get(target, { headers }, (res) => {
+      if ([301, 302, 303, 307, 308].includes(res.statusCode) && res.headers.location && hop < 3) {
+        res.resume();
+        resolve(probeMedia({ ...stream, url: new URL(res.headers.location, target).toString() }, hop + 1));
+        return;
+      }
+      let bytes = 0;
+      res.on('data', (chunk) => {
+        bytes += chunk.length;
+        if (bytes > 200000) res.destroy();
+      });
+      const done = () =>
+        resolve({
+          ok: res.statusCode >= 200 && res.statusCode < 300 && bytes > 1000,
+          status: res.statusCode,
+          bytes,
+          type: res.headers['content-type'] || '',
+        });
+      res.on('end', done);
+      res.on('close', done);
+      res.on('error', (error) => resolve({ ok: false, status: res.statusCode, bytes, error: String(error.message || error) }));
+    });
+    req.on('error', (error) => resolve({ ok: false, error: String(error.message || error) }));
+    req.setTimeout(20000, () => {
+      req.destroy();
+      resolve({ ok: false, error: 'Zeitüberschreitung beim Ton.' });
+    });
+  });
+}
+
 // ---------------------------------------------------------------------------
 // HTTP-Dienst
 
@@ -547,9 +589,13 @@ function createHelperServer(options = {}) {
             cache.clear(); // sonst liefert die 5-Minuten-Ablage das alte Ergebnis
           }
           report.client = wanted || (clientArgs.length ? 'custom' : 'default');
+          const ref = String(url.searchParams.get('ref') || '5NV6Rdv1a3I');
           try {
-            const stream = await getStream(String(url.searchParams.get('ref') || '5NV6Rdv1a3I'));
+            const stream = await getStream(ref);
             report.resolve = { ok: true, host: new URL(stream.url).host, duration: stream.duration };
+            // Wichtig: die eigentlichen Bytes müssen AUCH durchkommen. Eine
+            // gültige URL heißt noch nicht, dass die IP sie laden darf.
+            report.media = await probeMedia(stream);
           } catch (error) {
             report.resolve = { ok: false, error: String(error.message || error).slice(0, 900) };
           } finally {
