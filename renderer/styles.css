@@ -1390,6 +1390,15 @@ h3 {
   box-shadow: inset 2px 0 0 var(--accent);
 }
 
+.song-row.selected {
+  background: rgba(var(--accent-rgb), 0.16);
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.5);
+}
+
+.song-row.selected:hover {
+  background: rgba(var(--accent-rgb), 0.2);
+}
+
 .song-art {
   width: 44px;
   height: 44px;
@@ -2457,6 +2466,51 @@ input[type="range"]:hover::-webkit-slider-thumb {
   visibility: visible;
   transform: translate(-50%, 0);
   pointer-events: auto;
+}
+
+/* Multi-select bar above the player. */
+.selection-bar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--player-space) + 14px);
+  transform: translateX(-50%);
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(760px, 92vw);
+  padding: 8px 10px 8px 14px;
+  border-radius: 12px;
+  background: rgba(var(--panel-rgb), 0.98);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+}
+
+.selection-bar[hidden] {
+  display: none;
+}
+
+.sel-count {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  white-space: nowrap;
+  margin-right: 2px;
+}
+
+@media (max-width: 720px) {
+  .selection-bar {
+    left: 10px;
+    right: 10px;
+    transform: none;
+    max-width: none;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .sel-count {
+    width: 100%;
+    text-align: center;
+  }
 }
 
 /* Small screens ---------------------------------------------------- */

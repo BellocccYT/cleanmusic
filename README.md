@@ -240,6 +240,10 @@ Wunsch **nach Ordner**.
   Entfernen folgen der angezeigten Reihenfolge, Drag & Drop gilt für die eigene
   Reihenfolge ohne Suche. Auch die **Favoriten** lassen sich so durchsuchen und
   sortieren.
+- **Mehrfachauswahl:** **Strg/Cmd + Klick** wählt mehrere Titel aus,
+  **Shift + Klick** einen ganzen Bereich. Unten erscheint eine Leiste mit
+  *Abspielen*, *Zur Warteschlange*, *Zur Playlist* und *Zu Favoriten*; Esc hebt
+  die Auswahl auf.
 - **Verlauf & Zuletzt gehört:** Die Startseite zeigt die zuletzt gehörten Titel
   zum direkten Weiterspielen; **Bibliothek → Verlauf** enthält alles Gehörte
   (nur auf diesem Gerät), mit Suche, „Alle abspielen“, Shuffle und Löschen nach

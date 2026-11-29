@@ -303,6 +303,7 @@
     favSort: 'custom', // custom | added | title | artist – view only
     historyQuery: '', // search inside the listening history (not stored)
     queueQuery: '',   // search inside the queue (not stored)
+    selection: { listKey: '', ids: new Set(), anchor: -1 }, // multi-select in song lists
     showRemaining: false, // player time shows time left instead of total duration
     playlistQuery: '', // search inside the open playlist (not stored)
     creator: {
@@ -1553,13 +1554,14 @@
 
   function songRow(entry, index, listKey, options = {}) {
     const playing = isPlayingId(entry.id);
+    const selected = isSelected(listKey, entry.id);
     const sub =
       [entry.artist, entry.album].filter(Boolean).join(' · ') ||
       (entry.kind === 'local' ? entry.dir || t('row.localFile') : entry.meta || '');
     const searchable = entry.kind !== 'radio' && entry.kind !== 'stream';
 
     return `
-      <div class="song-row ${playing ? 'playing' : ''} ${options.handle ? 'has-handle' : ''}"
+      <div class="song-row ${playing ? 'playing' : ''} ${selected ? 'selected' : ''} ${options.handle ? 'has-handle' : ''}"
         data-list="${esc(listKey)}" data-index="${index}" data-track-id="${esc(entry.id)}"
         role="button" tabindex="0" draggable="true">
         ${options.handle ? `<span class="drag-handle" title="${t('row.dragToSort')}">${ICONS.grip}</span>` : ''}
@@ -2773,6 +2775,106 @@
     writeJSON(STORAGE.session, {});
     renderHomeSession();
     toast(t('session.dismissed'));
+  }
+
+  // Multi-select in song lists (Ctrl/Cmd+click, Shift+click for a range).
+  function selectionEntries() {
+    if (!state.selection.listKey || !state.selection.ids.size) return [];
+    return listEntries(state.selection.listKey).filter((entry) => entry && state.selection.ids.has(entry.id));
+  }
+
+  function isSelected(listKey, id) {
+    return state.selection.listKey === listKey && state.selection.ids.has(id);
+  }
+
+  function clearSelection() {
+    state.selection = { listKey: '', ids: new Set(), anchor: -1 };
+    paintSelection();
+    renderSelectionBar();
+  }
+
+  function paintSelection() {
+    $$('#content .song-row[data-track-id]').forEach((row) => {
+      row.classList.toggle(
+        'selected',
+        state.selection.listKey === row.dataset.list && state.selection.ids.has(row.dataset.trackId)
+      );
+    });
+  }
+
+  function renderSelectionBar() {
+    const bar = $('#selection-bar');
+    if (!bar) return;
+    const entries = selectionEntries();
+    if (!entries.length) {
+      bar.hidden = true;
+      bar.innerHTML = '';
+      return;
+    }
+    bar.hidden = false;
+    bar.innerHTML = `
+      <span class="sel-count">${t('sel.count', { count: entries.length })}</span>
+      <button class="btn ghost small" data-sel-action="play">${ICONS.play} ${t('sel.play')}</button>
+      <button class="btn ghost small" data-sel-action="queue">${ICONS.queueNext} ${t('sel.queue')}</button>
+      <button class="btn ghost small" data-sel-action="playlist">${ICONS.plus} ${t('sel.playlist')}</button>
+      <button class="btn ghost small" data-sel-action="favorite">${ICONS.heart} ${t('sel.favorite')}</button>
+      <button class="icon-btn" data-sel-action="clear" title="${t('sel.clear')}">${ICONS.close}</button>`;
+  }
+
+  function selectRow(listKey, index, entry, event) {
+    const selection = state.selection;
+    if (event.shiftKey && selection.listKey === listKey && selection.anchor >= 0) {
+      const list = listEntries(listKey);
+      const from = Math.min(selection.anchor, index);
+      const to = Math.max(selection.anchor, index);
+      const ids = new Set();
+      for (let i = from; i <= to; i += 1) if (list[i]) ids.add(list[i].id);
+      selection.ids = ids;
+    } else if (event.ctrlKey || event.metaKey) {
+      if (selection.listKey !== listKey) {
+        selection.listKey = listKey;
+        selection.ids = new Set();
+      }
+      if (selection.ids.has(entry.id)) selection.ids.delete(entry.id);
+      else selection.ids.add(entry.id);
+      selection.anchor = index;
+    } else {
+      selection.listKey = listKey;
+      selection.ids = new Set([entry.id]);
+      selection.anchor = index;
+    }
+    paintSelection();
+    renderSelectionBar();
+  }
+
+  function playSelection() {
+    const entries = selectionEntries();
+    if (!entries.length) return;
+    const items = entries.map((entry) => queueCopy(entry));
+    state.queue = queueSlice.replace(items, 0, 'selection', { shuffleBase: null });
+    clearSelection();
+    playFromQueue(0);
+  }
+
+  function queueSelection() {
+    const entries = selectionEntries();
+    if (!entries.length) return;
+    enqueue(entries, 'end');
+    clearSelection();
+  }
+
+  function favoriteSelection() {
+    const entries = selectionEntries();
+    if (!entries.length) return;
+    const add = CMCollection.fresh(state.collection.favorites, entries.map((entry) => storable(entry)));
+    if (add.length) {
+      state.collection.favorites = add.concat(state.collection.favorites);
+      onCollectionChanged({ favorites: true });
+      toast(t('sel.addedFavorites', { count: add.length }));
+    } else {
+      toast(t('sel.alreadyFavorites'));
+    }
+    clearSelection();
   }
 
   function renderHomeRediscover() {
@@ -4084,6 +4186,7 @@
   function openPlaylist(id) {
     const playlist = playlistById(id);
     if (!playlist) return;
+    if (state.selection.ids.size) clearSelection();
     if (state.currentPlaylist !== id) state.playlistQuery = '';
     state.currentPlaylist = id;
     if (playlist.smart && RECIPES.needsRefresh(playlist.smart, 'open')) {
@@ -8337,6 +8440,7 @@
     const name = primaryArtist(raw) || raw;
     const deezerId = Number(query && query.deezerId) || 0;
     if (!name && !deezerId) return;
+    if (state.selection.ids.size) clearSelection();
     const from = state.view === 'artist' ? (state.artistPage && state.artistPage.from) || 'home' : state.view;
     state.artistPage = { name, deezerId, data: null, loading: true, error: null, album: null, from };
     if (state.fullscreen) closeFullscreen();
@@ -8471,6 +8575,7 @@
   async function openArtistAlbum(id) {
     const page = state.artistPage;
     if (!page || !page.data || !bridge.albumTracks) return;
+    if (state.selection.ids.size) clearSelection();
     page.album = { id, title: t('artist.albumLoading'), tracks: [] };
     renderArtist();
     let result;
@@ -17662,6 +17767,7 @@ ${updatePanel()}
   function showView(name) {
     if (name === 'service' && !state.currentService) name = 'home';
     if (name === 'playlist' && !playlistById(state.currentPlaylist)) name = 'favorites';
+    if (name !== state.view && state.selection.ids.size) clearSelection();
     state.view = name;
     if (name !== 'creator') previewStop();
     hideMenus();
@@ -17998,6 +18104,34 @@ ${updatePanel()}
     });
   }
 
+  function wireSelection() {
+    const bar = $('#selection-bar');
+    if (!bar) return;
+    bar.addEventListener('click', (event) => {
+      const action = event.target.closest('[data-sel-action]');
+      if (!action) return;
+      switch (action.dataset.selAction) {
+        case 'play':
+          playSelection();
+          return;
+        case 'queue':
+          queueSelection();
+          return;
+        case 'playlist':
+          openAddMenu(action, selectionEntries());
+          return;
+        case 'favorite':
+          favoriteSelection();
+          return;
+        case 'clear':
+          clearSelection();
+          return;
+        default:
+          return;
+      }
+    });
+  }
+
   function updateExternalButton() {
     const button = $('#btn-open-external');
     const service = serviceById(state.currentService);
@@ -18200,6 +18334,17 @@ ${updatePanel()}
     const entry = entryAt(key, index);
     if (!entry) return;
 
+    // Ctrl/Cmd/Shift+click selects several titles instead of playing one.
+    if (
+      (event.ctrlKey || event.metaKey || event.shiftKey) &&
+      row.classList.contains('song-row') &&
+      !event.target.closest('[data-act]')
+    ) {
+      event.preventDefault();
+      selectRow(key, index, entry, event);
+      return;
+    }
+
     const act = event.target.closest('[data-act]');
     const action = act && row.contains(act) ? act.dataset.act : 'play';
     if (action !== 'add' && action !== 'services') hideMenus();
@@ -18264,6 +18409,11 @@ ${updatePanel()}
         focusSearch();
       }
       if (event.key === 'Escape') {
+        if (state.selection.ids.size) {
+          clearSelection();
+          hideMenus();
+          return;
+        }
         hideServiceBanner();
         hideMenus();
         if (queuePanelOpen) toggleQueuePanel(false);
@@ -19781,6 +19931,7 @@ ${updatePanel()}
     wireNavLayout();
     wireUpdateNotice();
     wireCommandPalette();
+    wireSelection();
     wirePlayer();
     wireQueuePanel();
     wireOnboarding();

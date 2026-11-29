@@ -462,6 +462,15 @@
     'session.at': 'at {time}',
     'session.dismiss': 'Discard session',
     'session.dismissed': 'Last session discarded.',
+
+    'sel.count': '{count} selected',
+    'sel.play': 'Play',
+    'sel.queue': 'Add to queue',
+    'sel.playlist': 'Add to playlist',
+    'sel.favorite': 'Add to favourites',
+    'sel.clear': 'Clear selection',
+    'sel.addedFavorites': '{count} added to favourites.',
+    'sel.alreadyFavorites': 'These tracks are already in your favourites.',
     'fav.filterRadio': 'Radio · {count}',
     'fav.summary':
       '{tracks} tracks · {radio} stations – mixed from previews, plugin sources, local files and radio.',

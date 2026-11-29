@@ -1716,6 +1716,22 @@ function createMainWindow() {
               const favRows = document.querySelectorAll('#view-favorites .song-list .song-row').length;
               const favCount = (document.querySelector('#fav-count') || {}).textContent || '';
               const favTitle = (document.querySelector('#view-favorites .song-title') || {}).textContent || '';
+              const selRows = Array.from(document.querySelectorAll('#view-favorites .song-row')).filter(
+                (row) => !(row.dataset.trackId || '').startsWith('radio:')
+              ).slice(0, 2);
+              selRows.forEach((row) =>
+                row.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true }))
+              );
+              await wait(100);
+              const selectionBar = document.querySelector('#selection-bar');
+              const selectionVisible = Boolean(selectionBar && !selectionBar.hidden);
+              const selectionText = selectionBar ? selectionBar.textContent : '';
+              const selectionQueue = selectionBar
+                ? selectionBar.querySelector('[data-sel-action="queue"]')
+                : null;
+              if (selectionQueue) selectionQueue.click();
+              await wait(160);
+              const selectionCleared = Boolean(selectionBar && selectionBar.hidden);
               if (favTitle) {
                 cm.search(favTitle);
                 await wait(220);
@@ -1744,6 +1760,9 @@ function createMainWindow() {
                 favorites: st.favorites,
                 favRows,
                 favCount,
+                selectionVisible,
+                selectionText,
+                selectionCleared,
                 searchLocal,
                 historyRows,
                 historyFiltered,
@@ -1797,6 +1816,9 @@ function createMainWindow() {
             !libraryResult.session.saved ||
             libraryResult.session.index !== 1 ||
             !libraryResult.session.card ||
+            !libraryResult.selectionVisible ||
+            !libraryResult.selectionText.includes('ausgewählt') ||
+            !libraryResult.selectionCleared ||
             !libraryResult.homePlaylists
           ) {
             console.error('SMOKE_PLAYLIST_EXTRA_FAIL: ' + JSON.stringify(libraryResult));

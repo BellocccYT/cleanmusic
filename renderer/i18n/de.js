@@ -463,6 +463,15 @@
     'session.at': 'bei {time}',
     'session.dismiss': 'Sitzung verwerfen',
     'session.dismissed': 'Letzte Sitzung verworfen.',
+
+    'sel.count': '{count} ausgewählt',
+    'sel.play': 'Abspielen',
+    'sel.queue': 'Zur Warteschlange',
+    'sel.playlist': 'Zur Playlist',
+    'sel.favorite': 'Zu Favoriten',
+    'sel.clear': 'Auswahl aufheben',
+    'sel.addedFavorites': '{count} zu den Favoriten hinzugefügt.',
+    'sel.alreadyFavorites': 'Diese Titel sind schon in deinen Favoriten.',
     'fav.filterRadio': 'Radio · {count}',
     'fav.summary':
       '{tracks} Titel · {radio} Sender – gemischt aus Vorschauen, Plugin-Quellen, lokalen Dateien und Radio.',
