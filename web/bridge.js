@@ -712,8 +712,7 @@
     return body;
   }
 
-  function helperPlugin() {
-    if (!helper.ready) return null;
+  function helperPlugin() {    if (!helper.ready) return null;
     return {
       id: 'helper',
       file: 'helper.json',
@@ -753,6 +752,15 @@
   function helperList() {
     const plugin = helperPlugin();
     return { dirs: [], plugins: plugin ? [plugin] : [] };
+  }
+
+  // Fehler des Helfers sichtbar machen, statt still auf die Vorschau zu fallen.
+  let lastHelperNotice = '';
+  function noteHelperError(message) {
+    const text = String(message || '').trim();
+    if (!text || text === lastHelperNotice) return;
+    lastHelperNotice = text;
+    toast(`Helfer: ${text}`);
   }
 
   /* ------------------------------------------------------------------ *
@@ -1145,6 +1153,7 @@
         }));
         return { results: results.filter((item) => item.id), error: null };
       } catch (error) {
+        noteHelperError(error.message || error);
         return { results: [], error: error.message || 'Helfer nicht erreichbar.' };
       }
     },
@@ -1172,6 +1181,7 @@
           },
         };
       } catch (error) {
+        noteHelperError(error.message || error);
         return { ok: false, error: error.message || 'Nicht abspielbar.' };
       }
     },
@@ -1191,6 +1201,7 @@
         if (!hit) return { ok: false, error: 'Kein Treffer.' };
         return bridge.pluginResolve(id, hit.refId);
       } catch (error) {
+        noteHelperError(error.message || error);
         return { ok: false, error: error.message || 'Helfer nicht erreichbar.' };
       }
     },

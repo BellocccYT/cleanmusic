@@ -47,6 +47,11 @@ const BIN = IS_WIN ? 'yt-dlp.exe' : 'yt-dlp';
 const ID_RE = /^[A-Za-z0-9_-]{11}$/;
 const BASE_ARGS = ['--no-warnings', '--no-progress', '--no-playlist', '--socket-timeout', '20'];
 
+// Zusatzargumente, die createHelperServer setzt (Cookies, Proxy). Steht eine
+// Instanz auf einer Cloud-IP, an der YouTube „bot“ ruft, hilft eine
+// cookies.txt aus einem Browser.
+let extraArgs = [];
+
 // Direkte HTTPS-Audio-URLs. HLS/DASH-Manifeste können nicht in <audio>.
 const AUDIO_FORMAT = [
   'bestaudio[ext=m4a][protocol=https]',
@@ -122,7 +127,7 @@ function artworkOf(entry) {
 
 async function searchItems(bin, query, limit = 10) {
   const count = Math.max(1, Math.min(25, Number(limit) || 10));
-  const out = await ytdlp(bin, [...BASE_ARGS, `ytsearch${count}:${query}`, '-J', '--flat-playlist']);
+  const out = await ytdlp(bin, [...BASE_ARGS, ...extraArgs, `ytsearch${count}:${query}`, '-J', '--flat-playlist']);
   const json = JSON.parse(out);
   return (json.entries || []).filter(Boolean).map((entry) => ({
     refId: entry.id,
@@ -237,6 +242,13 @@ function createHelperServer(options = {}) {
   // Passwort-Modus: für einen Helfer, den mehrere Leute nutzen. Dann steht der
   // Token NICHT in /helper.json, sondern muss bekannt sein.
   const passwordMode = Boolean(options.passwordMode);
+  const cookieFile = String(options.cookieFile || '');
+  const proxyUrl = String(options.proxyUrl || '');
+  // Für alle yt-dlp-Aufrufe dieser Instanz.
+  extraArgs = [
+    ...(cookieFile ? ['--cookies', cookieFile] : []),
+    ...(proxyUrl ? ['--proxy', proxyUrl] : []),
+  ];
   const log = typeof options.log === 'function' ? options.log : () => {};
   const cache = new Map(); // refId -> { at, stream }
 
@@ -456,6 +468,34 @@ function createHelperServer(options = {}) {
         return;
       }
 
+      // Selbsttest: zeigt, was yt-dlp hier wirklich tut (Bot-Sperre, Cookies …).
+      if (url.pathname === '/diag') {
+        const report = { helper: 'ok', source: 'yt-dlp', version: '', cookies: Boolean(cookieFile), proxy: Boolean(proxyUrl) };
+        try {
+          report.version = (await exec(bin, ['--version'], 15000)).trim();
+        } catch (error) {
+          report.version = '';
+          report.versionError = String(error.message || error).slice(0, 300);
+        }
+        const started = Date.now();
+        try {
+          const items = await searchItems(bin, 'daft punk', 1);
+          report.search = { ok: true, ms: Date.now() - started, hits: items.length, title: items[0] ? items[0].title : '' };
+        } catch (error) {
+          report.search = { ok: false, ms: Date.now() - started, error: String(error.message || error).slice(0, 600) };
+        }
+        if (url.searchParams.get('resolve') === '1' && report.search.ok) {
+          try {
+            const stream = await getStream(String(url.searchParams.get('ref') || '5NV6Rdv1a3I'));
+            report.resolve = { ok: true, host: new URL(stream.url).host, duration: stream.duration };
+          } catch (error) {
+            report.resolve = { ok: false, error: String(error.message || error).slice(0, 600) };
+          }
+        }
+        json(res, 200, report);
+        return;
+      }
+
       if (url.pathname === '/search') {
         const query = String(url.searchParams.get('q') || '').trim();
         if (!query) {
@@ -649,7 +689,10 @@ if (require.main === module) {
     argv.includes('--lan') || env.CM_HOST === '0.0.0.0' || env.PORT ? '0.0.0.0' : '127.0.0.1';
   const publicUrl = (argValue(argv, '--public') || env.CM_PUBLIC_URL || '').replace(/\/+$/, '');
   const binPath = argValue(argv, '--bin') || '';
-  const helper = createHelperServer({ port, token, passwordMode, binPath, log: (...args) => console.log(...args) });
+  // Cloud-IPs: YouTube ruft „bot“ – eine cookies.txt aus dem Browser hilft.
+  const cookieFile = argValue(argv, '--cookies') || env.CM_COOKIES || '';
+  const proxyUrl = argValue(argv, '--proxy') || env.CM_PROXY || '';
+  const helper = createHelperServer({ port, token, passwordMode, cookieFile, proxyUrl, binPath, log: (...args) => console.log(...args) });
 
   helper.server.listen(port, host, () => {
     const lan = localIPv4();

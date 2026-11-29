@@ -60,9 +60,11 @@ hier Pflicht.
 **Zwei ehrliche Einschränkungen:**
 
 - **Cloud-IPs und YouTube:** Rechenzentren werden von YouTube deutlich öfter
-  aufgefordert („Sign in to confirm you're not a bot“) als ein Heimanschluss.
-  Wenn die Suche mit einem Fehler endet, hilft nur ein anderer Standort,
-  Cookies (`yt-dlp --cookies`) oder der Helfer zu Hause.
+  aufgefordert („Sign in to confirm you're not a bot") als ein Heimanschluss.
+  Prüfen mit `https://<adresse>/diag?k=<CM_PASSWORD>`: `search.ok: false` mit
+  „bot"/„Sign in" = Sperre. Gegenmittel: `CM_COOKIES=/data/cookies.txt`
+  (Netscape-Format, aus einem Browser exportiert) und/oder `CM_PROXY`. Beides
+  wird an jeden yt-dlp-Aufruf gehängt.
 - **Kosten:** Railway hat ein Startguthaben, danach kostet ein dauerhaft
   laufender Dienst Geld (Hobby-Plan plus Traffic/CPU). Musik-Streaming erzeugt
   Egress – ein paar Euro im Monat sind realistisch, bei Vielhörern mehr.

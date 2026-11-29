@@ -28,6 +28,18 @@ ist per `.gitignore` ausgeschlossen). Prüflauf: `extras/plugins/source-helper-c
 Alle Antworten sind JSON (`/stream` ausgenommen), immer mit
 `Access-Control-Allow-Origin: *`, damit PWA und Audio-Kette funktionieren.
 
+### `GET /diag`
+
+Selbsttest (Token nötig): Version, ob Cookies/Proxy gesetzt sind, und ob `yt-dlp`
+von **diesem** Rechner aus suchen kann. Mit `?resolve=1&ref=<videoId>` zusätzlich
+eine Auflösung. Damit lässt sich „Cloud-IP gesperrt" in einem Aufruf von
+„falsch konfiguriert" unterscheiden.
+
+```json
+{"helper":"ok","source":"yt-dlp","version":"2026.10.26","cookies":false,"proxy":false,
+ "search":{"ok":true,"ms":3473,"hits":1,"title":"…"}}
+```
+
 ### `GET /health`
 
 Ohne Token. Für „läuft der Helfer?“ und die Version.
