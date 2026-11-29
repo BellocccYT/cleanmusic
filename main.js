@@ -3069,8 +3069,18 @@ function createMainWindow() {
               cm.openSettings('look');
               await wait(100);
               const floatInitial = root.dataset.player;
-              const floatRadius =
-                parseFloat(getComputedStyle(document.querySelector('#playerbar')).borderTopLeftRadius) || 0;
+              const playerBarEl = document.querySelector('#playerbar');
+              const playerRect = playerBarEl.getBoundingClientRect();
+              const faces = {
+                left: Math.round(playerRect.left),
+                right: Math.round(window.innerWidth - playerRect.right),
+                bottom: Math.round(window.innerHeight - playerRect.bottom),
+                height: Math.round(playerRect.height),
+                width: Math.round(playerRect.width),
+                contentBottom: Math.round(document.querySelector('#content').getBoundingClientRect().bottom),
+                barTop: Math.round(playerRect.top),
+              };
+              const floatRadius = parseFloat(getComputedStyle(playerBarEl).borderTopLeftRadius) || 0;
               let floatOff = '';
               let floatBack = '';
               const floatBox = document.querySelector('#opt-float-player');
@@ -3150,7 +3160,7 @@ function createMainWindow() {
               const back = root.dataset.nav;
               return {
                 top,
-                playerFloat: { initial: floatInitial, radius: floatRadius, off: floatOff, back: floatBack },
+                playerFloat: { initial: floatInitial, radius: floatRadius, off: floatOff, back: floatBack, faces },
                 queueOpen,
                 queueClosed,
                 queueReopen,
@@ -3172,6 +3182,11 @@ function createMainWindow() {
             navResult.playerFloat.radius < 8 ||
             navResult.playerFloat.off !== 'bar' ||
             navResult.playerFloat.back !== 'float' ||
+            navResult.playerFloat.faces.left < 6 ||
+            navResult.playerFloat.faces.right < 6 ||
+            navResult.playerFloat.faces.bottom < 6 ||
+            navResult.playerFloat.faces.height < 60 ||
+            navResult.playerFloat.faces.contentBottom > navResult.playerFloat.faces.barTop + 1 ||
             !navResult.top.topnav ||
             !navResult.top.sidebarFixed ||
             !navResult.top.crispDrawer ||
