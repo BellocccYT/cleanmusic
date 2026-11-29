@@ -10,11 +10,28 @@ mit dem CleanMusic-Cloudflare-Konto – vorher mit `npx wrangler whoami` prüfen
 
 - `src/index.js` – Worker: leitet `/v1/*` an das Durable Object in der EU-Jurisdiktion,
   reicht nur das IP-Präfix (/24 bzw. /48) weiter.
-- `src/hub.js` – Endpunkte, Signaturprüfung, Proof-of-Work, Rate-Limits, Aufräumen (Alarm
-  alle 10 Minuten).
+- `src/hub.js` – Durable Object: Lebenszyklus, SQL-Helfer, Signatur-/Nonce-Prüfung
+  im Ablauf, Rate-Limits, WebSocket-Weiterleitung, Alarm alle 10 Minuten.
+- `src/config.js` – gemeinsame Konstanten, Basisschema und Rate-Tabelle.
+- `src/security.js` – ECDSA-Prüfung, Nonces, Proof-of-Work, IP-Präfix-Hash.
+- `src/accounts.js` – Konten, Namen, Freundescodes, Freunde, Aktivität, Reaktionen,
+  Melden, Blockieren, Kontolöschung.
+- `src/routes.js` – Endpunkt-Tabelle (welche Funktion welchen Pfad bedient).
+- `src/admin.js` – Betreiber-Endpunkte (`ADMIN_TOKEN`).
+- `src/cleanup.js` – Aufräumlauf (Nonces, Limits, Codes, Aktivität, Reaktionen,
+  Meldungen, inaktive Konten).
 - `src/requests.js` (2.1) – Freundschaftsanfragen; `src/presence.js` (2.1) – Online-Status (opt-in).
+- `src/groups.js` (S2), `src/rooms.js` (S3) – Gruppen und gemeinsame Räume.
 - `../../lib/social-names.js`, `../../lib/social-protocol.js` – gemeinsam mit der App
   (Namensfilter, Zufallsnamen, Kürzel, signierter Text, Freundescodes).
+
+## Aufbau in einem Satz
+
+Der Worker prüft nur Herkunft und Präfix und reicht weiter; das Durable Object
+authentifiziert, begrenzt Raten, öffnet **eine** Transaktion und ruft darin die
+Endpunkt-Tabelle auf. Jede Funktion bekommt das Hub-Objekt als erstes Argument
+und nutzt dessen `all`/`one`/`run`-Helfer – so bleibt Storage an einer Stelle,
+und die Feature-Module sind ohne Cloudflare-Abhängigkeit testbar.
 
 ## Endpunkte
 
@@ -62,9 +79,29 @@ npm test
 ```
 
 `npm test` bündelt den Worker mit esbuild (wie `wrangler deploy`) und startet ihn mit
-Durable Object in Miniflare. Lokal ausprobieren: `npm run dev` startet
-`wrangler dev --local` auf `http://127.0.0.1:8787` – diese Adresse kannst du in CleanMusic
-unter **Freunde → Social-Server** (Ansicht „Erweitert“) eintragen.
+Durable Object in Miniflare. Zusätzlich laufen reine Tests ohne Miniflare für
+`ipPrefix`, die Rate-Tabelle und das Basisschema (`test/ip.test.js`). `npm run check`
+prüft alle Quelldateien mit `node --check`; `npm run deploy:dry` baut das Bundle
+ohne zu veröffentlichen.
+
+Lokal ausprobieren: `npm run dev` startet `wrangler dev --local` auf
+`http://127.0.0.1:8787` – diese Adresse kannst du in CleanMusic unter
+**Freunde → Social-Server** (Ansicht „Erweitert“) eintragen.
+
+## Vor jedem Deploy
+
+```powershell
+cd server/social
+npm run check        # node --check für alle Quelldateien
+npm test             # 16 Tests: Miniflare-Integration + reine Helfer
+npm run deploy:dry   # Bundle bauen, nichts veröffentlichen
+npx wrangler whoami  # richtiges Cloudflare-Konto?
+npx wrangler deploy
+```
+
+Danach `GET https://…/v1/status` prüfen (`ok`, `enabled`, `pow`) und in der App
+den Freunde-Tab öffnen. Bei einem Fehler: vorherigen Stand erneut deployen
+(Cloudflare behält die letzte Version im Dashboard) oder Not-Aus setzen.
 
 ## Veröffentlichen (macht der Betreiber selbst)
 
