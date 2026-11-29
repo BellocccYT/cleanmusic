@@ -51,6 +51,20 @@ const BASE_ARGS = ['--no-warnings', '--no-progress', '--no-playlist', '--socket-
 // Instanz auf einer Cloud-IP, an der YouTube „bot“ ruft, hilft eine
 // cookies.txt aus einem Browser.
 let extraArgs = [];
+// Player-Client (z. B. `tv`, `web_safari`, `ios`). Manche Clients kommen ohne
+// Anmeldung durch, andere nicht – deshalb pro Instanz einstellbar und in der
+// Diagnose durchprobierbar.
+let clientArgs = [];
+
+function setYoutubeClient(name) {
+  const value = String(name || '').trim();
+  clientArgs = /^[a-z0-9_.,-]{2,60}$/i.test(value) ? ['--extractor-args', `youtube:player_client=${value}`] : [];
+  return clientArgs.length > 0;
+}
+
+function ytdlpBase() {
+  return [...BASE_ARGS, ...extraArgs, ...clientArgs];
+}
 
 // Direkte HTTPS-Audio-URLs. HLS/DASH-Manifeste können nicht in <audio>.
 const AUDIO_FORMAT = [
@@ -127,7 +141,7 @@ function artworkOf(entry) {
 
 async function searchItems(bin, query, limit = 10) {
   const count = Math.max(1, Math.min(25, Number(limit) || 10));
-  const out = await ytdlp(bin, [...BASE_ARGS, ...extraArgs, `ytsearch${count}:${query}`, '-J', '--flat-playlist']);
+  const out = await ytdlp(bin, [...ytdlpBase(), `ytsearch${count}:${query}`, '-J', '--flat-playlist']);
   const json = JSON.parse(out);
   return (json.entries || []).filter(Boolean).map((entry) => ({
     refId: entry.id,
@@ -188,7 +202,7 @@ function normalizeHeaders(raw) {
 
 async function resolveStream(bin, refId) {
   if (!ID_RE.test(String(refId || ''))) throw new Error('Ungültige Referenz.');
-  const out = await ytdlp(bin, [...BASE_ARGS, '-f', AUDIO_FORMAT, '-J', `https://www.youtube.com/watch?v=${refId}`]);
+  const out = await ytdlp(bin, [...ytdlpBase(), '-f', AUDIO_FORMAT, '-J', `https://www.youtube.com/watch?v=${refId}`]);
   return streamFromInfo(JSON.parse(out), refId);
 }
 
@@ -249,6 +263,7 @@ function createHelperServer(options = {}) {
     ...(cookieFile ? ['--cookies', cookieFile] : []),
     ...(proxyUrl ? ['--proxy', proxyUrl] : []),
   ];
+  if (options.ytClient) setYoutubeClient(options.ytClient);
   const log = typeof options.log === 'function' ? options.log : () => {};
   const cache = new Map(); // refId -> { at, stream }
 
@@ -486,11 +501,20 @@ function createHelperServer(options = {}) {
           report.search = { ok: false, ms: Date.now() - started, error: String(error.message || error).slice(0, 600) };
         }
         if (url.searchParams.get('resolve') === '1' && report.search.ok) {
+          const wanted = String(url.searchParams.get('client') || '').trim();
+          const previous = clientArgs;
+          if (wanted) {
+            setYoutubeClient(wanted);
+            cache.clear(); // sonst liefert die 5-Minuten-Ablage das alte Ergebnis
+          }
+          report.client = wanted || (clientArgs.length ? 'custom' : 'default');
           try {
             const stream = await getStream(String(url.searchParams.get('ref') || '5NV6Rdv1a3I'));
             report.resolve = { ok: true, host: new URL(stream.url).host, duration: stream.duration };
           } catch (error) {
-            report.resolve = { ok: false, error: String(error.message || error).slice(0, 600) };
+            report.resolve = { ok: false, error: String(error.message || error).slice(0, 900) };
+          } finally {
+            if (wanted) clientArgs = previous;
           }
         }
         json(res, 200, report);
@@ -637,19 +661,35 @@ button[disabled]{opacity:.6;cursor:default}
 pre{white-space:pre-wrap;word-break:break-word;background:#0b0e14;border:1px solid #232c3a;border-radius:10px;
   padding:12px;font-size:12.5px;max-height:50vh;overflow:auto;margin:14px 0 0}
 .bad{color:#ff9aa5}
+.clients{margin-top:14px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;color:#8d99ac}
+.clients span{width:100%;margin-bottom:2px}
+.clients button{width:auto;padding:6px 10px;border-radius:999px;background:#161c27;color:#e8ecf3;
+  border:1px solid #232c3a;font-size:12px;font-weight:500}
+.clients button:hover{border-color:#5b8cff}
 </style></head><body>
 <div class="card">
   <h1>CleanMusic · Helfer-Diagnose</h1>
   <p>Passwort eingeben (CM_PASSWORD). Es bleibt hier und steht nicht in der Adresse.</p>
   <input id="pw" type="password" placeholder="Passwort" autocomplete="current-password">
   <button id="go">Prüfen</button>
+  <div class="clients" id="clients">
+    <span>YouTube-Client testen:</span>
+    <button type="button" data-c="">Standard</button>
+    <button type="button" data-c="tv">tv</button>
+    <button type="button" data-c="web_safari">web_safari</button>
+    <button type="button" data-c="mweb">mweb</button>
+    <button type="button" data-c="android_vr">android_vr</button>
+    <button type="button" data-c="web_embedded">web_embedded</button>
+    <button type="button" data-c="default,-web">default,-web</button>
+  </div>
   <pre id="out" hidden></pre>
 </div>
 <script>
 var pw=document.getElementById('pw'),go=document.getElementById('go'),out=document.getElementById('out');
-function run(){
-  go.disabled=true; out.hidden=false; out.className=''; out.textContent='prüfe …';
-  fetch('/diag?resolve=1',{headers:{'X-CM-Token':pw.value},cache:'no-store'})
+function run(client){
+  go.disabled=true; out.hidden=false; out.className=''; out.textContent='prüfe'+(client?' mit Client '+client:'')+' …';
+  var q='/diag?resolve=1'+(client?'&client='+encodeURIComponent(client):'');
+  fetch(q,{headers:{'X-CM-Token':pw.value},cache:'no-store'})
     .then(function(r){return r.text().then(function(t){return {s:r.status,t:t};});})
     .then(function(res){
       if(res.s===401){out.className='bad';out.textContent='Passwort falsch.';return;}
@@ -658,8 +698,12 @@ function run(){
     .catch(function(e){out.className='bad';out.textContent='Nicht erreichbar: '+e.message;})
     .then(function(){go.disabled=false;});
 }
-go.addEventListener('click',run);
-pw.addEventListener('keydown',function(e){if(e.key==='Enter')run();});
+go.addEventListener('click',function(){run('');});
+document.getElementById('clients').addEventListener('click',function(e){
+  var b=e.target.closest('button[data-c]');
+  if(b) run(b.dataset.c);
+});
+pw.addEventListener('keydown',function(e){if(e.key==='Enter')run('');});
 pw.focus();
 </script>
 </body></html>`;
@@ -761,7 +805,10 @@ if (require.main === module) {
     }
   }
   const proxyUrl = argValue(argv, '--proxy') || env.CM_PROXY || '';
-  const helper = createHelperServer({ port, token, passwordMode, cookieFile, proxyUrl, binPath, log: (...args) => console.log(...args) });
+  // Player-Client für YouTube (tv, web_safari, ios …) – hilft, wenn Cloud-IPs
+  // „Sign in to confirm you're not a bot“ bekommen.
+  const ytClient = argValue(argv, '--yt-client') || env.CM_YT_CLIENT || '';
+  const helper = createHelperServer({ port, token, passwordMode, cookieFile, proxyUrl, ytClient, binPath, log: (...args) => console.log(...args) });
 
   helper.server.listen(port, host, () => {
     const lan = localIPv4();
