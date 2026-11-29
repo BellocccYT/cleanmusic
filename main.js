@@ -1650,6 +1650,18 @@ function createMainWindow() {
               document.querySelector('#btn-queue').click();
               await wait(150);
               const queueSave = Boolean(document.querySelector('[data-q-action="save"]'));
+              const queueCard = Boolean(document.querySelector('.queue-now-card'));
+              const queueRows = document.querySelectorAll('.queue-row').length;
+              const queueField = document.querySelector('#queue-search');
+              let queueFiltered = false;
+              if (queueField) {
+                queueField.value = 'zzzz-no-such-track';
+                queueField.dispatchEvent(new Event('input', { bubbles: true }));
+                await wait(100);
+                queueFiltered =
+                  document.querySelectorAll('.queue-row').length === 0 &&
+                  Boolean(document.querySelector('.queue-list .queue-empty'));
+              }
               const queueClose = document.querySelector('[data-q-action="close"]');
               if (queueClose) queueClose.click();
               await wait(80);
@@ -1697,6 +1709,9 @@ function createMainWindow() {
                 duplicate,
                 duplicateItems: duplicateItems ? duplicateItems.items : 0,
                 queueSave,
+                queueCard,
+                queueRows,
+                queueFiltered,
                 homePlaylists,
                 navPlaylists: document.querySelectorAll('#playlist-nav [data-playlist]').length,
                 plRows: plRows.length,
@@ -1712,7 +1727,15 @@ function createMainWindow() {
           if (!libraryResult.historyRows || !libraryResult.historyFiltered) {
             console.error('SMOKE_HISTORY_FAIL: ' + JSON.stringify(libraryResult));
           }
-          if (!libraryResult.duplicate || !libraryResult.duplicateItems || !libraryResult.queueSave || !libraryResult.homePlaylists) {
+          if (
+            !libraryResult.duplicate ||
+            !libraryResult.duplicateItems ||
+            !libraryResult.queueSave ||
+            !libraryResult.queueCard ||
+            !libraryResult.queueRows ||
+            !libraryResult.queueFiltered ||
+            !libraryResult.homePlaylists
+          ) {
             console.error('SMOKE_PLAYLIST_EXTRA_FAIL: ' + JSON.stringify(libraryResult));
           }
         } catch (error) {

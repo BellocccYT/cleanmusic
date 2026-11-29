@@ -300,6 +300,7 @@
     favQuery: '',      // search inside favourites (not stored)
     favSort: 'custom', // custom | added | title | artist – view only
     historyQuery: '', // search inside the listening history (not stored)
+    queueQuery: '',   // search inside the queue (not stored)
     showRemaining: false, // player time shows time left instead of total duration
     playlistQuery: '', // search inside the open playlist (not stored)
     creator: {
@@ -6198,12 +6199,14 @@
       $('#fs-play').classList.add('playing');
       pushPresence();
       fsActivity();
+      if (queuePanelOpen) renderQueuePanel();
     });
     audio.addEventListener('pause', () => {
       playButton.classList.remove('playing');
       $('#fs-play').classList.remove('playing');
       $('#fullscreen').classList.remove('idle');
       pushPresence();
+      if (queuePanelOpen) renderQueuePanel();
     });
     audio.addEventListener('seeked', () => pushPresence());
 
@@ -12979,6 +12982,23 @@
     toast(removed ? t('queue.removed', { count: removed }) : t('queue.nothingToRemove'));
   }
 
+  // Clears everything after the current title (the current one keeps playing).
+  function clearUpcomingQueue() {
+    const { items, index } = state.queue;
+    if (index < 0 || index >= items.length - 1) {
+      toast(t('queue.nothingToRemove'));
+      return;
+    }
+    const removed = items.length - index - 1;
+    const kept = items.slice(0, index + 1);
+    state.queue = queueSlice.replace(kept, index, state.queue.kind, { shuffleBase: null });
+    planUpcoming();
+    schedulePrefetch();
+    renderQueuePanel();
+    if (state.fullscreen) renderUpNext();
+    toast(t('queue.clearedUpcoming', { count: removed }));
+  }
+
   function queueRow(entry, position, options = {}) {
     return `
       <div class="queue-row ${options.current ? 'current' : ''}" data-qi="${position}" ${options.current ? '' : 'draggable="true"'}>
@@ -13003,10 +13023,24 @@
 
     const { items, index } = state.queue;
     const current = items[index];
+    const typing =
+      document.activeElement && document.activeElement.id === 'queue-search'
+        ? document.activeElement.selectionStart
+        : -1;
     const remaining = items.slice(index + 1);
     const restSecs = remaining.reduce((sum, entry) => sum + (Number(entry.duration) || 0), 0);
     const summary =
       remaining.length && restSecs ? t('queue.summary', { count: remaining.length, time: fmtLong(restSecs) }) : '';
+    const needle = String(state.queueQuery || '').trim().toLowerCase();
+    const matches = (entry) =>
+      !needle ||
+      `${entry.title || ''} ${entry.artist || ''} ${entry.album || ''}`.toLowerCase().includes(needle);
+    const upcomingRows = [];
+    items.forEach((entry, position) => {
+      if (position <= index) return;
+      if (!matches(entry)) return;
+      upcomingRows.push({ entry, position });
+    });
     const seed = current && current.autoplay ? null : current;
     const labels = {
       queued: t('queue.queued'),
@@ -13021,30 +13055,55 @@
     if (!current) {
       body = `<p class="queue-empty">${t('queue.empty')}</p>`;
     } else {
-      body += `<div class="queue-label">${t('queue.nowPlaying')}</div>` + queueRow(current, index, { current: true });
-      const upcoming = items.slice(index + 1, index + 1 + 60);
-      let group = null;
-      upcoming.forEach((entry, offset) => {
-        const next = queueGroup(entry);
-        if (next !== group) {
-          group = next;
-          body += `<div class="queue-label">${labels[group]}</div>`;
-        }
-        body += queueRow(entry, index + 1 + offset);
-      });
-      if (items.length - index - 1 > 60) {
-        body += `<p class="queue-more">${t('queue.more', { count: items.length - index - 61 })}</p>`;
+      body += `<div class="queue-now-card">
+        <span class="queue-now-cover">${
+          current.artwork ? `<img src="${esc(current.artwork)}" alt="" />` : '♪'
+        }</span>
+        <span class="queue-now-meta">
+          <strong>${esc(current.title)}</strong>
+          <small>${esc(current.artist || current.sourceLabel || '')}</small>
+        </span>
+        <span class="queue-now-actions">
+          ${favButton(current, 'icon-btn queue-now-fav')}
+          <button class="icon-btn queue-now-play" data-q-action="toggle" title="${t('player.playPause')}">
+            ${
+              audio.paused
+                ? '<svg class="ic fill" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5-11-6.5Z"></path></svg>'
+                : '<svg class="ic fill" viewBox="0 0 24 24"><rect x="7" y="5" width="3.4" height="14" rx="1"></rect><rect x="13.6" y="5" width="3.4" height="14" rx="1"></rect></svg>'
+            }
+          </button>
+        </span>
+      </div>`;
+      if (needle) {
+        body += `<div class="queue-label">${t('queue.matches', { count: upcomingRows.length })}</div>`;
       }
-      if (!upcoming.length) {
+      const shown = upcomingRows.slice(0, 60);
+      let group = null;
+      shown.forEach(({ entry, position }) => {
+        if (!needle) {
+          const next = queueGroup(entry);
+          if (next !== group) {
+            group = next;
+            body += `<div class="queue-label">${labels[group]}</div>`;
+          }
+        }
+        body += queueRow(entry, position);
+      });
+      if (upcomingRows.length > 60) {
+        body += `<p class="queue-more">${t('queue.more', { count: upcomingRows.length - 60 })}</p>`;
+      }
+      if (!upcomingRows.length) {
         body += `<p class="queue-empty">${
-          autoplayTask
-            ? t('queue.searching')
-            : autoplayOn() && CMPlayback.repeatOff(state.playback.repeat)
-              ? t('queue.continues')
-              : t('queue.end')
+          needle
+            ? t('queue.noMatches')
+            : autoplayTask
+              ? t('queue.searching')
+              : autoplayOn() && CMPlayback.repeatOff(state.playback.repeat)
+                ? t('queue.continues')
+                : t('queue.end')
         }</p>`;
       }
-      if (state.playback.shuffle) {
+      if (state.playback.shuffle && !needle) {
         body += `<p class="queue-hint">${t('queue.shuffleHint')}</p>`;
       }
     }
@@ -13054,19 +13113,44 @@
         <h3>${t('player.queue')}</h3>
         <div class="queue-head-actions">
           ${remaining.length ? `<button class="btn ghost small" data-q-action="save">${t('queue.save')}</button>` : ''}
+          ${remaining.length ? `<button class="icon-btn" data-q-action="clear-all" title="${t('queue.clearAll')}">${ICONS.trash}</button>` : ''}
           <button class="icon-btn" data-q-action="close" title="${t('queue.close')}">${ICONS.close}</button>
         </div>
       </div>
+      ${
+        remaining.length > 1
+          ? `<div class="queue-search">
+               <input id="queue-search" type="search" placeholder="${t('queue.searchPlaceholder')}" value="${esc(
+                 state.queueQuery
+               )}" spellcheck="false" aria-label="${t('queue.searchAria')}" />
+               ${
+                 needle
+                   ? `<button class="icon-btn" data-q-action="clear-search" title="${t('queue.clearSearch')}">${ICONS.close}</button>`
+                   : ''
+               }
+             </div>`
+          : ''
+      }
       <div class="queue-tools">
         <label class="queue-autoplay"><input type="checkbox" data-q-action="autoplay" ${autoplayOn() ? 'checked' : ''} /> ${t('queue.autoplay')}</label>
         ${summary ? `<span class="queue-summary muted small">${esc(summary)}</span>` : ''}
         <button class="btn ghost small" data-q-action="clear">${t('queue.clear')}</button>
       </div>
       <div class="queue-list">${body}</div>`;
+
+    // Typing in the search field rebuilds the panel – keep the caret in place.
+    if (typing >= 0) {
+      const field = $('#queue-search');
+      if (field) {
+        field.focus();
+        field.setSelectionRange(typing, typing);
+      }
+    }
   }
 
   function toggleQueuePanel(open = !queuePanelOpen) {
     queuePanelOpen = Boolean(open);
+    if (!queuePanelOpen) state.queueQuery = '';
     renderQueuePanel();
   }
 
@@ -13089,9 +13173,36 @@
         removeFromQueue(Number(remove.dataset.qRemove));
         return;
       }
+      const fav = event.target.closest('[data-act="fav"]');
+      if (fav) {
+        const item = state.queue.items[state.queue.index];
+        if (item) toggleFavorite(item);
+        renderQueuePanel();
+        return;
+      }
       const action = event.target.closest('[data-q-action]');
       if (action && action.dataset.qAction === 'close') {
         toggleQueuePanel(false);
+        return;
+      }
+      if (action && action.dataset.qAction === 'toggle') {
+        $('#btn-play').click();
+        return;
+      }
+      if (action && action.dataset.qAction === 'clear-search') {
+        state.queueQuery = '';
+        renderQueuePanel();
+        return;
+      }
+      if (action && action.dataset.qAction === 'clear-all') {
+        askConfirm({
+          title: t('queue.clearAll'),
+          text: t('queue.clearAllConfirm'),
+          confirm: t('queue.clearAll'),
+          danger: true,
+        }).then((ok) => {
+          if (ok) clearUpcomingQueue();
+        });
         return;
       }
       if (action && action.dataset.qAction === 'clear') {
@@ -13109,6 +13220,11 @@
       }
       const row = event.target.closest('.queue-row[data-qi]');
       if (row && !row.classList.contains('current')) playFromQueue(Number(row.dataset.qi));
+    });
+    panel.addEventListener('input', (event) => {
+      if (!event.target || event.target.id !== 'queue-search') return;
+      state.queueQuery = event.target.value.slice(0, 80);
+      renderQueuePanel();
     });
     panel.addEventListener('change', (event) => {
       if (event.target.matches('[data-q-action="autoplay"]')) setAutoplay(event.target.checked);
