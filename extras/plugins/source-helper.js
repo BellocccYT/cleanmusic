@@ -316,6 +316,10 @@ function createHelperServer(options = {}) {
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    // /health/ wie /health behandeln (Tippfehler-Falle), aber /app/ bleibt.
+    if (url.pathname.length > 1 && url.pathname.endsWith('/') && !url.pathname.startsWith('/app')) {
+      url.pathname = url.pathname.replace(/\/+$/, '') || '/';
+    }
     if (req.method === 'OPTIONS') {
       res.writeHead(204, corsHeaders());
       res.end();
