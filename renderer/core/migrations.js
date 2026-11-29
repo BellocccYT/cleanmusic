@@ -52,6 +52,7 @@
     taste: 'object',
     resume: 'array',
     searches: 'array',
+    session: 'object',
     eq: 'object',
     cutProjects: 'object',
     autoBackup: 'object',
@@ -83,6 +84,7 @@
     recs: 'Vorschläge',
     resume: 'Weiterhören',
     searches: 'Letzte Suchen',
+    session: 'Letzte Sitzung',
   };
 
   /**

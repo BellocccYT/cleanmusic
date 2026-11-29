@@ -7451,6 +7451,14 @@ html[data-perf='saver'] .social-card, html[data-perf='saver'] .social-cover img 
 .resume-body strong { font-size: 14px; }
 .resume-bar { height: 4px; border-radius: 2px; background: var(--border); overflow: hidden; margin-top: 2px; }
 .resume-bar i { display: block; height: 100%; border-radius: 2px; background: var(--accent); transition: width .4s ease; }
+.session-card { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.session-card .resume-card { flex: 1; min-width: 0; }
+.session-play {
+  width: 30px; height: 30px; flex: none; border-radius: 50%;
+  display: grid; place-items: center; background: var(--accent); color: var(--on-accent);
+}
+.session-play svg { width: 13px; height: 13px; fill: currentColor; }
+.session-dismiss { flex: none; }
 @media (max-width: 560px) { .resume-row { grid-template-columns: 1fr; } }
 html[data-perf='saver'] .resume-card, html[data-perf='saver'] .resume-bar i { transition: none; }
 @media (prefers-reduced-motion: reduce) {

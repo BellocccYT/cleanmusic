@@ -325,6 +325,7 @@
     settings: CMState.normalizeSettings(readJSON(STORAGE.settings, {})),
     resume: window.CMResume ? window.CMResume.prune(readJSON(STORAGE.resume, [])) : [],
     searches: (readJSON(STORAGE.searches, []) || []).filter((item) => typeof item === 'string').slice(0, 8),
+    session: loadSession(),
   };
 
   // 0.5.0 settings → plugin settings.
@@ -344,6 +345,7 @@
   let searchRequestId = 0;
   let pluginSearchRequestId = 0;
   let playToken = 0;
+  let pendingSeek = null; // { token, at } – one-shot seek for a restored session
   let prefetchTimer = null;
   let recsTimer = null;
   let serviceMenuEntry = null;
@@ -2673,6 +2675,88 @@
       .join('');
   }
 
+  // The last queue (2.6): saved when the app hides/closes, offered on the home
+  // page as "Weiterhören" – never started automatically.
+  function loadSession() {
+    const stored = readJSON(STORAGE.session, null);
+    if (!stored || typeof stored !== 'object' || !Array.isArray(stored.items)) return null;
+    const at = Number(stored.at) || 0;
+    if (at && Date.now() - at > 21 * 24 * 60 * 60 * 1000) return null;
+    const items = stored.items.filter(validEntry).map(migrateEntry).slice(0, 60);
+    if (!items.length) return null;
+    const index = Math.min(Math.max(0, Math.trunc(Number(stored.index)) || 0), items.length - 1);
+    return { items, index, pos: Math.max(0, Number(stored.pos) || 0), at };
+  }
+
+  function saveSessionNow() {
+    const { items, index } = state.queue;
+    const current = items[index];
+    if (!current || current.kind === 'radio') return;
+    const trimmed = items.slice(0, 60).map(storable).filter(validEntry);
+    if (!trimmed.length) return;
+    writeJSON(STORAGE.session, {
+      items: trimmed,
+      index: Math.min(index, trimmed.length - 1),
+      pos: Number(audio.currentTime) || 0,
+      at: Date.now(),
+    });
+  }
+
+  function renderHomeSession() {
+    const section = $('#home-session-section');
+    const host = $('#home-session');
+    if (!section || !host) return;
+    const session = state.session;
+    section.hidden = !session;
+    if (!session) {
+      host.innerHTML = '';
+      return;
+    }
+    const entry = session.items[session.index];
+    if (!entry) {
+      section.hidden = true;
+      return;
+    }
+    host.innerHTML = `
+      <div class="session-card">
+        <button class="resume-card" data-session-action="restore" title="${esc(
+          t('session.continue', { title: entry.title })
+        )}">
+          <span class="resume-cover">${
+            entry.artwork ? `<img src="${esc(entry.artwork)}" alt="" loading="lazy" />` : ICONS.note
+          }</span>
+          <span class="resume-body">
+            <strong>${esc(entry.title)}</strong>
+            <small>${esc(entry.artist || entry.album || '')}</small>
+            <small class="muted">${esc(
+              t('session.count', { count: session.items.length })
+            )}${session.pos > 1 ? ` · ${esc(t('session.at', { time: fmtTime(session.pos) }))}` : ''}</small>
+          </span>
+          <span class="session-play">${PLAY_SVG}</span>
+        </button>
+        <button class="icon-btn session-dismiss" data-session-action="dismiss" title="${t('session.dismiss')}">
+          ${ICONS.close}
+        </button>
+      </div>`;
+  }
+
+  function restoreSession() {
+    const session = state.session;
+    if (!session) return;
+    state.session = null;
+    writeJSON(STORAGE.session, {});
+    renderHomeSession();
+    state.queue = queueSlice.replace(session.items, session.index, 'session', { shuffleBase: null });
+    playFromQueue(session.index, { startAt: session.pos });
+  }
+
+  function dismissSession() {
+    state.session = null;
+    writeJSON(STORAGE.session, {});
+    renderHomeSession();
+    toast(t('session.dismissed'));
+  }
+
   function renderHomeRediscover() {
     const host = $('#home-rediscover');
     const section = $('#home-rediscover-section');
@@ -2809,6 +2893,16 @@
           <div id="home-resume" class="resume-row"></div>
         </section>
 
+        <section class="home-section" id="home-session-section" hidden>
+          <div class="home-section-head">
+            <div class="home-section-title">
+              <h2>${t('home.sessionTitle')}</h2>
+              <span class="muted small">${t('home.sessionSub')}</span>
+            </div>
+          </div>
+          <div id="home-session" class="resume-row"></div>
+        </section>
+
         <section class="home-section" id="home-recent-section" hidden>
           <div class="home-section-head">
             <div class="home-section-title">
@@ -2925,6 +3019,7 @@
 
     updateStatusChips();
     renderHomeResume();
+    renderHomeSession();
     renderHomeRecent();
     renderHomePlaylists();
     renderHomeRecs();
@@ -5425,6 +5520,11 @@
     if (!item) return;
     cancelSleepFade();
     previewStop();
+    if (state.session) {
+      state.session = null;
+      renderHomeSession();
+    }
+    pendingSeek = Number(options.startAt) > 0 ? { token: playToken + 1, at: Number(options.startAt) } : null;
 
     state.queue.index = index;
     state.queue.upcoming = -1;
@@ -6275,6 +6375,14 @@
           toast(t('resume.continued', { time: fmtTime(point) }));
         }
       }
+      // A restored session resumes at the saved position once.
+      if (pendingSeek) {
+        const seekTo = pendingSeek;
+        pendingSeek = null;
+        if (seekTo.token === playToken && Number.isFinite(audio.duration) && seekTo.at > 1) {
+          audio.currentTime = Math.min(seekTo.at, Math.max(0, audio.duration - 1));
+        }
+      }
       if ((item && item.kind === 'radio') || !Number.isFinite(audio.duration)) {
         $('#seek').disabled = true;
         $('#seek').max = '0';
@@ -6335,9 +6443,15 @@
       if (Date.now() - resumeSaveAt < 5000) return;
       saveResumeNow();
     });
-    window.addEventListener('beforeunload', saveResumeNow);
+    window.addEventListener('beforeunload', () => {
+      saveResumeNow();
+      saveSessionNow();
+    });
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) saveResumeNow();
+      if (document.hidden) {
+        saveResumeNow();
+        saveSessionNow();
+      }
     });
 
     // The stall guard needs its own clock: a stuck title sends no timeupdate.
@@ -17423,6 +17537,7 @@ ${updatePanel()}
     if (name === 'home' || name === 'favorites') loadRecs(false);
     if (name === 'home') {
       renderHomeMixes();
+      renderHomeSession();
       renderHomeRecent();
       renderHomePlaylists();
     }
@@ -18141,6 +18256,13 @@ ${updatePanel()}
       const homePlaylist = event.target.closest('[data-home-playlist]');
       if (homePlaylist) {
         openPlaylist(homePlaylist.dataset.homePlaylist);
+        return;
+      }
+
+      const sessionAction = event.target.closest('[data-session-action]');
+      if (sessionAction) {
+        if (sessionAction.dataset.sessionAction === 'restore') restoreSession();
+        else dismissSession();
         return;
       }
 
@@ -20720,8 +20842,33 @@ ${updatePanel()}
         history: historyRows.length === 1 && historyRows[0].entry.id === 'smoke-history',
       };
     },
-    favoritesViewTest: () => {
-      const saved = {
+    sessionTest: () => {
+      const backup = state.queue;
+      const savedSession = state.session;
+      const savedStored = readJSON(STORAGE.session, null);
+      try {
+        const items = [
+          { id: 'sm-session-a', title: 'Session A', artist: 'A', kind: 'preview', duration: 200 },
+          { id: 'sm-session-b', title: 'Session B', artist: 'B', kind: 'preview', duration: 180 },
+        ];
+        state.queue = { items, index: 1, kind: 'session', upcoming: -1, shuffleBase: null };
+        saveSessionNow();
+        const stored = readJSON(STORAGE.session, null);
+        state.session = loadSession();
+        renderHomeSession();
+        return {
+          saved: Boolean(stored && Array.isArray(stored.items) && stored.items.length === 2),
+          index: stored ? Number(stored.index) : -1,
+          card: Boolean(document.querySelector('#home-session .resume-card')),
+        };
+      } finally {
+        state.queue = backup;
+        state.session = savedSession;
+        writeJSON(STORAGE.session, savedStored || {});
+        renderHomeSession();
+      }
+    },
+    favoritesViewTest: () => {      const saved = {
         favorites: state.collection.favorites,
         filter: state.favFilter,
         query: state.favQuery,

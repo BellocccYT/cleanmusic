@@ -1682,6 +1682,7 @@ function createMainWindow() {
               cm.showView('home');
               await wait(160);
               const homePlaylists = document.querySelectorAll('#home-playlists .home-playlist').length;
+              const session = cm.sessionTest();
 
               cm.showView('favorites');
               const favRows = document.querySelectorAll('#view-favorites .song-list .song-row').length;
@@ -1727,6 +1728,7 @@ function createMainWindow() {
                 queueFiltered,
                 queueProgress,
                 queueCleared,
+                session,
                 homePlaylists,
                 navPlaylists: document.querySelectorAll('#playlist-nav [data-playlist]').length,
                 plRows: plRows.length,
@@ -1751,6 +1753,10 @@ function createMainWindow() {
             !libraryResult.queueFiltered ||
             !libraryResult.queueProgress ||
             !libraryResult.queueCleared ||
+            !libraryResult.session ||
+            !libraryResult.session.saved ||
+            libraryResult.session.index !== 1 ||
+            !libraryResult.session.card ||
             !libraryResult.homePlaylists
           ) {
             console.error('SMOKE_PLAYLIST_EXTRA_FAIL: ' + JSON.stringify(libraryResult));

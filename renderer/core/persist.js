@@ -45,6 +45,7 @@
     schemaSnapshot: 'cleanmusic.schema.snapshot.v1', // local pre-migration snapshot (no file access)
     resume: 'cleanmusic.resume.v1', // [{ entry, pos, duration, at }] – long local files, see core/resume.js
     searches: 'cleanmusic.searches.v1', // [string] – recent search terms for the command palette
+    session: 'cleanmusic.session.v1', // { items, index, pos, at } – last queue for "continue" on the home page
   };
 
   window.CMPersist = {

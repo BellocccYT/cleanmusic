@@ -921,6 +921,10 @@ da ist, bleibt der „Im Browser öffnen"-Fallback. Details:
   oder Live-Mitschnitte) starten auf der Startseite unter „Weiterhören“ mit
   Fortschritt und Restzeit dort, wo du aufgehört hast. Normale Songs beginnen
   weiterhin von vorn.
+- **Letzte Sitzung:** Beim Schließen merkt sich CleanMusic die Warteschlange und
+  die Stelle im laufenden Titel. Nach dem nächsten Start steht sie auf der
+  Startseite unter „Letzte Sitzung“ – mit **Weiterhören** oder **Verwerfen**,
+  ohne dass von selbst etwas startet.
 - **Navigation nach Wahl:** Oben oder seitlich – umschaltbar in der Update-Box
   nach einer neuen Version und unter *Einstellungen → Darstellung*. Oben liegen
   die Hauptbereiche in der Titelleiste, der Rest im Menü; seitlich bleibt die
