@@ -36,6 +36,11 @@ Ohne Token. Für „läuft der Helfer?“ und die Version.
 { "ok": true, "source": "yt-dlp", "version": "2026.10.26", "bin": "yt-dlp.exe", "port": 4791, "resolved": 1 }
 ```
 
+### `GET /auth`
+
+Nur zum Prüfen des Passworts (Verbindungs-Dialog der App): mit gültigem Token
+`200 {"ok":true}`, sonst `401`. Liefert keine Daten.
+
 ### `GET /helper.json`
 
 Ohne Token. Damit findet die Web-App die Quelle selbst und zeigt sie als

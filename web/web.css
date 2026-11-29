@@ -62,6 +62,93 @@
   display: none !important;
 }
 
+/* --- Verbindungs-Dialog (Quellen-Helfer) ----------------------------- */
+
+.cm-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgb(3 5 8 / 72%);
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  transition: opacity 0.16s;
+}
+.cm-modal.show {
+  opacity: 1;
+}
+.cm-modal[hidden] {
+  display: none;
+}
+.cm-modal-card {
+  width: min(420px, 96vw);
+  max-height: 90vh;
+  overflow: auto;
+  padding: 20px;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  box-shadow: 0 24px 70px rgb(0 0 0 / 55%);
+  transform: translateY(8px);
+  transition: transform 0.16s;
+}
+.cm-modal.show .cm-modal-card {
+  transform: translateY(0);
+}
+.cm-modal-card h2 {
+  margin: 0 0 6px;
+  font-size: 17px;
+}
+.cm-modal-text {
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.cm-field {
+  display: block;
+  margin-bottom: 10px;
+}
+.cm-field span {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.cm-field input {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--panel2);
+  color: var(--text);
+  font: inherit;
+}
+.cm-field input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+.cm-modal-error {
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--danger);
+  color: #ffd7db;
+  font-size: 12.5px;
+}
+.cm-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+.cm-connect svg {
+  width: 15px;
+  height: 15px;
+}
+
 /* --- Feinschliff ------------------------------------------------------ */
 
 /* „App installieren“ (Bridge) */

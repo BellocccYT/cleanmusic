@@ -30,6 +30,10 @@
   // Für Prüfung/Demo: ?layout=mobile oder ?layout=desktop erzwingt eine Ansicht.
   const FORCED = (new URLSearchParams(location.search).get('layout') || '').toLowerCase();
   const START_VIEW = (new URLSearchParams(location.search).get('view') || '').toLowerCase();
+  // Adresse/Passwort aus der Adresszeile einmal übernehmen – danach fliegen
+  // sie sofort raus (Verlauf, Screenshots, Lesezeichen).
+  const GIVEN_TOKEN = new URLSearchParams(location.search).get('token') || new URLSearchParams(location.search).get('k') || '';
+  const GIVEN_HELPER = (new URLSearchParams(location.search).get('helper') || '').replace(/\/+$/, '');
 
   // Frisches Profil: kein Erste-Schritte-Assistent (der beschreibt die
   // Desktop-App), keine „Neu in dieser Version“-Karte beim ersten Besuch und
@@ -248,6 +252,7 @@
   // Erst hier starten: `TABS` und die Hülle müssen vorher deklariert sein
   // (sonst „Cannot access 'TABS' before initialization“).
   applyLayout();
+  stripTokenFromUrl();
   if (NARROW && NARROW.addEventListener) {
     NARROW.addEventListener('change', applyLayout);
   } else {
@@ -643,8 +648,7 @@
     const stored = readStored(HELPER_URL_KEY);
     if (stored) out.push(stored.replace(/\/+$/, ''));
     // Manuell: ?helper=http://192.168.1.5:4792
-    const forced = (new URLSearchParams(location.search).get('helper') || '').replace(/\/+$/, '');
-    if (/^https?:\/\/[^/]+$/.test(forced)) out.push(forced);
+    if (/^https?:\/\/[^/]+$/.test(GIVEN_HELPER)) out.push(GIVEN_HELPER);
     return Array.from(new Set(out));
   }
 
@@ -653,8 +657,7 @@
     helper.probed = (async () => {
       const candidates = helperCandidates();
       if (!candidates.length) return helper;
-      const params = new URLSearchParams(location.search);
-      const givenToken = params.get('token') || params.get('k') || '';
+      const givenToken = GIVEN_TOKEN;
       const storedToken = readStored(HELPER_TOKEN_KEY);
       try {
         const response = await fetch(`${candidates[0]}/helper.json`, { cache: 'no-store' });
@@ -669,17 +672,21 @@
         // er mitgebracht (Einladungslink) oder gemerkt worden sein.
         if (info.auth === 'password' && !helper.token) {
           helper.needsPassword = true;
-          return helper;
-        }
-        // Ohne yt-dlp antwortet der Helfer trotzdem – dann bleibt es bei den
-        // Vorschauen, statt mit Fehlern um sich zu werfen.
-        helper.ready = info.ok !== false;
-        if (helper.ready) {
-          writeStored(HELPER_URL_KEY, helper.url);
-          if (givenToken) writeStored(HELPER_TOKEN_KEY, givenToken);
+        } else {
+          // Ohne yt-dlp antwortet der Helfer trotzdem – dann bleibt es bei den
+          // Vorschauen, statt mit Fehlern um sich zu werfen.
+          helper.ready = info.ok !== false;
+          if (helper.ready) {
+            writeStored(HELPER_URL_KEY, helper.url);
+            if (givenToken) writeStored(HELPER_TOKEN_KEY, givenToken);
+          }
         }
       } catch {
         /* kein Helfer */
+      }
+      syncConnectButton();
+      if (helper.needsPassword && document.getElementById('topbar')) {
+        openConnectDialog(GIVEN_HELPER);
       }
       return helper;
     })();
@@ -692,6 +699,15 @@
       headers: helper.token ? { 'X-CM-Token': helper.token } : {},
     });
     const body = await response.json().catch(() => ({}));
+    if (response.status === 401) {
+      // Passwort fehlt oder wurde auf dem Server geändert: nicht still auf die
+      // Vorschau zurückfallen, sondern fragen.
+      helper.ready = false;
+      helper.needsPassword = true;
+      toast('Helfer: Passwort fehlt oder ist falsch.');
+      openConnectDialog();
+      throw new Error('Passwort fehlt oder ist falsch.');
+    }
     if (!response.ok) throw new Error(body.message || `Helfer: HTTP ${response.status}`);
     return body;
   }
@@ -1378,6 +1394,134 @@
     },
   });
 
+  /* --- Quellen-Helfer verbinden ------------------------------------- *
+   *
+   * Adresse und Passwort werden in der App eingegeben und nur lokal
+   * gespeichert – nie in der Adresszeile, damit nichts in Verlauf,
+   * Screenshots oder Links landet.
+   */
+
+  function stripTokenFromUrl() {
+    try {
+      const url = new URL(location.href);
+      if (!url.searchParams.has('token') && !url.searchParams.has('k') && !url.searchParams.has('helper')) return;
+      url.searchParams.delete('token');
+      url.searchParams.delete('k');
+      url.searchParams.delete('helper');
+      history.replaceState(null, '', url.pathname + (url.search || '') + (url.hash || ''));
+    } catch {
+      /* egal */
+    }
+  }
+
+  function connectButtonEl() {
+    let button = document.getElementById('cm-connect');
+    if (button) return button;
+    const topbar = document.querySelector('#topbar .topbar-actions') || document.getElementById('topbar');
+    if (!topbar) return null;
+    button = document.createElement('button');
+    button.type = 'button';
+    button.id = 'cm-connect';
+    button.className = 'cm-install cm-connect';
+    button.hidden = true;
+    button.innerHTML =
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v6"></path><path d="M15 3v6"></path>' +
+      '<path d="M6 9h12v4a6 6 0 0 1-12 0z"></path><path d="M12 19v2"></path></svg>' +
+      '<span>Mit PC verbinden</span>';
+    button.addEventListener('click', () => openConnectDialog());
+    topbar.appendChild(button);
+    return button;
+  }
+
+  function syncConnectButton() {
+    const button = connectButtonEl();
+    if (!button) return;
+    // Auch in der installierten App sichtbar: dort fehlt die Adresszeile, also
+    // ist der Knopf der einzige Weg, den Helfer (nach-)zuverbinden.
+    button.hidden = Boolean(helper.ready);
+  }
+
+  function openConnectDialog(prefillUrl) {
+    let box = document.getElementById('cm-connect-dialog');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'cm-connect-dialog';
+      box.className = 'cm-modal';
+      box.innerHTML = `
+        <div class="cm-modal-card" role="dialog" aria-modal="true" aria-labelledby="cm-connect-title">
+          <h2 id="cm-connect-title">Quellen-Helfer verbinden</h2>
+          <p class="cm-modal-text">Volle Titel kommen von deinem Helfer (yt-dlp auf deinem Rechner oder Server).
+            Adresse und Passwort bleiben auf diesem Gerät und erscheinen nicht in der Adresszeile.</p>
+          <label class="cm-field"><span>Adresse</span>
+            <input id="cm-helper-url" type="url" inputmode="url" autocomplete="url" spellcheck="false"
+              placeholder="https://cleanmusic-production.up.railway.app" /></label>
+          <label class="cm-field"><span>Passwort</span>
+            <input id="cm-helper-pass" type="password" autocomplete="current-password" placeholder="CM_PASSWORD" /></label>
+          <div class="cm-modal-error" id="cm-helper-error" hidden></div>
+          <div class="cm-modal-actions">
+            <button type="button" class="btn ghost" data-cm="cancel">Abbrechen</button>
+            <button type="button" class="btn primary" data-cm="save">Verbinden</button>
+          </div>
+        </div>`;
+      document.body.appendChild(box);
+
+      const close = () => {
+        box.classList.remove('show');
+        setTimeout(() => {
+          box.hidden = true;
+        }, 160);
+      };
+      box.addEventListener('click', (event) => {
+        if (event.target === box || event.target.closest('[data-cm="cancel"]')) close();
+      });
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && !box.hidden) close();
+      });
+      box.querySelector('[data-cm="save"]').addEventListener('click', async () => {
+        const error = box.querySelector('#cm-helper-error');
+        const save = box.querySelector('[data-cm="save"]');
+        const raw = box.querySelector('#cm-helper-url').value.trim().replace(/\/+$/, '');
+        const pass = box.querySelector('#cm-helper-pass').value;
+        const show = (text) => {
+          error.textContent = text;
+          error.hidden = !text;
+        };
+        show('');
+        if (!raw) return show('Bitte die Adresse des Helfers eintragen.');
+        const base = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+        save.disabled = true;
+        try {
+          const info = await (await fetch(`${base}/helper.json`, { cache: 'no-store' })).json();
+          if (!info || info.helper !== true) throw new Error('Dort antwortet kein CleanMusic-Helfer.');
+          let token = String(info.token || '');
+          if (info.auth === 'password') {
+            const check = await fetch(`${base}/auth`, { cache: 'no-store', headers: { 'X-CM-Token': pass } });
+            if (check.status === 401) throw new Error('Passwort falsch.');
+            if (!check.ok) throw new Error(`Helfer antwortet mit HTTP ${check.status}.`);
+            token = pass;
+          }
+          writeStored(HELPER_URL_KEY, base);
+          writeStored(HELPER_TOKEN_KEY, token);
+          stripTokenFromUrl();
+          location.reload();
+        } catch (problem) {
+          show(problem.message || String(problem));
+        } finally {
+          save.disabled = false;
+        }
+      });
+    }
+
+    const input = box.querySelector('#cm-helper-url');
+    if (!input.value) {
+      input.value = prefillUrl && prefillUrl !== location.origin ? prefillUrl : helper.url || '';
+    }
+    box.hidden = false;
+    requestAnimationFrame(() => box.classList.add('show'));
+    setTimeout(() => box.querySelector('#cm-helper-pass').focus(), 180);
+    return box;
+  }
+
   /* ------------------------------------------------------------------ *
    * Service Worker (Offline-Hülle) und Installationshinweis
    * ------------------------------------------------------------------ */
@@ -1472,12 +1616,10 @@
   });
 
   document.addEventListener('DOMContentLoaded', () => {
-    if (installedAlready()) {
-      root.dataset.standalone = '1';
-      return;
-    }
-    // Immer anbieten: mit Installationsangebot des Browsers startet der Knopf
-    // direkt, ohne (Safari, Firefox) erklärt er in zwei Sätzen, wo es langgeht.
-    offerInstall();
+    if (installedAlready()) root.dataset.standalone = '1';
+    // Installationsknopf: mit Angebot des Browsers startet er direkt, ohne
+    // (Safari, Firefox) erklärt er in zwei Sätzen, wo es langgeht.
+    else offerInstall();
+    syncConnectButton();
   });
 })();

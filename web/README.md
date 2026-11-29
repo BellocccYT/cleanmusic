@@ -25,15 +25,27 @@ Vollbild-Player, Warteschlange mit Autoplay, Backup als JSON, Teilen von Listen.
 | Selbst-Update | die Web-App aktualisiert sich beim Neuladen (Service Worker) |
 | Volle Titel ohne PC | erst mit dem Quellen-Helfer (siehe `docs/CONTRACT-SOURCE-HELPER.md`) |
 
-## Volle Titel (Helfer) – ohne Einstellungen
+## Volle Titel (Helfer) – mit Passwort in der App
 
-Läuft der Quellen-Helfer (`docs/CONTRACT-SOURCE-HELPER.md`) auf dem Rechner,
-erkennt die Web-App ihn selbst über `/helper.json` und zeigt ihn als Quelle
-„Helfer“ – in der Suche mit voller Länge, im Player mit `VOLL · HELFER`.
-Nichts einzutragen, nichts zu aktivieren.
+Läuft der Quellen-Helfer (`docs/CONTRACT-SOURCE-HELPER.md`) auf dem Rechner
+oder auf einem Server, verbindet die Web-App sich **im Dialog**, nicht über die
+Adresszeile:
+
+- Kopfzeile → **„Mit PC verbinden“** (Stecker-Symbol), oder der Dialog öffnet
+  sich von selbst, wenn ein Passwort fehlt.
+- **Adresse** (z. B. `https://cleanmusic-production.up.railway.app`) und
+  **Passwort** (`CM_PASSWORD`) eintippen → „Verbinden“.
+- Beides liegt nur lokal (`cleanmusic.helper.url`/`.token` als JSON); in der
+  Adresszeile steht **nichts** davon. Ein Link mit `?helper=…&token=…` wird
+  beim Laden sofort bereinigt (`history.replaceState`), damit nichts in
+  Verlauf, Screenshots oder geteilten Links landet.
+
+Danach erscheint der Helfer als Quelle „Helfer“: volle Titel in der Suche, im
+Player `VOLL · HELFER`. Falsches Passwort meldet „Passwort falsch“, ein
+fehlendes öffnet den Dialog – statt still auf die Vorschau zurückzufallen.
 
 ```powershell
-plugins\CleanMusic mit vollem Ton.cmd      # baut die App, startet den Helfer, öffnet /app/
+CleanMusic mit vollem Ton starten.cmd      # baut die App, startet den Helfer, öffnet /app/
 ```
 
 - **Mit PC:** `http://localhost:4791/app/` (oder `http://<LAN-IP>:4791/app/` am Handy)
@@ -42,7 +54,8 @@ plugins\CleanMusic mit vollem Ton.cmd      # baut die App, startet den Helfer, �
 Technisch ist der Helfer ein Plugin in `pluginsList`/`pluginSearch`/
 `pluginResolve`/`pluginMatch`. Abspieladresse ist immer `/stream/<id>` des
 Helfers (nicht die googlevideo-Adresse): gleiche Herkunft, CORS-frei, und die
-Audio-Kette samt Visualizer funktioniert.
+Audio-Kette samt Visualizer funktioniert. Das Passwort prüft `GET /auth`
+(401 bei falsch), damit der Dialog vor dem Speichern weiß, ob es stimmt.
 
 ### Unterwegs, wenn der PC aus ist
 

@@ -450,6 +450,12 @@ function createHelperServer(options = {}) {
         return;
       }
 
+      // Nur zum Prüfen des Passworts im Verbindungs-Dialog der App.
+      if (url.pathname === '/auth') {
+        json(res, 200, { ok: true });
+        return;
+      }
+
       if (url.pathname === '/search') {
         const query = String(url.searchParams.get('q') || '').trim();
         if (!query) {
