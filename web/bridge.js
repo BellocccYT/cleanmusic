@@ -614,6 +614,10 @@
   const helper = { url: '', token: '', ready: false, version: '', source: 'yt-dlp', probed: null, needsPassword: false };
   const HELPER_URL_KEY = 'cleanmusic.helper.url';
   const HELPER_TOKEN_KEY = 'cleanmusic.helper.token';
+  // Zweite Quelle (Ausweich): Zuhause am PC, unterwegs Railway – oder umgekehrt.
+  const HELPER_BACKUP_KEY = 'cleanmusic.helper.backup';
+  // Welche gerade benutzt wird ('primary' | 'backup') – nur im Speicher.
+  let helperSide = 'primary';
 
   // Als JSON ablegen: `core/migrations.js` prüft beim Start alle
   // `cleanmusic.*`-Schlüssel und verschiebt alles, was nicht als JSON lesbar
@@ -641,6 +645,52 @@
     }
   }
 
+  function readBackup() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(HELPER_BACKUP_KEY) || 'null');
+      if (raw && typeof raw === 'object' && typeof raw.url === 'string' && raw.url) {
+        return { url: String(raw.url).replace(/\/+$/, ''), token: String(raw.token || '') };
+      }
+    } catch {
+      /* keiner */
+    }
+    return null;
+  }
+
+  function writeBackup(entry) {
+    try {
+      if (entry && entry.url) localStorage.setItem(HELPER_BACKUP_KEY, JSON.stringify(entry));
+      else localStorage.removeItem(HELPER_BACKUP_KEY);
+    } catch {
+      /* gesperrt */
+    }
+  }
+
+  /** Aktive Quelle (primär oder Ausweich) als { url, token }. */
+  function currentHelper() {
+    if (helperSide === 'backup') {
+      const backup = readBackup();
+      if (backup) return backup;
+      helperSide = 'primary';
+    }
+    return { url: helper.url, token: helper.token };
+  }
+
+  /** Auf die andere Quelle umschalten; true, wenn es wirklich eine andere gibt. */
+  function switchHelper() {
+    if (helperSide === 'primary') {
+      const backup = readBackup();
+      if (!backup || !backup.url || backup.url === helper.url) return false;
+      helperSide = 'backup';
+      helper.source = 'yt-dlp';
+      toast('Anderer Helfer übernimmt.');
+      return true;
+    }
+    if (!helper.url) return false;
+    helperSide = 'primary';
+    return true;
+  }
+
   function helperCandidates() {
     const out = [];
     // Auf dem Helfer selbst geöffnet (Standardport) – das ist der Normalfall.
@@ -657,34 +707,43 @@
     if (helper.probed) return helper.probed;
     helper.probed = (async () => {
       try {
-        const candidates = helperCandidates();
-        if (!candidates.length) return helper;
         const givenToken = GIVEN_TOKEN;
         const storedToken = readStored(HELPER_TOKEN_KEY);
-        try {
-          const response = await fetch(`${candidates[0]}/helper.json`, { cache: 'no-store' });
-          if (!response.ok) return helper;
-          const info = await response.json();
-          if (!info || info.helper !== true) return helper;
-          helper.url = candidates[0];
-          helper.version = String(info.version || '');
-          helper.source = String(info.source || 'yt-dlp');
-          helper.token = String(info.token || '') || givenToken || storedToken;
-          // Passwort-Modus: der Schlüssel steht nicht in der Antwort, also muss
-          // er mitgebracht (Einladungslink) oder gemerkt worden sein.
-          if (info.auth === 'password' && !helper.token) {
-            helper.needsPassword = true;
-          } else {
-            // Ohne yt-dlp antwortet der Helfer trotzdem – dann bleibt es bei den
-            // Vorschauen, statt mit Fehlern um sich zu werfen.
-            helper.ready = info.ok !== false;
-            if (helper.ready) {
-              writeStored(HELPER_URL_KEY, helper.url);
-              if (givenToken) writeStored(HELPER_TOKEN_KEY, givenToken);
+        const backup = readBackup();
+        const primary = helperCandidates()[0] || readStored(HELPER_URL_KEY).replace(/\/+$/, '');
+        // Erst die Hauptquelle, dann die Ausweichquelle.
+        const sources = [];
+        if (primary) sources.push({ url: primary, token: givenToken || storedToken, side: 'primary' });
+        if (backup && backup.url && backup.url !== primary) {
+          sources.push({ url: backup.url, token: backup.token, side: 'backup' });
+        }
+
+        for (const source of sources) {
+          try {
+            const response = await fetch(`${source.url}/helper.json`, { cache: 'no-store' });
+            if (!response.ok) continue;
+            const info = await response.json();
+            if (!info || info.helper !== true) continue;
+            helperSide = source.side;
+            helper.url = source.url;
+            helper.version = String(info.version || '');
+            helper.source = String(info.source || 'yt-dlp');
+            helper.token = String(info.token || '') || source.token;
+            // Passwort-Modus: der Schlüssel steht nicht in der Antwort, also muss
+            // er mitgebracht (Einladungslink) oder gemerkt worden sein.
+            if (info.auth === 'password' && !helper.token) {
+              helper.needsPassword = true;
+            } else {
+              helper.ready = info.ok !== false;
+              if (helper.ready) {
+                writeStored(HELPER_URL_KEY, helper.url);
+                if (info.auth === 'password' && source.token) writeStored(HELPER_TOKEN_KEY, source.token);
+              }
             }
+            break;
+          } catch {
+            /* nächste Quelle */
           }
-        } catch {
-          /* kein Helfer */
         }
         return helper;
       } finally {
@@ -698,11 +757,20 @@
     return helper.probed;
   }
 
-  async function helperJson(path) {
-    const response = await fetch(`${helper.url}${path}`, {
-      cache: 'no-store',
-      headers: helper.token ? { 'X-CM-Token': helper.token } : {},
-    });
+  async function helperJson(path, attempt = 0) {
+    const target = currentHelper();
+    if (!target.url) throw new Error('Kein Helfer verbunden.');
+    let response;
+    try {
+      response = await fetch(`${target.url}${path}`, {
+        cache: 'no-store',
+        headers: target.token ? { 'X-CM-Token': target.token } : {},
+      });
+    } catch {
+      // Netz weg oder Rechner aus: einmal die andere Quelle probieren.
+      if (attempt === 0 && switchHelper()) return helperJson(path, 1);
+      throw new Error('Helfer nicht erreichbar.');
+    }
     const body = await response.json().catch(() => ({}));
     if (response.status === 401) {
       // Passwort fehlt oder wurde auf dem Server geändert: nicht still auf die
@@ -713,7 +781,12 @@
       openConnectDialog();
       throw new Error('Passwort fehlt oder ist falsch.');
     }
-    if (!response.ok) throw new Error(body.message || `Helfer: HTTP ${response.status}`);
+    if (!response.ok) {
+      // 5xx = Quelle kann gerade nicht (Bot-Sperre, kaputt): andere versuchen.
+      const retryable = response.status >= 500 || response.status === 0;
+      if (retryable && attempt === 0 && switchHelper()) return helperJson(path, 1);
+      throw new Error(body.message || `Helfer: HTTP ${response.status}`);
+    }
     return body;
   }
 
@@ -750,7 +823,12 @@
         match: true,
         related: false,
       },
-      status: { ready: true, text: `Bereit · ${helper.source} ${helper.version}`, detail: helper.url, flags: {} },
+      status: {
+        ready: true,
+        text: `Bereit · ${helper.source} ${helper.version}`,
+        detail: `${currentHelper().url}${helperSide === 'backup' ? '  (Ausweichquelle)' : ''}`,
+        flags: {},
+      },
     };
   }
 
@@ -1553,6 +1631,12 @@
             if (!check.ok) throw new Error(`Helfer antwortet mit HTTP ${check.status}.`);
             token = pass;
           }
+          // Die bisherige Quelle wird zur Ausweichquelle (z. B. Zuhause bleibt,
+          // wenn unterwegs Railway eingetragen wird – und umgekehrt).
+          const previousUrl = (helper.url || readStored(HELPER_URL_KEY)).replace(/\/+$/, '');
+          const previousToken = helper.token || readStored(HELPER_TOKEN_KEY);
+          if (previousUrl && previousUrl !== base) writeBackup({ url: previousUrl, token: previousToken });
+          helperSide = 'primary';
           writeStored(HELPER_URL_KEY, base);
           writeStored(HELPER_TOKEN_KEY, token);
           stripTokenFromUrl();
