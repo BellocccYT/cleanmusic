@@ -1273,16 +1273,50 @@
       await probeHelper();
       if (!helper.ready) return { ok: false, error: 'Helfer nicht erreichbar.' };
       const input = query && typeof query === 'object' ? query : {};
-      const term = `${input.artist || ''} ${input.title || ''}`.trim();
-      if (!term) return { ok: false, error: 'Kein Titel angegeben.' };
+      const title = String(input.title || '').trim();
+      const artist = String(input.artist || '').trim();
+      if (!title && !artist) return { ok: false, error: 'Kein Titel angegeben.' };
       const exclude = Array.isArray(input.exclude) ? input.exclude.map(String) : [];
+      const wanted = Math.round(Number(input.duration) || 0);
+
+      // Titel mit Zusätzen („(with JENNIE)", „- Remastered 2011", „feat. …")
+      // sind als Suchbegriff oft unbrauchbar. Deshalb mehrere Versuche, vom
+      // genauesten zum gröbsten.
+      const cleaned = title
+        .replace(/\((?:with|feat\.?|ft\.?|official|lyrics?|audio|video|remaster(?:ed)?)[^)]*\)/gi, ' ')
+        .replace(/\[[^\]]*\]/g, ' ')
+        .replace(/\s*[-–]\s*(?:official|lyrics?|audio|video|remaster(?:ed)?|hd|hq)\b.*$/i, ' ')
+        .replace(/\s{2,}/g, ' ')
+        .trim();
+      const terms = []
+        .concat(artist && title ? [`${artist} ${title}`] : [])
+        .concat(title ? [title] : [])
+        .concat(cleaned && cleaned !== title ? [artist ? `${artist} ${cleaned}` : cleaned] : [])
+        .filter((value, index, list) => value && list.indexOf(value) === index);
+
+      const score = (item) => {
+        // Bevorzugt Treffer mit passender Länge, sonst den ersten.
+        if (!wanted || !item.duration) return 0;
+        return Math.abs(Number(item.duration) - wanted) / Math.max(wanted, 30);
+      };
+
       try {
-        const data = await helperJson(`/search?q=${encodeURIComponent(term)}&limit=8`);
-        const hit = (Array.isArray(data.items) ? data.items : []).find(
-          (item) => item && item.refId && !exclude.includes(String(item.refId))
-        );
-        if (!hit) return { ok: false, error: 'Kein Treffer.' };
-        return bridge.pluginResolve(id, hit.refId);
+        for (const term of terms) {
+          const data = await helperJson(`/search?q=${encodeURIComponent(term)}&limit=10`);
+          const items = (Array.isArray(data.items) ? data.items : []).filter(
+            (item) => item && item.refId && !exclude.includes(String(item.refId))
+          );
+          if (!items.length) continue;
+          const best = items.slice().sort((a, b) => score(a) - score(b))[0];
+          if (wanted && Math.abs(Number(best.duration || 0) - wanted) > Math.max(90, wanted * 0.5)) {
+            // Länge passt gar nicht (Live-Version, 1-Stunden-Loop) – lieber
+            // weitersuchen als etwas Falsches spielen.
+            continue;
+          }
+          return bridge.pluginResolve(id, best.refId);
+        }
+        console.info('[CleanMusic Web] Kein Helfer-Treffer für', terms);
+        return { ok: false, error: 'Kein Treffer.' };
       } catch (error) {
         noteHelperError(error.message || error);
         return { ok: false, error: error.message || 'Helfer nicht erreichbar.' };
