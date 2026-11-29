@@ -1649,7 +1649,30 @@ function createMainWindow() {
 
               document.querySelector('#btn-queue').click();
               await wait(150);
-              const queueSave = Boolean(document.querySelector('[data-q-action="save"]'));
+              const queueMore = document.querySelector('[data-q-action="more"]');
+              let queueSave = false;
+              let queueSort = false;
+              let queueDedupe = false;
+              if (queueMore) {
+                queueMore.click();
+                await wait(90);
+                queueSave = Boolean(document.querySelector('[data-q-save]'));
+                queueSort = Boolean(document.querySelector('[data-q-sort="title"]'));
+                queueDedupe = Boolean(document.querySelector('[data-q-dedupe]'));
+                const menu = document.querySelector('#ctx-menu');
+                if (menu) menu.hidden = true;
+              }
+              const lockButton = document.querySelector('[data-q-action="lock"]');
+              if (lockButton) lockButton.click();
+              await wait(110);
+              const queueLocked =
+                Boolean((document.querySelector('[data-q-action="lock"]') || {}).classList) &&
+                document.querySelector('[data-q-action="lock"]').classList.contains('active') &&
+                (document.querySelector('.queue-list .queue-hint') || {}).textContent.includes('Gesperrt');
+              const lockAgain = document.querySelector('[data-q-action="lock"]');
+              if (lockAgain) lockAgain.click();
+              await wait(110);
+              const queueUnlocked = !document.querySelector('[data-q-action="lock"]').classList.contains('active');
               const queueCard = Boolean(document.querySelector('.queue-now-card'));
               const queueRows = document.querySelectorAll('.queue-row').length;
               const queueField = document.querySelector('#queue-search');
@@ -1675,6 +1698,11 @@ function createMainWindow() {
               const queueCleared =
                 document.querySelectorAll('.queue-row').length === 0 &&
                 Boolean(document.querySelector('.queue-now-card'));
+              const undoButton = document.querySelector('#toast .toast-action');
+              const queueUndo = Boolean(undoButton);
+              if (undoButton) undoButton.click();
+              await wait(160);
+              const queueRestored = document.querySelectorAll('.queue-row').length === queueRows;
               const queueClose = document.querySelector('[data-q-action="close"]');
               if (queueClose) queueClose.click();
               await wait(80);
@@ -1723,6 +1751,12 @@ function createMainWindow() {
                 duplicate,
                 duplicateItems: duplicateItems ? duplicateItems.items : 0,
                 queueSave,
+                queueSort,
+                queueDedupe,
+                queueLocked,
+                queueUnlocked,
+                queueUndo,
+                queueRestored,
                 queueCard,
                 queueRows,
                 queueFiltered,
@@ -1748,6 +1782,12 @@ function createMainWindow() {
             !libraryResult.duplicate ||
             !libraryResult.duplicateItems ||
             !libraryResult.queueSave ||
+            !libraryResult.queueSort ||
+            !libraryResult.queueDedupe ||
+            !libraryResult.queueLocked ||
+            !libraryResult.queueUnlocked ||
+            !libraryResult.queueUndo ||
+            !libraryResult.queueRestored ||
             !libraryResult.queueCard ||
             !libraryResult.queueRows ||
             !libraryResult.queueFiltered ||

@@ -302,6 +302,7 @@
     'common.all': 'Alle',
     'common.back': 'Zurück',
     'common.close': 'Schließen',
+    'common.undo': 'Rückgängig',
     'common.copyFailed': 'Kopieren nicht möglich',
 
     'home.open': 'Öffnen',
@@ -654,6 +655,22 @@
     'queue.clearAllConfirm':
       'Alle kommenden Titel werden aus der Warteschlange entfernt. Der laufende Titel spielt weiter.',
     'queue.clearedUpcoming': '{count} kommende Titel entfernt.',
+    'queue.lock': 'Warteschlange sperren – keine Autoplay- oder neuen Titel',
+    'queue.unlock': 'Warteschlange entsperren',
+    'queue.locked': 'Warteschlange gesperrt.',
+    'queue.unlocked': 'Warteschlange entsperrt.',
+    'queue.lockedHint': 'Gesperrt: Autoplay und neue Titel bleiben aus.',
+    'queue.lockedAdd': 'Die Warteschlange ist gesperrt – erst entsperren, dann Titel hinzufügen.',
+    'queue.moreActions': 'Sortieren und aufräumen',
+    'queue.sortAria': 'Warteschlange sortieren',
+    'queue.sortTitle': 'Nach Titel sortieren',
+    'queue.sortArtist': 'Nach Artist sortieren',
+    'queue.sortedTitle': 'Warteschlange nach Titel sortiert.',
+    'queue.sortedArtist': 'Warteschlange nach Artist sortiert.',
+    'queue.nothingToSort': 'Es gibt keine kommenden Titel zum Sortieren.',
+    'queue.dedupe': 'Duplikate entfernen',
+    'queue.deduped': '{count} doppelte Titel entfernt.',
+    'queue.nothingToDedupe': 'Keine doppelten Titel in der Warteschlange.',
     'queue.summary': '{count} Titel · {time}',
     'queue.removed': '{count} Titel entfernt',
     'queue.nothingToRemove': 'Nichts zum Entfernen',
@@ -1398,6 +1415,7 @@
     'svc.reload': 'Neu laden',
     'svc.openBrowser': 'Im Browser öffnen',
     'common.close': 'Schließen',
+    'common.undo': 'Rückgängig',
 
     'lyrics.searching': 'Songtext wird gesucht …',
     'lyrics.previewNote':

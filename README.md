@@ -250,9 +250,12 @@ Wunsch **nach Ordner**.
 - **Warteschlange:** Das Panel zeigt oben eine **Jetzt-läuft-Karte** mit Cover,
   Titel, Herz, Play/Pause und Fortschritt. Darunter lässt sich die Warteschlange
   **durchsuchen**, die kommenden Titel mit Gesamtzeit sehen, einzelne entfernen,
-  per **„Kommende entfernen“** (mit Rückfrage) leeren und mit einem Klick **als
-  Playlist speichern**. Esc schließt das Panel. Jede Playlist lässt sich außerdem
-  **duplizieren** („… (Kopie)“), inklusive aller Titel.
+  per **„Kommende entfernen“** (mit Rückfrage, danach **Rückgängig**) leeren,
+  **nach Titel oder Artist sortieren**, **Duplikate entfernen** und die
+  kommenden Titel **als Playlist speichern**. Das Schloss **sperrt** die
+  Warteschlange gegen Autoplay und neue Titel. Esc schließt das Panel. Jede
+  Playlist lässt sich außerdem **duplizieren** („… (Kopie)“), inklusive aller
+  Titel.
 - **Smart-Playlists** (ab 1.19.0): Seitenleiste → *Smart-Playlist*. Du wählst Quellen
   (Favoriten, lokale Musik, Verlauf, andere Playlists, Vorschläge, Charts) und
   Filter (stream-sicher, mit Credit, seit X Tagen nicht gehört, ohne Dislikes)

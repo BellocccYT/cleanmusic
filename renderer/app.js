@@ -110,6 +110,8 @@
       '<svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"></circle><path d="M4 12h16"></path><path d="M12 4a14 14 0 0 1 0 16"></path><path d="M12 4a14 14 0 0 0 0 16"></path></svg>',
     heart:
       '<svg class="ic" viewBox="0 0 24 24"><path d="M12 20.2s-7.2-4.4-9.2-8.9C1.5 8.1 3.4 4.6 6.9 4.6c2.2 0 3.9 1.3 5.1 3 1.2-1.7 2.9-3 5.1-3 3.5 0 5.4 3.5 4.1 6.7-2 4.5-9.2 8.9-9.2 8.9Z"></path></svg>',
+    lock:
+      '<svg class="ic" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path></svg>',
     like:
       '<svg class="ic" viewBox="0 0 24 24"><path d="M7 10v10H4V10h3Z"></path><path d="M7 10l4-7c1.4 0 2.4 1 2.4 2.4V9h5.1a2 2 0 0 1 2 2.4l-1.2 6A2.5 2.5 0 0 1 16.8 20H7"></path></svg>',
     dislike:
@@ -360,13 +362,29 @@
    * Helpers
    * ---------------------------------------------------------------- */
 
-  function toast(message) {
+  function toast(message, options = {}) {
     const el = $('#toast');
     if (!el) return;
-    el.textContent = message;
-    el.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+    const action = options.action && typeof options.onAction === 'function' ? options.action : '';
+    if (action) {
+      el.innerHTML = `<span class="toast-text">${esc(message)}</span><button type="button" class="toast-action">${esc(
+        action
+      )}</button>`;
+      const button = el.querySelector('.toast-action');
+      if (button) {
+        button.addEventListener('click', () => {
+          el.classList.remove('show');
+          clearTimeout(toastTimer);
+          options.onAction();
+        });
+      }
+      toastTimer = setTimeout(() => el.classList.remove('show'), options.duration || 6500);
+    } else {
+      el.textContent = message;
+      toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+    }
+    el.classList.add('show');
   }
 
   function serviceById(id) {
@@ -10586,6 +10604,7 @@
 
   function applyRoomQueue() {
     if (!roomRt.room || !roomRt.room.isHost || !SOC) return;
+    if (state.settings.queueLock) return;
     roomRt.queue.forEach((item) => {
       if (roomRt.jamApplied.has(item.rid) || roomRt.jamApplying.has(item.rid) || roomRt.jamMissing.has(item.rid)) return;
       roomRt.jamApplying.add(item.rid);
@@ -12978,6 +12997,10 @@
     const copies = list.map((entry) => queueCopy(entry, Object.assign({ queued: true }, flags)));
     const by = flags.requestedBy ? t('tst.requestedBy', { name: flags.requestedBy }) : '';
     const q = state.queue;
+    if (state.settings.queueLock && q.index >= 0 && q.items[q.index]) {
+      if (!flags.quiet) toast(t('queue.lockedAdd'));
+      return;
+    }
 
     if (q.index < 0 || !q.items[q.index]) {
       queueSlice.replace(copies, 0, 'queue');
@@ -12996,6 +13019,7 @@
   }
 
   function autoplayEligible() {
+    if (state.settings.queueLock) return false;
     const { items, index } = state.queue;
     if (!autoplayOn()) return false;
     if (roomHolds()) return false;
@@ -13112,13 +13136,110 @@
     if (state.fullscreen) renderUpNext();
   }
 
+  function queueSnapshot() {
+    const { items, index, kind, shuffleBase } = state.queue;
+    return {
+      items: items.slice(),
+      index,
+      kind,
+      shuffleBase: Array.isArray(shuffleBase) ? shuffleBase.slice() : shuffleBase,
+    };
+  }
+
+  function restoreQueueSnapshot(snapshot) {
+    if (!snapshot) return;
+    state.queue = queueSlice.replace(snapshot.items, snapshot.index, snapshot.kind, {
+      shuffleBase: snapshot.shuffleBase,
+    });
+    planUpcoming();
+    schedulePrefetch();
+    renderQueuePanel();
+    if (state.fullscreen) renderUpNext();
+  }
+
+  // Sorts only the titles that came with the list; queued titles stay in front.
+  function sortQueueUpcoming(mode) {
+    const field = mode === 'artist' ? 'artist' : 'title';
+    const { items, index } = state.queue;
+    if (index < 0 || index >= items.length - 1) {
+      toast(t('queue.nothingToSort'));
+      return;
+    }
+    const head = items.slice(0, index + 1);
+    const tail = items.slice(index + 1);
+    const queued = tail.filter((entry) => entry.queued);
+    const rest = tail.filter((entry) => !entry.queued);
+    const locale = CMI18n.locale();
+    rest.sort((a, b) =>
+      String(a[field] || '').localeCompare(String(b[field] || ''), locale, { sensitivity: 'base' })
+    );
+    state.queue = queueSlice.replace(head.concat(queued, rest), index, state.queue.kind, { shuffleBase: null });
+    planUpcoming();
+    schedulePrefetch();
+    renderQueuePanel();
+    if (state.fullscreen) renderUpNext();
+    toast(t(field === 'artist' ? 'queue.sortedArtist' : 'queue.sortedTitle'));
+  }
+
+  function dedupeQueue() {
+    const snapshot = queueSnapshot();
+    const { items, index } = state.queue;
+    const seen = new Set();
+    const kept = [];
+    let removed = 0;
+    items.forEach((entry, position) => {
+      const key = matchKey(entry);
+      if (position <= index) {
+        kept.push(entry);
+        seen.add(entry.id);
+        seen.add(key);
+        return;
+      }
+      if (seen.has(entry.id) || seen.has(key)) {
+        removed += 1;
+        return;
+      }
+      seen.add(entry.id);
+      seen.add(key);
+      kept.push(entry);
+    });
+    if (!removed) {
+      toast(t('queue.nothingToDedupe'));
+      return;
+    }
+    state.queue = queueSlice.replace(kept, index, state.queue.kind, { shuffleBase: null });
+    planUpcoming();
+    schedulePrefetch();
+    renderQueuePanel();
+    if (state.fullscreen) renderUpNext();
+    toast(t('queue.deduped', { count: removed }), {
+      action: t('common.undo'),
+      onAction: () => restoreQueueSnapshot(snapshot),
+    });
+  }
+
+  function toggleQueueLock() {
+    state.settings.queueLock = !state.settings.queueLock;
+    saveSettings();
+    renderQueuePanel();
+    toast(state.settings.queueLock ? t('queue.locked') : t('queue.unlocked'));
+  }
+
   function clearAddedToQueue() {
+    const snapshot = queueSnapshot();
     const removed = queueSlice.clearAdded();
     planUpcoming();
     schedulePrefetch();
     renderQueuePanel();
     if (state.fullscreen) renderUpNext();
-    toast(removed ? t('queue.removed', { count: removed }) : t('queue.nothingToRemove'));
+    if (!removed) {
+      toast(t('queue.nothingToRemove'));
+      return;
+    }
+    toast(t('queue.removed', { count: removed }), {
+      action: t('common.undo'),
+      onAction: () => restoreQueueSnapshot(snapshot),
+    });
   }
 
   // Clears everything after the current title (the current one keeps playing).
@@ -13128,6 +13249,7 @@
       toast(t('queue.nothingToRemove'));
       return;
     }
+    const snapshot = queueSnapshot();
     const removed = items.length - index - 1;
     const kept = items.slice(0, index + 1);
     state.queue = queueSlice.replace(kept, index, state.queue.kind, { shuffleBase: null });
@@ -13135,7 +13257,10 @@
     schedulePrefetch();
     renderQueuePanel();
     if (state.fullscreen) renderUpNext();
-    toast(t('queue.clearedUpcoming', { count: removed }));
+    toast(t('queue.clearedUpcoming', { count: removed }), {
+      action: t('common.undo'),
+      onAction: () => restoreQueueSnapshot(snapshot),
+    });
   }
 
   function queueRow(entry, position, options = {}) {
@@ -13255,13 +13380,19 @@
       if (state.playback.shuffle && !needle) {
         body += `<p class="queue-hint">${t('queue.shuffleHint')}</p>`;
       }
+      if (state.settings.queueLock) {
+        body += `<p class="queue-hint">${t('queue.lockedHint')}</p>`;
+      }
     }
 
     panel.innerHTML = `
       <div class="queue-head">
         <h3>${t('player.queue')}</h3>
         <div class="queue-head-actions">
-          ${remaining.length ? `<button class="btn ghost small" data-q-action="save">${t('queue.save')}</button>` : ''}
+          <button class="icon-btn ${state.settings.queueLock ? 'active' : ''}" data-q-action="lock" title="${
+            state.settings.queueLock ? t('queue.unlock') : t('queue.lock')
+          }">${ICONS.lock}</button>
+          <button class="icon-btn" data-q-action="more" title="${t('queue.moreActions')}">⋯</button>
           ${remaining.length ? `<button class="icon-btn" data-q-action="clear-all" title="${t('queue.clearAll')}">${ICONS.trash}</button>` : ''}
           <button class="icon-btn" data-q-action="close" title="${t('queue.close')}">${ICONS.close}</button>
         </div>
@@ -13303,6 +13434,34 @@
     renderQueuePanel();
   }
 
+  function openQueueMenu(anchor) {
+    hideMenus();
+    const menu = $('#ctx-menu');
+    if (!menu) return;
+    const remaining = state.queue.items.slice(state.queue.index + 1);
+    menu.innerHTML = `
+      <div class="service-menu-label">${t('queue.sortAria')}</div>
+      <button class="service-menu-item" data-q-sort="title">
+        <span class="menu-text">${t('queue.sortTitle')}</span>
+      </button>
+      <button class="service-menu-item" data-q-sort="artist">
+        <span class="menu-text">${t('queue.sortArtist')}</span>
+      </button>
+      <div class="menu-sep"></div>
+      <button class="service-menu-item" data-q-dedupe>
+        <span class="menu-text">${t('queue.dedupe')}</span>
+      </button>
+      ${
+        remaining.length
+          ? `<div class="menu-sep"></div>
+             <button class="service-menu-item" data-q-save>
+               <span class="menu-text">${t('queue.save')}</span>
+             </button>`
+          : ''
+      }`;
+    positionMenu(menu, anchor);
+  }
+
   function setAutoplay(on) {
     state.settings.autoplay = Boolean(on);
     saveSettings();
@@ -13336,6 +13495,14 @@
       }
       if (action && action.dataset.qAction === 'toggle') {
         $('#btn-play').click();
+        return;
+      }
+      if (action && action.dataset.qAction === 'lock') {
+        toggleQueueLock();
+        return;
+      }
+      if (action && action.dataset.qAction === 'more') {
+        openQueueMenu(action);
         return;
       }
       if (action && action.dataset.qAction === 'clear-search') {
@@ -18192,6 +18359,28 @@ ${updatePanel()}
       if (sleepItem) {
         hideMenus();
         setSleepTimer(sleepItem.dataset.sleep);
+        return;
+      }
+
+      const qSort = event.target.closest('[data-q-sort]');
+      if (qSort) {
+        hideMenus();
+        sortQueueUpcoming(qSort.dataset.qSort);
+        return;
+      }
+
+      const qDedupe = event.target.closest('[data-q-dedupe]');
+      if (qDedupe) {
+        hideMenus();
+        dedupeQueue();
+        return;
+      }
+
+      const qSave = event.target.closest('[data-q-save]');
+      if (qSave) {
+        hideMenus();
+        const rest = state.queue.items.slice(state.queue.index + 1);
+        if (rest.length) promptNewPlaylist(rest.slice());
         return;
       }
 
