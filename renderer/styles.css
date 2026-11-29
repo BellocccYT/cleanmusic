@@ -5665,6 +5665,33 @@ html[data-mode='light'][data-bg='stars'] #app-bg::after {
   opacity: 0.22;
 }
 
+/* 2.7: echte Theme-Hintergründe – ein Bild, langsame Fahrt, dunkler Schleier,
+   damit Text und Listen ruhig bleiben. --bg-theme setzt app.js (applyBackground). */
+html[data-bg-theme] #app-bg {
+  background: #05060d;
+}
+html[data-bg-theme] #app-bg::before {
+  content: '';
+  position: absolute;
+  inset: -12%;
+  background: var(--bg-theme, none) center / cover no-repeat;
+  transform-origin: 50% 54%;
+  animation: cm-bg-drift 72s ease-in-out infinite alternate;
+  will-change: transform;
+}
+html[data-bg-theme] #app-bg::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(120% 85% at 50% 42%, rgba(4, 5, 12, 0) 26%, rgba(4, 5, 12, 0.38) 74%, rgba(4, 5, 12, 0.72) 100%),
+    linear-gradient(180deg, rgba(4, 5, 12, 0.32), rgba(4, 5, 12, 0.04) 42%, rgba(4, 5, 12, 0.5));
+}
+@keyframes cm-bg-drift {
+  from { transform: scale(1.02) translate3d(0, 0, 0); }
+  to { transform: scale(1.14) translate3d(-1.6%, -1.2%, 0); }
+}
+
 html[data-bg='lava'] #app-bg,
 html[data-bg='waves'] #app-bg,
 html[data-bg='synthwave'] #app-bg,

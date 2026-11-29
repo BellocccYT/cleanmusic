@@ -7060,6 +7060,10 @@
    * ---------------------------------------------------------------- */
 
   const WHATS_NEW = {
+    '2.6.1': [
+      'Neuer Songtext-Stil „Inferno“: Links lodert eine Flammenwand mit aufsteigenden Glutfunken, rechts zucken Blitze durch ein Gewitter – dazwischen fliegen die Wörter von beiden Seiten ein.',
+      'Fette Buchstaben mit dicker schwarzer Kontur und Farbverlauf aus Feuer oder Eis (je nach Cover), ein Schlüsselwort mit Schockwelle, Flammen und Blitze im Takt der Musik.',
+    ],
     '2.6.0': [
       'Der Player schwebt jetzt abgerundet über dem Fensterrand – und lässt sich unter Einstellungen → Darstellung wieder als klassische Leiste zeigen.',
       'Letzte Sitzung: Beim Schließen merkt sich CleanMusic Warteschlange und Stelle; nach dem Start geht es mit einem Klick weiter.',
@@ -7356,6 +7360,10 @@
   // part of the app (2.0.0). Older entries fall back to German – they describe
   // versions that only ever existed in German.
   const WHATS_NEW_EN = {
+    '2.6.1': [
+      'New lyric style “Inferno”: a wall of flames with glowing embers on the left, lightning crackling through a storm on the right – the words fly in from both sides in between.',
+      'Chunky letters with a thick black rim and a fire or ice gradient (from the cover), a keyword that lands with a shockwave, flames and lightning pulsing with the music.',
+    ],
     '2.6.0': [
       'The player now floats rounded above the window edge – and can be switched back to the classic bar under Settings → Appearance.',
       'Last session: on close CleanMusic remembers the queue and position; after start one click continues.',
@@ -7780,6 +7788,9 @@
    * ---------------------------------------------------------------- */
 
   const BACKGROUNDS = [
+    // 2.7: real picture backgrounds ("Theme-Hintergründe"). The picture lives
+    // in renderer/assets/backgrounds/; `theme` is the file name.
+    { id: 'fv', label: 'Feuer & Eis', labelEn: 'Fire & Ice', theme: 'fv-fire-ice.svg' },
     { id: 'none', label: 'Keiner', labelEn: 'None' },
     { id: 'aurora', label: 'Aurora', labelEn: 'Aurora' },
     { id: 'gradient', label: 'Verlauf', labelEn: 'Gradient' },
@@ -7829,10 +7840,22 @@
   }
 
   function applyBackground() {
-    const id = BACKGROUNDS.some((bg) => bg.id === state.settings.background) ? state.settings.background : 'none';
+    const bg = BACKGROUNDS.find((entry) => entry.id === state.settings.background) || BACKGROUNDS.find((entry) => entry.id === 'none') || { id: 'none' };
+    const id = bg && bg.id ? bg.id : 'none';
     const root = document.documentElement;
     if (id === 'none') delete root.dataset.bg;
     else root.dataset.bg = id;
+    // 2.7: picture backgrounds are drawn by #app-bg via --bg-theme.
+    const layer = $('#app-bg');
+    if (layer) {
+      if (bg && bg.theme) {
+        layer.style.setProperty('--bg-theme', `url("assets/backgrounds/${bg.theme}")`);
+        root.dataset.bgTheme = id;
+      } else {
+        layer.style.removeProperty('--bg-theme');
+        delete root.dataset.bgTheme;
+      }
+    }
     root.classList.toggle('bg-still', state.settings.bgMotion === false);
     bgCoverUrl = '';
     updateBackgroundCover();
@@ -7864,7 +7887,10 @@
         <div class="bg-picker">
           <strong>${t('settings.look.background')}</strong>
           <div class="radio-tags">${BACKGROUNDS.map(
-            (bg) => `<button class="radio-tag ${bg.id === active ? 'active' : ''}${lockedClass('background', bg.id)}" data-bg-id="${bg.id}">${esc(backgroundLabel(bg))}</button>`
+            (bg) => {
+              const locked = lockedTitle('background', bg.id);
+              return `<button class="radio-tag ${bg.id === active ? 'active' : ''}${lockedClass('background', bg.id)}" data-bg-id="${bg.id}"${locked ? ` title="${esc(locked)}"` : ''}>${esc(backgroundLabel(bg))}</button>`;
+            }
           ).join('')}</div>
         </div>
         <label class="toggle-row advanced-only" style="margin-top:10px">
@@ -8171,11 +8197,12 @@
     ['aurora', 'Aurora'],
     ['concert', 'Bühne'],
     ['swiss', 'Raster'],
+    ['inferno', 'Inferno'],
   ];
   // Effects that show one big line instead of the scrolling list.
-  const BIG_EFFECTS = ['kinetic', 'wave', 'typer', 'zoom', 'lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss'];
+  const BIG_EFFECTS = ['kinetic', 'wave', 'typer', 'zoom', 'lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno'];
   // Motion styles (lyric-stage.js): fill the whole fullscreen player.
-  const MOTION_EFFECTS = ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss'];
+  const MOTION_EFFECTS = ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno'];
 
   function lyricsEffect() {
     return LYRIC_EFFECTS.some(([id]) => id === state.settings.lyricsEffect) ? state.settings.lyricsEffect : 'pop';
@@ -8217,6 +8244,7 @@
     aurora: 'Aurora',
     concert: 'Stage',
     swiss: 'Grid',
+    inferno: 'Inferno',
   };
 
   function lyricEffectLabel(id) {
@@ -9253,12 +9281,19 @@
   // An extra that is open only for the trial (the heart stays visible).
   function extraInTrial(kind, id) {
     const S = window.CMSupporter;
-    return Boolean(S && S.isExtra(kind, id) && S.inTrial(supporterState(), Date.now()));
+    return Boolean(S && S.isExtra(kind, id) && !S.itemOnly(kind, id) && S.inTrial(supporterState(), Date.now()));
   }
 
   function lockedClass(kind, id) {
     if (extraLocked(kind, id)) return ' extra-locked';
     return extraInTrial(kind, id) ? ' extra-trial' : '';
+  }
+
+  // Extras that carry their own code say so in the tooltip.
+  function lockedTitle(kind, id) {
+    const S = window.CMSupporter;
+    if (!S || !S.itemOnly(kind, id) || !extraLocked(kind, id)) return '';
+    return t('sup.itemNeedsCode');
   }
 
   function setSupporter(next) {
@@ -9315,18 +9350,64 @@
       field.placeholder = placeholder;
     }
     if (answer === null) return false;
-    if (!S.checkCode(answer)) {
-      toast(t('sup.wrongCode'));
+    if (S.checkCode(answer)) {
+      setSupporter(S.unlock('code', Date.now(), supporterState()));
+      if ($('#support-card').dataset.kind === 'trial') hideSupportCard();
+      toast(t('sup.unlocked'));
+      return true;
+    }
+    // A single extra with its own code (e.g. a theme background) works here too.
+    const item = S.itemCode(answer);
+    if (item) {
+      setSupporter(S.grant(supporterState(), answer, Date.now()));
+      toast(t('sup.itemUnlocked', { name: esc(itemName(item)) }));
+      return true;
+    }
+    toast(t('sup.wrongCode'));
+    return false;
+  }
+
+  function itemName(entry) {
+    if (!entry) return '';
+    return CMI18n.lang() === 'en' && entry.nameEn ? entry.nameEn : entry.name || '';
+  }
+
+  // Theme backgrounds have their own small code – not the public supporter
+  // code and never part of the trial.
+  async function askUnlockItem(kind, id, label) {
+    const S = window.CMSupporter;
+    if (!S) return true;
+    const entry = (S.ITEM_CODES || []).find((item) => (item.items || []).some((it) => it.kind === kind && it.id === String(id)));
+    const name = itemName(entry) || label || '';
+    let answer = null;
+    try {
+      answer = await openDialog({
+        title: t('sup.itemTitle'),
+        className: 'dialog-unlock',
+        html: `
+          <p>${t('sup.itemIntro', { label: esc(name) })}</p>
+          <p class="muted small">${t('sup.itemHint')}</p>`,
+        value: '',
+        confirm: t('sup.unlock'),
+      });
+    } catch {
       return false;
     }
-    setSupporter(S.unlock('code', Date.now()));
-    if ($('#support-card').dataset.kind === 'trial') hideSupportCard();
-    toast(t('sup.unlocked'));
+    if (answer === null) return false;
+    const next = S.grant(supporterState(), answer, Date.now());
+    if (!next) {
+      toast(t('sup.itemWrong'));
+      return false;
+    }
+    setSupporter(next);
+    toast(t('sup.itemUnlocked', { name: esc(name) }));
     return true;
   }
 
   async function guardExtra(kind, id, label) {
     if (!extraLocked(kind, id)) return true;
+    const S = window.CMSupporter;
+    if (S && S.itemOnly(kind, id)) return askUnlockItem(kind, id, label);
     return askUnlockExtras(label);
   }
 
@@ -9353,7 +9434,7 @@
   // state.settings later anyway.
   function resetLockedExtras(boot = false) {
     const S = window.CMSupporter;
-    const patch = S ? S.resetPlan(state.settings) : {};
+    const patch = S ? S.resetPlan(state.settings, supporterState()) : {};
     if (!Object.keys(patch).length) return patch;
     Object.assign(state.settings, patch);
     saveSettings();
@@ -16621,6 +16702,9 @@
       version: (state.info && state.info.version) || '', exportedAt: new Date().toISOString(),
       collection: state.collection, credits: state.credits, history, settings, taste: state.taste,
       later: state.later,
+      // Hörminuten (Rückblick) reisen mit – sonst wären sie nach einer
+      // Neuinstallation oder beim Wechsel zwischen Geräten verloren.
+      stats,
     };
   }
 
@@ -16659,6 +16743,79 @@
     const result = await bridge.backupSave(JSON.stringify(data, null, 2));
     if (result && result.ok) toast('Gesichert: ' + result.path);
     else if (result && result.error) toast('Sichern fehlgeschlagen: ' + result.error);
+  }
+
+  /* Listening minutes („Rückblick“) travel with the backup. Two devices add
+   * up: seconds, plays, hours, titles and artists are summed per month, weeks
+   * are summed per ISO week. Same shape as core/stats.js. */
+  function mergeStats(incoming) {
+    const source = incoming && typeof incoming === 'object' ? incoming : null;
+    if (!source) return 0;
+    const num = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
+    let seconds = 0;
+
+    Object.entries(source.months && typeof source.months === 'object' ? source.months : {}).forEach(([key, bucket]) => {
+      if (!bucket || typeof bucket !== 'object' || !/^\d{4}-\d{2}$/.test(key)) return;
+      const secs = num(bucket.secs);
+      const plays = num(bucket.plays);
+      if (!(secs > 0) && !(plays > 0)) return;
+
+      const target =
+        stats.months[key] ||
+        (stats.months[key] = { secs: 0, plays: 0, hours: new Array(24).fill(0), tracks: {}, artists: {}, sources: {} });
+      target.secs = num(target.secs) + secs;
+      target.plays = num(target.plays) + plays;
+      target.hours = Array.isArray(target.hours) ? target.hours : new Array(24).fill(0);
+      (Array.isArray(bucket.hours) ? bucket.hours : []).forEach((value, index) => {
+        if (index < 24) target.hours[index] = num(target.hours[index]) + num(value);
+      });
+      target.sources = target.sources && typeof target.sources === 'object' ? target.sources : {};
+      Object.entries(bucket.sources && typeof bucket.sources === 'object' ? bucket.sources : {}).forEach(
+        ([name, value]) => {
+          target.sources[name] = num(target.sources[name]) + num(value);
+        }
+      );
+      ['tracks', 'artists'].forEach((group) => {
+        target[group] = target[group] && typeof target[group] === 'object' ? target[group] : {};
+        Object.entries(bucket[group] && typeof bucket[group] === 'object' ? bucket[group] : {}).forEach(([id, row]) => {
+          if (!row || typeof row !== 'object') return;
+          const current = target[group][id] || (target[group][id] = { s: 0, p: 0 });
+          current.s = num(current.s) + num(row.s);
+          current.p = num(current.p) + num(row.p);
+          if (!current.e && row.e) current.e = row.e;
+        });
+      });
+      // Deckel wie in core/stats.js, damit die Datei nicht wächst.
+      const ids = Object.keys(target.tracks);
+      if (ids.length > 600) {
+        ids
+          .sort((a, b) => (target.tracks[a].s || 0) - (target.tracks[b].s || 0))
+          .slice(0, ids.length - 600)
+          .forEach((id) => delete target.tracks[id]);
+      }
+      seconds += secs;
+    });
+
+    Object.entries(source.weeks && typeof source.weeks === 'object' ? source.weeks : {}).forEach(([key, bucket]) => {
+      if (!bucket || typeof bucket !== 'object' || !/^\d{4}-W\d{2}$/.test(key)) return;
+      stats.weeks = stats.weeks && typeof stats.weeks === 'object' ? stats.weeks : {};
+      const target = stats.weeks[key] || (stats.weeks[key] = { secs: 0, plays: 0, artists: {} });
+      target.secs = num(target.secs) + num(bucket.secs);
+      target.plays = num(target.plays) + num(bucket.plays);
+      Object.entries(bucket.artists && typeof bucket.artists === 'object' ? bucket.artists : {}).forEach(
+        ([name, value]) => {
+          target.artists[name] = num(target.artists[name]) + num(value);
+        }
+      );
+    });
+
+    if (stats.weeks) {
+      Object.keys(stats.weeks)
+        .sort()
+        .slice(0, -8)
+        .forEach((old) => delete stats.weeks[old]);
+    }
+    return seconds;
   }
 
   function mergeBackup(data) {
@@ -16831,6 +16988,14 @@
     renderCredits();
     buildHome();
     renderSettings();
+
+    // Hörminuten zuletzt: sie hängen an keinem Eintrag und werden summiert.
+    const added = mergeStats(data.stats);
+    if (added > 0) {
+      writeJSON(STORAGE.stats, stats);
+      counts.statsSecs = added;
+    }
+
     return counts;
   }
 
@@ -20867,7 +21032,7 @@ ${updatePanel()}
     supporterState: () => Object.assign({}, supporterState()),
     supporterSet: (unlocked) => {
       if (unlocked && typeof unlocked === 'object') setSupporter(Object.assign({}, unlocked));
-      else setSupporter(unlocked ? window.CMSupporter.unlock('code', Date.now()) : { unlocked: false, how: '', at: 0 });
+      else setSupporter(unlocked ? window.CMSupporter.unlock('code', Date.now(), supporterState()) : Object.assign({}, supporterState(), { unlocked: false, how: '', at: 0 }));
       return Object.assign({}, supporter);
     },
     supporterCheckTrial: (now) => ({ reset: checkTrialReset(now), notice: checkTrialNotice() }),

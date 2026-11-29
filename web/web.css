@@ -1,0 +1,203 @@
+/*
+ * CleanMusic Web – aufgeräumte Oberfläche.
+ *
+ * Die Web-App hat kein Cutter, keine Downloads, keine lokalen Ordner, keine
+ * Plugins aus Dateien und kein Social. Statt diese Wege als toten Klick
+ * stehen zu lassen, verschwinden sie hier ganz: weniger Seitenleiste, weniger
+ * Kacheln, weniger Einstellungen.
+ *
+ * Wird nach `styles.css`, `lyric-stage.css` und `mobile.css` geladen.
+ */
+
+/* --- Seitenleiste / Navigation -------------------------------------- */
+
+#creator-nav,
+#sidebar .nav-item[data-view="creator"],
+#sidebar .nav-item[data-view="local"],
+#sidebar .nav-item[data-view="downloads"],
+#sidebar .nav-item[data-view="presets"],
+#sidebar .nav-item[data-view="friends"],
+#sidebar .nav-item[data-view="review"],
+#sidebar .nav-item[data-view="later"] {
+  display: none !important;
+}
+
+/* --- Startseite: nur was hier wirklich funktioniert ------------------ */
+
+[data-home-action="creator"],
+[data-home-action="add-folder"],
+[data-home-action="open-local"],
+[data-home-action="musickit"],
+[data-home-action="presets"] {
+  display: none !important;
+}
+
+/* --- Vollbild / Player: Desktop-Knöpfe raus -------------------------- */
+
+#btn-mini,
+#btn-open-external,
+#btn-spotify-import,
+#btn-discord,
+#btn-musickit,
+#btn-musickit-search,
+[data-search-action="plugins"],
+[data-fs-act="mini"],
+[data-fs-act="external"] {
+  display: none !important;
+}
+
+/* --- Einstellungen: keine Sackgassen --------------------------------- */
+
+/* Plugin-Tab bleibt (dort steht der Quellen-Helfer), Verbindungen/System
+ * behalten nur, was hier wirkt. */
+#remote-panel,
+#discord-panel,
+#startmenu-panel,
+#autostart-panel,
+#shortcuts-panel,
+#plugins-tab-note,
+#mini-panel,
+#musickit-panel,
+#diagnose-panel .btn.danger {
+  display: none !important;
+}
+
+/* --- Feinschliff ------------------------------------------------------ */
+
+/* „App installieren“ (Bridge) */
+.cm-install {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--accent);
+  background: color-mix(in oklab, var(--accent) 18%, transparent);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.cm-install:hover {
+  background: color-mix(in oklab, var(--accent) 30%, transparent);
+}
+.cm-install svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.cm-install[hidden] {
+  display: none;
+}
+
+.cm-install-hint {
+  position: fixed;
+  left: 50%;
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%) translateY(10px);
+  max-width: min(340px, 86vw);
+  padding: 12px 16px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+  background: var(--panel2);
+  color: var(--text);
+  font-size: 13.5px;
+  line-height: 1.45;
+  text-align: center;
+  box-shadow: 0 12px 40px rgb(0 0 0 / 45%);
+  opacity: 0;
+  transition: opacity 0.2s, transform 0.2s;
+  z-index: 60;
+  pointer-events: none;
+}
+.cm-install-hint.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+.cm-install-hint b {
+  color: var(--accent2);
+}
+
+@media (max-width: 900px) {
+  .cm-install span {
+    display: none;
+  }
+  .cm-install {
+    width: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+
+/* --- Vollbild auf dem Handy: ruhiger, größer, mit Rand -------------
+ *
+ * Gilt bei `html[data-mobile]` (nicht nur bei schmalem Fenster), damit auch
+ * die erzwungene Handy-Ansicht (`?layout=mobile`) vollständig ist.
+ */
+
+html[data-mobile] #fs-styles,
+html[data-mobile] #fs-background-mode,
+html[data-mobile] #fs-vinyl {
+  display: none !important;
+}
+
+html[data-mobile] #fullscreen .fs-top {
+  padding-top: calc(8px + env(safe-area-inset-top, 0px));
+  height: auto;
+  min-height: 44px;
+}
+
+html[data-mobile] #fullscreen .fs-controls,
+html[data-mobile] #fullscreen .fs-bottom {
+  padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+}
+
+/* Finger statt Maus: mindestens 44 px Trefferfläche. */
+html[data-mobile] #fullscreen button,
+html[data-mobile] #fullscreen .fs-icon {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+html[data-mobile] #fullscreen .fs-title {
+  font-size: clamp(20px, 7vw, 30px);
+}
+
+/* Songtext nicht unter die Steuerung laufen lassen. */
+html[data-mobile] #fullscreen .fs-lyrics {
+  max-height: 42vh;
+  overflow: hidden;
+}
+
+html[data-mobile] #sidebar .nav-item[data-view="history"] {
+  display: none !important;
+}
+
+/* Karten in der Seitenleiste etwas ruhiger, damit die kürzere Liste nicht
+ * luftig-leer wirkt. */
+#sidebar .nav-group {
+  margin-bottom: 2px;
+}
+
+/* Statuszeile unter dem Hero: die Chips sind hier Rauschen. */
+#status-row {
+  display: none !important;
+}
+
+@media (max-width: 900px) {
+  /* Auf dem Handy trägt die Tab-Leiste die Navigation. */
+  #sidebar .nav-item[data-view="history"] {
+    display: none !important;
+  }
+}
+
+/* Die Landingpage-Karte der Web-App im „Neu“-Bereich soll nicht doppelt
+ * erscheinen, wenn die App sie selbst schon zeigt. */
+[data-whatsnew="web"] {
+  display: none !important;
+}

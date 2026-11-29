@@ -11,6 +11,8 @@
  *   a speech bubble), plus cards (tarot/playing cards), revolt (red/black
  *   poster) and story (flat illustration) – the last three pick their symbols
  *   from the words of the line.
+ *   2.6.1 adds inferno: fire against lightning, embers, bolts and lyrics that
+ *   slam in from both sides.
  *
  * app.js hands over the stage element (#fs-lyrics .ly-kinetic) plus the lines
  * and a time getter; everything that can be decided without a DOM (word
@@ -45,6 +47,7 @@ window.CMLyricStage = (function () {
     aurora: [],
     concert: ['400 100px "Bebas Neue"'],
     swiss: [],
+    inferno: ['900 100px "CM Fraunces"'],
   };
   const FPS = { saver: 15, balanced: 24, quality: 30 };
   const SIZE_SCALE = { s: 0.84, m: 1, l: 1.1, xl: 1.2 };
@@ -230,6 +233,39 @@ window.CMLyricStage = (function () {
 
   /* --- Stage skeletons --------------------------------------------------------- */
 
+  // A wall of flames: one teardrop (50,4)-(82,64)-(50,100)-(18,64), used at
+  // different sizes along the fire side (0..200 × 0..100 per SVG).
+  const FLAME_PATH =
+    'M50 4 C 61 28 82 40 82 64 C 82 84 68 100 50 100 C 32 100 18 84 18 64 ' +
+    'C 18 46 30 34 36 18 C 38 36 45 42 50 48 C 54 34 54 18 50 4 Z';
+  const FLAME_OUTER = [
+    { x: -10, sx: 0.34, sy: 0.52 },
+    { x: 12, sx: 0.4, sy: 0.86 },
+    { x: 44, sx: 0.34, sy: 0.62 },
+    { x: 66, sx: 0.42, sy: 1 },
+    { x: 104, sx: 0.34, sy: 0.7 },
+    { x: 126, sx: 0.4, sy: 0.9 },
+    { x: 158, sx: 0.34, sy: 0.58 },
+    { x: 180, sx: 0.3, sy: 0.42 },
+  ];
+  const FLAME_INNER = [
+    { x: -2, sx: 0.26, sy: 0.4 },
+    { x: 30, sx: 0.3, sy: 0.54 },
+    { x: 66, sx: 0.24, sy: 0.44 },
+    { x: 100, sx: 0.3, sy: 0.58 },
+    { x: 136, sx: 0.26, sy: 0.46 },
+    { x: 166, sx: 0.24, sy: 0.34 },
+  ];
+
+  function flameMarkup(list) {
+    return list
+      .map(
+        (flame, i) =>
+          `<path d="${FLAME_PATH}" style="--i:${i}" transform="translate(${flame.x} ${(100 - 100 * flame.sy).toFixed(1)}) scale(${flame.sx} ${flame.sy})" />`
+      )
+      .join('');
+  }
+
   function setupStage(r) {
     const { stage, style } = r;
     stage.removeAttribute('style');
@@ -282,6 +318,53 @@ window.CMLyricStage = (function () {
         <div class="lcn-floor" aria-hidden="true"></div>`;
     } else if (style === 'swiss') {
       stage.innerHTML = `<div class="lsw-grid" aria-hidden="true"></div><div class="ls-frames"></div>`;
+    } else if (style === 'inferno') {
+      const seed = seedOf(`inferno:${(r.opts && r.opts.title) || ''}`);
+      const embers = lv()
+        .emberField(seed, 22)
+        .map(
+          (e) =>
+            `<i style="--x:${e.x}%;--s:${e.size};--t:${e.dur}s;--dl:${e.delay}s;--dr:${e.drift}vw;--ec:var(--lfi-${e.hot ? 'fire0' : 'ember'})"></i>`
+        )
+        .join('');
+      const bolts = lv()
+        .boltField(seed, 4)
+        .map(
+          (b) =>
+            `<polyline class="lfi-bolt lfi-bolt-${b.tone}" points="${b.points}" style="--bw:${b.width}px;--bd:${b.delay}s" />`
+        )
+        .join('');
+      stage.innerHTML = `
+        <div class="lfi-ground" aria-hidden="true">
+          <i class="lfi-side lfi-side-a"></i>
+          <i class="lfi-side lfi-side-b"></i>
+          <div class="lfi-tongues">
+            <svg class="lfi-flame lfi-flame-a" viewBox="0 0 200 100" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="lfi-fire-a" x1="0" y1="1" x2="0" y2="0">
+                  <stop class="lfi-stop-hot" offset="0" />
+                  <stop class="lfi-stop-mid" offset="0.42" />
+                  <stop class="lfi-stop-deep" offset="1" />
+                </linearGradient>
+              </defs>
+              ${flameMarkup(FLAME_OUTER)}
+            </svg>
+            <svg class="lfi-flame lfi-flame-b" viewBox="0 0 200 100" preserveAspectRatio="none">
+              <defs>
+                <linearGradient id="lfi-fire-b" x1="0" y1="1" x2="0" y2="0">
+                  <stop class="lfi-stop-hot" offset="0" />
+                  <stop class="lfi-stop-mid" offset="0.55" />
+                  <stop class="lfi-stop-deep" offset="1" />
+                </linearGradient>
+              </defs>
+              ${flameMarkup(FLAME_INNER)}
+            </svg>
+          </div>
+          <svg class="lfi-bolts" viewBox="0 0 100 100" preserveAspectRatio="none">${bolts}</svg>
+          <div class="lfi-embers">${embers}</div>
+          <i class="lfi-seam"></i>
+        </div>
+        <div class="ls-frames"></div>`;
     } else {
       // cards (and any future plain stage)
       stage.innerHTML = '<div class="ls-frames"></div>';
@@ -555,6 +638,11 @@ window.CMLyricStage = (function () {
     } else if (r.style === 'swiss') {
       const c = LV.swissColors(colors);
       ['paper', 'ink', 'accent', 'grid', 'muted'].forEach((name) => stage.style.setProperty(`--lsw-${name}`, c[name]));
+    } else if (r.style === 'inferno') {
+      const c = LV.infernoColors(colors);
+      ['bg', 'fire0', 'fire1', 'fire2', 'ice0', 'ice1', 'ice2', 'fg', 'key', 'ink', 'ember', 'seam'].forEach((name) =>
+        stage.style.setProperty(`--lfi-${name}`, c[name])
+      );
     }
     r.chunkIndex = -1;
     showChunk(r, LV.activeChunk(r.chunks, currentTime(r)));
@@ -590,6 +678,7 @@ window.CMLyricStage = (function () {
     else if (r.style === 'aurora') el = auroraEl(r, chunk, seed, delayOf);
     else if (r.style === 'concert') el = concertEl(r, chunk, seed, delayOf);
     else if (r.style === 'swiss') el = swissEl(r, chunk, seed, delayOf);
+    else if (r.style === 'inferno') el = infernoEl(r, chunk, seed, delayOf);
     else el = tunnelEl(r, chunk, seed, delayOf);
     if (r.style === 'cinema' && !r.reduced) {
       host.querySelectorAll('.lc-frame:not(.lc-out)').forEach((old) => {
@@ -1283,6 +1372,40 @@ window.CMLyricStage = (function () {
     return el;
   }
 
+  // Inferno (2.6.1) -----------------------------------------------------------
+
+  function infernoEl(r, chunk, seed, delayOf) {
+    const box = stageSize(r);
+    const layout = lv().infernoFrame(chunk, seed, { portrait: Boolean(box && box.portrait) });
+    const words = chunk.words;
+    const rows = words.length
+      ? layout.rows
+          .map(
+            (row) =>
+              `<div class="lfi-row">${row
+                .map((index) => {
+                  const lane = layout.lanes[index] ? 1 : 0;
+                  const text = esc(words[index].text);
+                  return `<span class="ls-w lfi-w lfi-tone-${lane} lfi-from-${lane}${index === layout.key ? ' lfi-key' : ''}" style="--d:${delayOf(words[index]).toFixed(2)}s"><span class="lfi-edge" aria-hidden="true">${text}</span><span class="lfi-fill">${text}</span></span>`;
+                })
+                .join('')}</div>`
+          )
+          .join('')
+      : '<div class="lfi-row"><span class="ls-w lfi-w lfi-tone-0 lfi-from-0" style="--d:0s"><span class="lfi-edge" aria-hidden="true">♪</span><span class="lfi-fill">♪</span></span></div>';
+    const el = document.createElement('div');
+    el.className = `lfi-frame${layout.stack ? ' lfi-stack' : ''}`;
+    el.style.setProperty('--lfi-tilt', `${layout.tilt}deg`);
+    r.stage.style.setProperty('--lfi-split', `${layout.split}%`);
+    const impact = layout.impact
+      ? `<div class="lfi-shock" aria-hidden="true"></div>${layout.sparks
+          .map((spark) => `<i class="lfi-spark" style="--dx:${spark.dx};--dy:${spark.dy};--sd:${spark.delay}s" aria-hidden="true"></i>`)
+          .join('')}`
+      : '';
+    if (layout.impact && words[layout.key]) el.style.setProperty('--kd', `${delayOf(words[layout.key]).toFixed(2)}s`);
+    el.innerHTML = `${impact}<div class="lfi-words">${rows}</div>`;
+    return el;
+  }
+
   function drawSpectrum(r, bands) {
     const canvas = r.stage.querySelector('.lc-spectrum');
     if (!canvas) return;
@@ -1526,6 +1649,9 @@ window.CMLyricStage = (function () {
     } else if (r.style === 'swiss') {
       const stacked = el.classList.contains('lsw-stack');
       fitGroup(r, el.querySelector('.lsw-words'), box.w * (box.portrait ? 0.84 : 0.78) * s, box.h * (stacked ? 0.72 : 0.42), box.h * (stacked ? 0.27 : 0.42) * s, '.lsw-w');
+    } else if (r.style === 'inferno') {
+      const stacked = el.classList.contains('lfi-stack');
+      fitGroup(r, el.querySelector('.lfi-words'), box.w * (box.portrait ? 0.88 : 0.8) * s, box.h * (stacked ? 0.64 : 0.42), box.h * (stacked ? 0.29 : 0.42) * s, '.lfi-w');
     }
   }
 

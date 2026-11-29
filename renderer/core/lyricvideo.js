@@ -16,6 +16,9 @@
  * styles read the line itself: cards (playing/tarot cards), revolt (red/black
  * poster) and story (flat illustration) pick symbols via motifOf().
  *
+ * 2.6.1 adds inferno: chunky fire-against-lightning lettering, embers, bolts
+ * and a shockwave when the keyword lands.
+ *
  * Everything here is deterministic (seeded by the line text) and DOM-free,
  * so it can be tested with plain Node. Loaded before app.js as
  * window.CMLyricVideo; tested in test/lyricvideo.test.js.
@@ -223,9 +226,9 @@
    * wordTimes(). Everything below is pure and deterministic.
    */
 
-  const STYLES = ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss'];
+  const STYLES = ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno'];
   // Styles that play frame by frame (chunks of a line).
-  const FRAME_STYLES = ['poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss'];
+  const FRAME_STYLES = ['poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno'];
 
   // 2.3.1: the effect picker groups the motion styles. Every style sits in
   // exactly one group (test/lyricvideo.test.js checks that).
@@ -260,7 +263,7 @@
       labelEn: 'Scenes & light',
       hint: 'Bilder und Licht zum Songtext',
       hintEn: 'Images and light for the lyrics',
-      styles: ['aurora', 'concert', 'cards', 'story'],
+      styles: ['aurora', 'concert', 'cards', 'story', 'inferno'],
     },
   ];
 
@@ -288,6 +291,7 @@
     aurora: { words: 3, letters: 14 },
     concert: { words: 2, letters: 11 },
     swiss: { words: 3, letters: 14 },
+    inferno: { words: 2, letters: 11 },
   };
 
   function isStyle(id) {
@@ -1600,6 +1604,143 @@
     };
   }
 
+  /* --- 2.6.1: inferno ------------------------------------------------------ */
+
+  const INFERNO_DEFAULT = {
+    bg: '#0a0603',
+    fire0: '#ffe27a',
+    fire1: '#ff8a1f',
+    fire2: '#e02a06',
+    ice0: '#eafcff',
+    ice1: '#5fe3ff',
+    ice2: '#1266ff',
+    fg: '#ffeedd',
+    key: '#fff6cf',
+    ink: '#07060a',
+    ember: '#ffb43d',
+    seam: '#fffdf5',
+  };
+
+  /**
+   * Fire against storm: the covers only tint, they never decide the mood.
+   * Warm colours stay between 0° and 45°, cold ones between 150° and 260° –
+   * a green or pink cover must not turn the flames green.
+   */
+  function infernoColors(colors) {
+    const out = Object.assign({}, INFERNO_DEFAULT);
+    const pair = coverPair(colors);
+    if (!pair) return out;
+    const [ha, sa] = rgbToHsl(pair[0]);
+    const [hb, sb] = rgbToHsl(pair[1]);
+    let fireHue = 26;
+    if (sa >= 0.25) fireHue = Math.max(0, Math.min(45, ha >= 300 ? ha - 360 : ha));
+    const iceHue = hb >= 150 && hb <= 260 && sb >= 0.2 ? hb : 196;
+    out.bg = hsl(fireHue, 0.5, 0.035);
+    const bg = hexToRgb(out.bg);
+    out.fire0 = ensureContrast(hsl(Math.min(58, fireHue + 16), 1, 0.72), bg, 9, INFERNO_DEFAULT.fire0);
+    out.fire1 = ensureContrast(hsl(fireHue, 1, 0.56), bg, 6.5, INFERNO_DEFAULT.fire1);
+    out.fire2 = ensureContrast(hsl(Math.max(0, fireHue - 8), 0.95, 0.42), bg, 4, INFERNO_DEFAULT.fire2);
+    out.ice0 = ensureContrast(hsl(iceHue, 0.9, 0.88), bg, 12, INFERNO_DEFAULT.ice0);
+    out.ice1 = ensureContrast(hsl(iceHue, 1, 0.64), bg, 8, INFERNO_DEFAULT.ice1);
+    out.ice2 = ensureContrast(hsl(iceHue + 8, 0.95, 0.46), bg, 4, INFERNO_DEFAULT.ice2);
+    out.fg = ensureContrast(hsl(fireHue + 20, 0.5, 0.94), bg, 14, INFERNO_DEFAULT.fg);
+    out.key = ensureContrast(hsl(Math.min(52, fireHue + 30), 1, 0.82), bg, 11, INFERNO_DEFAULT.key);
+    out.ember = out.fire1;
+    return out;
+  }
+
+  /**
+   * Rising sparks: deterministic positions, sizes, durations and drift.
+   * Each entry is { x % , size, dur s, delay s, drift vw, hot }.
+   */
+  function emberField(seed, count) {
+    const n = Math.max(4, Math.min(30, Math.round(Number(count)) || 16));
+    const rnd = prng((Number(seed) >>> 0) ^ 0xeb37);
+    const out = [];
+    for (let i = 0; i < n; i += 1) {
+      out.push({
+        x: Math.round(rnd() * 1000) / 10,
+        size: Math.round((0.12 + rnd() * 0.3) * 100) / 100,
+        dur: Math.round((4 + rnd() * 7) * 10) / 10,
+        delay: Math.round(rnd() * 90) / 10,
+        drift: Math.round((rnd() * 26 - 13) * 10) / 10,
+        hot: rnd() < 0.5,
+      });
+    }
+    return out;
+  }
+
+  /**
+   * Lightning bolts for the right side, in a 100 × 100 box (percent of the
+   * storm half). Each entry is { points, width px, delay s, tone }.
+   */
+  function boltField(seed, count) {
+    const n = Math.max(1, Math.min(5, Math.round(Number(count)) || 3));
+    const rnd = prng((Number(seed) >>> 0) ^ 0xb017);
+    const out = [];
+    for (let i = 0; i < n; i += 1) {
+      const points = [];
+      let x = 16 + rnd() * 68;
+      let y = -6;
+      points.push([x, y]);
+      while (y < 106) {
+        y += 5 + rnd() * 9;
+        x = Math.max(2, Math.min(98, x + (rnd() * 44 - 22)));
+        points.push([x, y]);
+      }
+      out.push({
+        points: points.map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join(' '),
+        width: Math.round((2 + rnd() * 2.6) * 10) / 10,
+        delay: Math.round(rnd() * 55) / 10,
+        tone: i % 2,
+      });
+    }
+    return out;
+  }
+
+  /**
+   * Inferno frame: chunky words slam in from the fire (left) and the storm
+   * (right) and settle in the middle; the keyword lands with a shockwave.
+   *   { rows, stack, key, split %, tilt deg, lanes (0 fire / 1 storm per word),
+   *     impact, sparks [{ dx, dy, delay }] in vmin, embers, bolts }
+   */
+  function infernoFrame(chunk, seed, options) {
+    const texts = frameTexts(chunk);
+    const opts = options || {};
+    const portrait = Boolean(opts.portrait);
+    const rnd = prng((Number(seed) >>> 0) ^ 0x1f3a);
+    const { stack, rows } = stackRows(texts, portrait, 9);
+    const key = keyIndex(texts);
+    const flip = rnd() < 0.5 ? 0 : 1;
+    const lanes = texts.map((_t, i) => (i + flip) % 2);
+    const impact = key >= 0 && rnd() < 0.6;
+    const sparks = [];
+    if (impact) {
+      const count = portrait ? 5 : 7;
+      for (let i = 0; i < count; i += 1) {
+        const angle = (i / count) * Math.PI * 2 + rnd() * 0.5;
+        const distance = 18 + rnd() * 12;
+        sparks.push({
+          dx: Math.round(Math.cos(angle) * distance * 10) / 10,
+          dy: Math.round(Math.sin(angle) * distance * 0.6 * 10) / 10,
+          delay: Math.round(rnd() * 12) / 100,
+        });
+      }
+    }
+    return {
+      rows,
+      stack,
+      key,
+      split: Math.round(46 + rnd() * 8),
+      tilt: Math.round((rnd() * 4 - 2) * 10) / 10,
+      lanes,
+      impact,
+      sparks,
+      embers: emberField(seed, portrait ? 12 : 22),
+      bolts: boltField(seed, portrait ? 3 : 4),
+    };
+  }
+
   window.CMLyricVideo = {
     FILLERS,
     normWord,
@@ -1622,6 +1763,7 @@
     swatchIndex,
     hexToRgb,
     rgbToHex,
+    rgbToHsl,
     contrast,
     POSTER_SWATCHES,
     posterPalette,
@@ -1664,6 +1806,10 @@
     crowdPath,
     swissColors,
     swissFrame,
+    infernoColors,
+    infernoFrame,
+    emberField,
+    boltField,
     cinemaHeart,
     prng,
   };

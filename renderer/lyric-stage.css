@@ -3435,6 +3435,339 @@ html[data-perf='saver'] .ldy-photo {
 }
 .lsw-key { color: var(--lsw-accent); }
 
+/* Inferno (2.6.1) -------------------------------------------------------------- */
+
+.ls-inferno {
+  --lfi-bg: #0a0603;
+  --lfi-fire0: #ffe27a;
+  --lfi-fire1: #ff8a1f;
+  --lfi-fire2: #e02a06;
+  --lfi-ice0: #eafcff;
+  --lfi-ice1: #5fe3ff;
+  --lfi-ice2: #1266ff;
+  --lfi-fg: #ffeedd;
+  --lfi-key: #fff6cf;
+  --lfi-ink: #07060a;
+  --lfi-ember: #ffb43d;
+  --lfi-seam: #fffdf5;
+  --lfi-split: 50%;
+  background: var(--lfi-bg);
+  color: var(--lfi-fg);
+  font-family: 'CM Fraunces', 'Cooper Black', Georgia, 'Times New Roman', serif;
+  font-weight: 900;
+  text-transform: uppercase;
+  perspective: 1200px;
+}
+.lfi-ground {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: linear-gradient(100deg, #180603 0%, #0a0a16 52%, #04101f 100%);
+}
+/* Left: the fire wall. Right: the storm. The sides overlap under the seam so
+   no dark gap appears while the split moves. */
+.lfi-side {
+  position: absolute;
+  inset: -2%;
+}
+.lfi-side-a {
+  background:
+    radial-gradient(58% 66% at 8% 100%, color-mix(in srgb, var(--lfi-fire2) 90%, transparent), transparent 72%),
+    linear-gradient(168deg, #170502 0%, #2c0703 46%, #110301 100%);
+  clip-path: polygon(0 0, calc(var(--lfi-split) + 6%) 0, calc(var(--lfi-split) - 2%) 100%, 0 100%);
+}
+.lfi-side-b {
+  background:
+    radial-gradient(58% 78% at 88% 92%, color-mix(in srgb, var(--lfi-ice2) 82%, transparent), transparent 70%),
+    radial-gradient(40% 58% at 68% 44%, color-mix(in srgb, var(--lfi-ice1) 42%, transparent), transparent 72%),
+    linear-gradient(192deg, #041024 0%, #062246 45%, #02060f 100%);
+  clip-path: polygon(calc(var(--lfi-split) + 4%) 0, 100% 0, 100% 100%, calc(var(--lfi-split) - 4%) 100%);
+}
+.lfi-tongues {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: calc(var(--lfi-split) + 4%);
+  height: 62%;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, #000 78%, transparent 100%);
+  mask-image: linear-gradient(90deg, #000 78%, transparent 100%);
+}
+.lfi-flame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  transform-origin: 50% 100%;
+}
+.lfi-stop-hot { stop-color: var(--lfi-fire0); }
+.lfi-stop-mid { stop-color: var(--lfi-fire1); }
+.lfi-stop-deep { stop-color: var(--lfi-fire2); }
+.lfi-flame-a {
+  fill: url(#lfi-fire-a);
+  opacity: 0.92;
+  filter: drop-shadow(0 0 2vmin color-mix(in srgb, var(--lfi-fire1) 60%, transparent));
+  animation: lfi-flame-a 2.6s ease-in-out infinite alternate;
+}
+.lfi-flame-b {
+  fill: url(#lfi-fire-b);
+  opacity: calc(0.75 + var(--ls-beat) * 0.2);
+  filter: blur(6px);
+  mix-blend-mode: screen;
+  animation: lfi-flame-b 1.9s ease-in-out infinite alternate;
+}
+.lfi-flame path {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: lfi-wobble 2.8s ease-in-out infinite alternate;
+  animation-delay: calc(var(--i) * -0.47s);
+}
+@keyframes lfi-wobble {
+  0% { scale: 1 1; }
+  55% { scale: 1.05 1.09; }
+  100% { scale: 0.95 0.93; }
+}
+@keyframes lfi-flame-a {
+  from { transform: skewX(-1.4deg) scaleY(1); }
+  to { transform: skewX(1.8deg) scaleY(1.05); }
+}
+@keyframes lfi-flame-b {
+  from { transform: skewX(1.6deg); }
+  to { transform: skewX(-1.8deg); }
+}
+.lfi-bolts {
+  position: absolute;
+  top: -4%;
+  left: calc(var(--lfi-split) - 4%);
+  width: 54%;
+  height: 108%;
+  overflow: visible;
+}
+.lfi-bolt {
+  fill: none;
+  stroke: var(--lfi-ice1);
+  stroke-width: var(--bw, 2px);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  filter: drop-shadow(0 0 0.5vmin var(--lfi-ice1)) drop-shadow(0 0 2vmin color-mix(in srgb, var(--lfi-ice2) 70%, transparent));
+  opacity: 0;
+  animation: lfi-bolt 7.5s steps(1, end) infinite;
+  animation-delay: var(--bd, 0s);
+}
+.lfi-bolt-1 { stroke: var(--lfi-ice0); }
+/* Sparse flicker – a strike, a short afterglow, then a long pause. */
+@keyframes lfi-bolt {
+  0% { opacity: 0; }
+  1.5% { opacity: 0.95; }
+  2.4% { opacity: 0.15; }
+  3.2% { opacity: 0.8; }
+  5% { opacity: 0; }
+  54% { opacity: 0; }
+  55% { opacity: 0.55; }
+  56.5% { opacity: 0; }
+  100% { opacity: 0; }
+}
+.lfi-embers {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.lfi-embers i {
+  position: absolute;
+  bottom: -4vh;
+  left: var(--x);
+  width: calc(var(--s) * 2.2vmin);
+  height: calc(var(--s) * 2.2vmin);
+  border-radius: 50%;
+  background: var(--ec, var(--lfi-ember));
+  box-shadow: 0 0 1.8vmin color-mix(in srgb, var(--ec, var(--lfi-ember)) 85%, transparent);
+  opacity: 0;
+  animation: lfi-rise var(--t, 6s) linear infinite;
+  animation-delay: var(--dl, 0s);
+}
+@keyframes lfi-rise {
+  0% { opacity: 0; transform: translate(0, 0) scale(0.6); }
+  10% { opacity: 0.9; }
+  72% { opacity: 0.55; }
+  100% { opacity: 0; transform: translate(var(--dr, 0), -74vh) scale(0.25); }
+}
+.lfi-seam {
+  position: absolute;
+  top: -4%;
+  bottom: -4%;
+  left: var(--lfi-split);
+  width: 3.6vmin;
+  translate: -50% 0;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--lfi-fire1) 80%, transparent),
+    var(--lfi-seam) 46%,
+    var(--lfi-seam) 54%,
+    color-mix(in srgb, var(--lfi-ice1) 80%, transparent),
+    transparent
+  );
+  filter: blur(0.7vmin);
+  opacity: calc(0.5 + var(--ls-beat) * 0.45);
+  mix-blend-mode: screen;
+  animation: lfi-seam 5.4s ease-in-out infinite alternate;
+}
+@keyframes lfi-seam {
+  from { scale: 1 0.94; }
+  to { scale: 1 1.04; }
+}
+.lfi-frame {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  padding: 7vh 4vw;
+}
+.lfi-words {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.02em;
+  text-align: center;
+  transform: rotate(var(--lfi-tilt, 0deg)) scale(calc(1 + var(--ls-beat) * 0.028));
+  transform-origin: center;
+}
+.lfi-row {
+  display: flex;
+  justify-content: center;
+  align-items: baseline;
+  gap: 0.16em;
+  white-space: nowrap;
+}
+/* Chunky gradient letters with a thick black rim, like a 2000s energy logo:
+   the rim is a second copy of the word behind the gradient fill. */
+.lfi-w {
+  --lfi-top: var(--lfi-fire0);
+  --lfi-mid: var(--lfi-fire1);
+  --lfi-low: var(--lfi-fire2);
+  --lfi-glow: var(--lfi-fire1);
+  position: relative;
+  display: inline-block;
+  line-height: 0.9;
+  letter-spacing: -0.015em;
+  padding: 0.03em 0.02em;
+  animation: lfi-slam 0.72s cubic-bezier(0.2, 0.9, 0.24, 1.02) both;
+  animation-delay: var(--d, 0s);
+  transform-origin: center;
+  will-change: transform, filter;
+}
+.lfi-edge {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  color: var(--lfi-ink);
+  -webkit-text-stroke: 0.11em var(--lfi-ink);
+  scale: 1.02 1.03;
+  transform-origin: 50% 52%;
+  white-space: nowrap;
+  text-align: center;
+  filter: drop-shadow(0 0 0.1em color-mix(in srgb, var(--lfi-glow) 85%, transparent));
+}
+.lfi-fill {
+  position: relative;
+  z-index: 1;
+  display: block;
+  background-image:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.4) 0%, rgba(255, 255, 255, 0) 24%),
+    linear-gradient(178deg, var(--lfi-top) 0%, var(--lfi-mid) 48%, var(--lfi-low) 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+.lfi-tone-1 {
+  --lfi-top: var(--lfi-ice0);
+  --lfi-mid: var(--lfi-ice1);
+  --lfi-low: var(--lfi-ice2);
+  --lfi-glow: var(--lfi-ice1);
+}
+.lfi-key {
+  --lfi-top: #fffef7;
+  --lfi-mid: var(--lfi-key);
+  --lfi-low: var(--lfi-fire1);
+  --lfi-glow: var(--lfi-key);
+}
+.lfi-key .lfi-edge {
+  -webkit-text-stroke-width: 0.13em;
+  filter: drop-shadow(0 0 0.16em color-mix(in srgb, var(--lfi-key) 90%, transparent));
+}
+.lfi-from-0 { --sx: -62vw; --sr: -16deg; }
+.lfi-from-1 { --sx: 62vw; --sr: 16deg; }
+@keyframes lfi-slam {
+  0% {
+    opacity: 0;
+    translate: var(--sx) -6vh;
+    rotate: var(--sr);
+    scale: 1.8;
+    filter: blur(0.09em) brightness(2.4);
+  }
+  45% { opacity: 1; }
+  64% {
+    translate: 0 0;
+    rotate: 0deg;
+    scale: 0.93;
+    filter: blur(0) brightness(1.1);
+  }
+  82% { scale: 1.045; }
+  100% {
+    opacity: 1;
+    translate: 0 0;
+    rotate: 0deg;
+    scale: 1;
+    filter: blur(0) brightness(1);
+  }
+}
+.lfi-shock {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 26vmin;
+  height: 26vmin;
+  margin: -13vmin 0 0 -13vmin;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--lfi-key) 90%, transparent) 0%,
+    color-mix(in srgb, var(--lfi-fire1) 55%, transparent) 38%,
+    transparent 70%
+  );
+  mix-blend-mode: screen;
+  animation: lfi-shock 0.95s cubic-bezier(0.1, 0.7, 0.2, 1) both;
+  animation-delay: var(--kd, 0s);
+}
+@keyframes lfi-shock {
+  0% { opacity: 0; scale: 0.2; }
+  16% { opacity: 0.9; }
+  100% { opacity: 0; scale: 3.6; }
+}
+.lfi-spark {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0.6vmin;
+  height: 0.6vmin;
+  margin: -0.3vmin 0 0 -0.3vmin;
+  border-radius: 2px;
+  background: var(--lfi-key);
+  box-shadow: 0 0 1vmin var(--lfi-fire1);
+  opacity: 0;
+  animation: lfi-spark 0.8s ease-out both;
+  animation-delay: calc(var(--kd, 0s) + var(--sd, 0s));
+}
+@keyframes lfi-spark {
+  0% { opacity: 1; translate: 0 0; scale: 1; }
+  100% { opacity: 0; translate: calc(var(--dx) * 1vmin) calc(var(--dy) * 1vmin); scale: 0.4; }
+}
+.lfi-stack .lfi-words { gap: 0.03em; }
+
 /* 2.3.1: Sparmodus and reduced motion ------------------------------------------- */
 
 html[data-perf='saver'] .lau-sky {
@@ -3455,6 +3788,31 @@ html[data-perf='saver'] .lau-grain {
 }
 html[data-perf='saver'] .lau-w { animation-name: lau-in-flat; }
 html[data-perf='saver'] .lcn-w { animation-name: lcn-in-flat; }
+html[data-perf='saver'] .lfi-embers,
+html[data-perf='saver'] .lfi-shock,
+html[data-perf='saver'] .lfi-spark {
+  display: none;
+}
+html[data-perf='saver'] .lfi-flame,
+html[data-perf='saver'] .lfi-flame path,
+html[data-perf='saver'] .lfi-seam {
+  filter: none;
+  animation: none;
+}
+html[data-perf='saver'] .lfi-bolt {
+  filter: none;
+  animation-duration: 9s;
+}
+html[data-perf='saver'] .lfi-w {
+  animation-name: lfi-slam-flat;
+}
+html[data-perf='saver'] .lfi-edge {
+  filter: none;
+}
+@keyframes lfi-slam-flat {
+  from { opacity: 0; translate: var(--sx) 0; scale: 1.15; }
+  to { opacity: 1; translate: 0 0; scale: 1; }
+}
 @keyframes lau-in-flat {
   from { opacity: 0; translate: 0 var(--lau-from); }
   to { opacity: 1; translate: 0 0; }
@@ -3469,8 +3827,18 @@ html[data-perf='saver'] .lcn-w { animation-name: lcn-in-flat; }
 .ls-reduced .lau-sky i,
 .ls-reduced .lcn-beam,
 .ls-reduced .lcn-flash,
-.ls-reduced .lsw-block {
+.ls-reduced .lsw-block,
+.ls-reduced .lfi-flame,
+.ls-reduced .lfi-flame path,
+.ls-reduced .lfi-seam,
+.ls-reduced .lfi-bolt,
+.ls-reduced .lfi-embers i,
+.ls-reduced .lfi-shock,
+.ls-reduced .lfi-spark {
   animation: none !important;
+}
+.ls-reduced .lfi-embers {
+  display: none;
 }
 @media (prefers-reduced-motion: reduce) {
   .lch-scroll .lch-thread,
@@ -3479,7 +3847,14 @@ html[data-perf='saver'] .lcn-w { animation-name: lcn-in-flat; }
   .lau-sky i,
   .lcn-beam,
   .lcn-flash,
-  .lsw-block {
+  .lsw-block,
+  .lfi-flame,
+  .lfi-flame path,
+  .lfi-seam,
+  .lfi-bolt,
+  .lfi-embers i,
+  .lfi-shock,
+  .lfi-spark {
     animation: none !important;
   }
 }

@@ -27,10 +27,18 @@
   const TRIAL_DAYS = 7;
   const TRIAL_MS = TRIAL_DAYS * DAY;
 
+  // 2.7: a few single extras carry their own small code (a video, a stream, a
+  // Discord drop). They are never part of the public supporter code and never
+  // part of the 7-day trial – the code unlocks exactly these items and stays
+  // saved for this profile.
+  const ITEM_CODES = [
+    { code: 'FV-FIRE-ICE', name: 'Feuer & Eis', nameEn: 'Fire & Ice', items: [{ kind: 'background', id: 'fv' }] },
+  ];
+
   const LOCKED = {
     theme: ['synthwave', 'ozean', 'sonnenuntergang', 'terminal', 'gold', 'kirschbluete'],
-    background: ['lava', 'waves', 'synthwave', 'nebula', 'rain', 'custom'],
-    lyricsEffect: ['neon', 'wave', 'typer', 'zoom', 'lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss'],
+    background: ['lava', 'waves', 'synthwave', 'nebula', 'rain', 'custom', 'fv'],
+    lyricsEffect: ['neon', 'wave', 'typer', 'zoom', 'lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno'],
     vizStyle: ['mirror', 'particles'],
   };
 
@@ -74,6 +82,47 @@
     return Array.isArray(list) && list.includes(String(id));
   }
 
+  /* --- single extras with their own code ------------------------------ */
+
+  function itemKey(kind, id) {
+    return `${String(kind)}:${String(id)}`;
+  }
+
+  // Is this extra open only through its own code (never the trial, never the
+  // public supporter code)?
+  function itemOnly(kind, id) {
+    return ITEM_CODES.some((entry) => entry.items.some((item) => item.kind === kind && item.id === String(id)));
+  }
+
+  // The matching entry for a typed code, or null.
+  function itemCode(value) {
+    const wanted = normalize(value);
+    if (!wanted) return null;
+    return ITEM_CODES.find((entry) => normalize(entry.code) === wanted) || null;
+  }
+
+  function unlockedItems(state) {
+    const list = state && Array.isArray(state.items) ? state.items : [];
+    return list.filter((key) => typeof key === 'string' && key.length > 0 && key.length <= 64);
+  }
+
+  function hasItem(state, kind, id) {
+    return unlockedItems(state).includes(itemKey(kind, id));
+  }
+
+  // New state with the code's items added; null when the code is unknown.
+  function grant(state, value, now) {
+    const entry = itemCode(value);
+    if (!entry) return null;
+    const base = clean(state) || fresh(now);
+    const keys = unlockedItems(base);
+    entry.items.forEach((item) => {
+      const key = itemKey(item.kind, item.id);
+      if (!keys.includes(key)) keys.push(key);
+    });
+    return Object.assign({}, base, { items: keys.slice(0, 32) });
+  }
+
   // True while a trial runs (only for profiles that are not unlocked).
   function inTrial(state, now) {
     return Boolean(state && !state.unlocked && stamp(state.trialUntil) > at(now));
@@ -86,6 +135,7 @@
   }
 
   function isLocked(kind, id, state, now) {
+    if (itemOnly(kind, id)) return !hasItem(state, kind, id);
     if (state && state.unlocked) return false;
     if (inTrial(state, now)) return false;
     return isExtra(kind, id);
@@ -104,11 +154,12 @@
       trialUntil: stamp(stored.trialUntil),
       trialReset: stored.trialReset === true,
       trialNotice: stored.trialNotice === true,
+      items: unlockedItems(stored).slice(0, 32),
     };
   }
 
   function fresh(now) {
-    return { unlocked: false, how: '', at: 0, trialUntil: at(now) + TRIAL_MS, trialReset: false, trialNotice: false };
+    return { unlocked: false, how: '', at: 0, trialUntil: at(now) + TRIAL_MS, trialReset: false, trialNotice: false, items: [] };
   }
 
   // No record yet: a fresh profile starts with the 7-day trial, an existing
@@ -121,11 +172,20 @@
       return known;
     }
     if (firstRun) return fresh(now);
-    return { unlocked: true, how: 'legacy', at: Number(now) || 0, trialUntil: 0, trialReset: false, trialNotice: false };
+    return { unlocked: true, how: 'legacy', at: Number(now) || 0, trialUntil: 0, trialReset: false, trialNotice: false, items: [] };
   }
 
-  function unlock(how, now) {
-    return { unlocked: true, how: HOWS.includes(how) ? how : 'code', at: Number(now) || 0, trialUntil: 0, trialReset: false, trialNotice: false };
+  function unlock(how, now, state) {
+    const base = clean(state) || {};
+    return Object.assign({}, base, {
+      unlocked: true,
+      how: HOWS.includes(how) ? how : 'code',
+      at: Number(now) || 0,
+      trialUntil: 0,
+      trialReset: false,
+      trialNotice: false,
+      items: unlockedItems(base).slice(0, 32),
+    });
   }
 
   // The trial ran out and the active extras have not been reset yet.
@@ -134,11 +194,12 @@
   }
 
   // Settings patch that swaps every active locked extra for its free default.
-  function resetPlan(settings) {
+  // `state` (optional) keeps extras that carry their own code and were granted.
+  function resetPlan(settings, state) {
     const patch = {};
     const current = settings && typeof settings === 'object' ? settings : {};
     Object.keys(FREE_DEFAULTS).forEach((key) => {
-      if (isExtra(key, current[key])) patch[key] = FREE_DEFAULTS[key];
+      if (isExtra(key, current[key]) && !hasItem(state, key, current[key])) patch[key] = FREE_DEFAULTS[key];
     });
     return patch;
   }
@@ -181,6 +242,8 @@
 
   window.CMSupporter = {
     CODE,
+    CODES,
+    ITEM_CODES,
     LOCKED,
     FREE_DEFAULTS,
     TRIAL_DAYS,
@@ -190,6 +253,12 @@
     normalize,
     checkCode,
     isExtra,
+    itemKey,
+    itemOnly,
+    itemCode,
+    unlockedItems,
+    hasItem,
+    grant,
     isLocked,
     inTrial,
     trialDaysLeft,

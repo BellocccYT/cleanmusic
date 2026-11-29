@@ -154,9 +154,9 @@ check('picker groups: every motion style in exactly one group, no strays', () =>
   }
 });
 
-check('the fifteen motion styles are known, frame styles exclude the stacked one', () => {
-  assert.deepEqual(plain(LV.STYLES), ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss']);
-  assert.deepEqual(plain(LV.FRAME_STYLES), ['poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss']);
+check('the twenty motion styles are known, frame styles exclude the stacked one', () => {
+  assert.deepEqual(plain(LV.STYLES), ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno']);
+  assert.deepEqual(plain(LV.FRAME_STYLES), ['poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno']);
   assert.equal(LV.isStyle('poster'), true);
   assert.equal(LV.isStyle('glitch'), true);
   assert.equal(LV.isStyle('collage'), true);
@@ -677,6 +677,52 @@ check('swiss: paper, ink and one signal colour; number, block and stacking', () 
   assert.ok(frame.block.x >= 60, 'the block sits on the right side of the grid');
   assert.equal(frame.stack, true, 'long groups go one word per row');
   assert.equal(LV.swissFrame({ words: [{ text: 'Go' }, { text: 'now' }] }, 3, {}).stack, false);
+});
+
+check('inferno: fire stays warm, storm stays cold, words fly in from both sides', () => {
+  const base = LV.infernoColors(null);
+  assert.ok(LV.contrast(base.fire0, base.bg) >= 8, 'hot fire visible');
+  assert.ok(LV.contrast(base.ice1, base.bg) >= 7, 'storm visible');
+  assert.ok(LV.contrast(base.key, base.bg) >= 10);
+  for (const colors of covers) {
+    const c = LV.infernoColors(colors);
+    assert.ok(LV.contrast(c.fg, c.bg) >= 7, 'foreground readable');
+    assert.ok(LV.contrast(c.fire1, c.bg) >= 5, 'fire visible');
+    assert.ok(LV.contrast(c.ice1, c.bg) >= 6, 'storm visible');
+    assert.ok(LV.contrast(c.key, c.bg) >= 9, 'keyword readable');
+    const [fireHue] = LV.rgbToHsl(LV.hexToRgb(c.fire1));
+    assert.ok(fireHue < 60 || fireHue > 300, `fire stays warm (${colors && colors[0]})`);
+    const [iceHue] = LV.rgbToHsl(LV.hexToRgb(c.ice1));
+    assert.ok(iceHue > 150 && iceHue < 260, `storm stays cold (${colors && colors[0]})`);
+  }
+  const frame = plain(LV.infernoFrame(frameChunkLong, 3, {}));
+  assert.deepEqual(frame, plain(LV.infernoFrame(frameChunkLong, 3, {})));
+  assert.equal(frame.stack, true, 'long groups stack');
+  assert.ok(frame.split >= 46 && frame.split <= 54);
+  assert.equal(frame.lanes.length, frameChunkLong.words.length);
+  assert.deepEqual(frame.lanes, frame.lanes.map((_lane, i) => frame.lanes[i]), 'one lane per word');
+  assert.ok(frame.lanes.includes(0) && frame.lanes.includes(1), 'words come from both sides');
+  assert.equal(frame.embers.length, 22);
+  frame.embers.forEach((ember) => {
+    assert.ok(ember.x >= 0 && ember.x <= 100);
+    assert.ok(ember.dur >= 4 && ember.dur <= 11);
+    assert.ok(Math.abs(ember.drift) <= 13);
+  });
+  assert.equal(LV.infernoFrame({ words: [{ text: 'so' }, { text: 'young' }] }, 7, { portrait: true }).embers.length, 12);
+  const bolts = LV.boltField(9, 3);
+  assert.deepEqual(plain(bolts), plain(LV.boltField(9, 3)));
+  assert.notDeepEqual(plain(bolts), plain(LV.boltField(10, 3)));
+  assert.equal(bolts.length, 3);
+  bolts.forEach((bolt) => {
+    assert.equal(bolt.points.split(' ').length >= 3, true, 'a zigzag, not a line');
+    assert.ok(bolt.width >= 2 && bolt.width <= 4.6);
+    assert.ok(!/NaN/.test(bolt.points));
+  });
+  const impact = plain(LV.infernoFrame({ words: [{ text: 'burn' }, { text: 'it' }] }, 5, {}));
+  if (impact.impact) {
+    assert.ok(impact.sparks.length >= 5);
+    impact.sparks.forEach((spark) => assert.ok(Math.abs(spark.dx) <= 30 && Math.abs(spark.dy) <= 19));
+  }
 });
 
 console.log(`${checks} passed, 0 failed`);

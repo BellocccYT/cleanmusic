@@ -1,0 +1,23 @@
+# Quellen-Helfer als Dauerläufer.
+#
+#   docker compose -f extras/plugins/source-helper.compose.yml up -d --build
+#
+# Danach ist der Helfer unter http://<IP>:4791 erreichbar – auf einem NAS oder
+# einem kleinen Server auch, wenn der PC aus ist.
+services:
+  cleanmusic-helper:
+    build:
+      # Kontext ist der Projektordner – wie bei Railway.
+      context: ../..
+      dockerfile: extras/plugins/source-helper.Dockerfile
+    image: cleanmusic-helper
+    container_name: cleanmusic-helper
+    restart: unless-stopped
+    ports:
+      - "4791:4791"
+    volumes:
+      # Token überlebt Neustarts und Image-Updates.
+      - cleanmusic-helper-data:/data
+
+volumes:
+  cleanmusic-helper-data:

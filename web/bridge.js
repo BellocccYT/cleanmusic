@@ -1,0 +1,1483 @@
+'use strict';
+
+/**
+ * CleanMusic Web – Brücke statt `preload.js`.
+ *
+ * Die Web-App ist dieselbe Oberfläche wie am Desktop (`renderer/`), nur ohne
+ * Electron. Diese Datei stellt `window.cm` bereit, genau wie `preload.js` es
+ * tut, und beantwortet die Anfragen der Oberfläche direkt im Browser:
+ *
+ *   - Apple Music (itunes.apple.com)      → fetch, CORS erlaubt
+ *   - Deezer (api.deezer.com)             → JSONP, weil Deezer keinen
+ *                                           CORS-Kopf schickt (getestet)
+ *   - Radio (de1.api.radio-browser.info)  → fetch
+ *   - Songtexte (lrclib.net, lyrics.ovh)  → fetch
+ *
+ * Was es hier nicht gibt, gibt es bewusst nicht: Plugins, Cutter, Downloads,
+ * Discord, Mini-Player, Tray, Fernbedienung, Update-Installer. Alle Wege dafür
+ * antworten freundlich mit „nur in der Desktop-App“, damit die Oberfläche
+ * sauber weiterläuft.
+ *
+ * Alles bleibt lokal: Einstellungen, Favoriten, Playlists und Verlauf liegen in
+ * `localStorage` (wie in der Desktop-App), es gibt kein Konto und keine
+ * Telemetrie.
+ */
+
+(function () {
+  const root = document.documentElement;
+  const APP_VERSION = '__APP_VERSION__';
+  const NARROW = window.matchMedia ? window.matchMedia('(max-width: 900px)') : null;
+  // Für Prüfung/Demo: ?layout=mobile oder ?layout=desktop erzwingt eine Ansicht.
+  const FORCED = (new URLSearchParams(location.search).get('layout') || '').toLowerCase();
+  const START_VIEW = (new URLSearchParams(location.search).get('view') || '').toLowerCase();
+
+  // Frisches Profil: kein Erste-Schritte-Assistent (der beschreibt die
+  // Desktop-App), keine „Neu in dieser Version“-Karte beim ersten Besuch und
+  // gleich die schlanke Ansicht – weniger Knöpfe, mehr Musik.
+  try {
+    if (localStorage.getItem('cleanmusic.settings.v1') === null) {
+      localStorage.setItem(
+        'cleanmusic.settings.v1',
+        JSON.stringify({ onboarded: true, layout: 'simple', background: 'none' })
+      );
+    }
+    if (localStorage.getItem('cleanmusic.seenversion.v1') === null) {
+      localStorage.setItem('cleanmusic.seenversion.v1', JSON.stringify(APP_VERSION));
+    }
+  } catch {
+    /* gesperrter Speicher – die App läuft trotzdem */
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Layout: Handy-Oberfläche auf schmalen/berührenden Geräten
+   * ------------------------------------------------------------------ */
+
+  function applyLayout() {
+    const touch = (navigator.maxTouchPoints || 0) > 0;
+    const narrow = NARROW ? NARROW.matches : window.innerWidth < 900;
+    if (FORCED === 'mobile') root.dataset.mobile = '1';
+    else if (FORCED === 'desktop') delete root.dataset.mobile;
+    else if (narrow || (touch && window.innerWidth < 1100)) root.dataset.mobile = '1';
+    else delete root.dataset.mobile;
+
+    // Das Handy-Stylesheet hängt an einer Media-Query; bei erzwungener Ansicht
+    // muss es auch in einem breiten Fenster gelten (Vorschau).
+    const sheet = document.querySelector('link[href="mobile.css"]');
+    if (sheet) sheet.media = root.dataset.mobile ? 'all' : '(max-width: 900px)';
+
+    syncShell();
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Handy-Navigation (Tab-Leiste unten) – dieselbe Hülle wie in der
+   * Android-App, damit `mobile.css` ein vollständiges Layout bekommt.
+   * ------------------------------------------------------------------ */
+
+  const TAB_ICONS = {
+    home: '<path d="M3 10.5 12 3l9 7.5"></path><path d="M5 9.5V21h14V9.5"></path><path d="M10 21v-6h4v6"></path>',
+    search: '<circle cx="11" cy="11" r="7"></circle><path d="m20 20-3.5-3.5"></path>',
+    radio:
+      '<circle cx="12" cy="12" r="2"></circle><path d="M8.5 8.5a5 5 0 0 0 0 7"></path><path d="M15.5 8.5a5 5 0 0 1 0 7"></path><path d="M5.6 5.6a9 9 0 0 0 0 12.8"></path><path d="M18.4 5.6a9 9 0 0 1 0 12.8"></path>',
+    favorites:
+      '<path d="M12 20.2s-7.2-4.4-9.2-8.9C1.5 8.1 3.4 4.6 6.9 4.6c2.2 0 3.9 1.3 5.1 3 1.2-1.7 2.9-3 5.1-3 3.5 0 5.4 3.5 4.1 6.7-2 4.5-9.2 8.9-9.2 8.9Z"></path>',
+    more: '<circle cx="5" cy="12" r="1.4"></circle><circle cx="12" cy="12" r="1.4"></circle><circle cx="19" cy="12" r="1.4"></circle>',
+  };
+  const TABS = [
+    ['home', 'Home'],
+    ['search', 'Suche'],
+    ['radio', 'Radio'],
+    ['favorites', 'Favoriten'],
+    ['more', 'Mehr'],
+  ];
+
+  function activeViewName() {
+    const view = document.querySelector('.view.active');
+    return view && view.id ? view.id.replace(/^view-/, '') : '';
+  }
+
+  function syncTabs() {
+    const bar = document.getElementById('m-tabbar');
+    if (!bar) return;
+    const current = activeViewName();
+    const main = TABS.some(([view]) => view === current && view !== 'more');
+    const moreOpen = root.classList.contains('m-more');
+    bar.querySelectorAll('.m-tab').forEach((tab) => {
+      const view = tab.dataset.mView;
+      const on = view === 'more' ? moreOpen || (!main && Boolean(current)) : !moreOpen && view === current;
+      tab.classList.toggle('active', on);
+      tab.setAttribute('aria-current', on ? 'page' : 'false');
+    });
+    const input = document.getElementById('global-search');
+    const search = document.getElementById('view-search');
+    if (search) search.classList.toggle('m-search-empty', !input || !input.value.trim());
+  }
+
+  function closeMore() {
+    root.classList.remove('m-more');
+    syncTabs();
+  }
+
+  function buildMobileShell() {
+    const app = document.getElementById('app');
+    if (!app || document.getElementById('m-tabbar')) return;
+
+    const bar = document.createElement('nav');
+    bar.id = 'm-tabbar';
+    bar.setAttribute('aria-label', 'Hauptnavigation');
+    TABS.forEach(([view, label]) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'm-tab';
+      button.dataset.mView = view;
+      button.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${TAB_ICONS[view]}</svg><span>${label}</span>`;
+      bar.append(button);
+    });
+    app.append(bar);
+
+    const backdrop = document.createElement('div');
+    backdrop.id = 'm-sheet-backdrop';
+    app.append(backdrop);
+
+    bar.addEventListener('click', (event) => {
+      const tab = event.target.closest('.m-tab');
+      if (!tab) return;
+      const view = tab.dataset.mView;
+      if (view === 'more') {
+        root.classList.toggle('m-more');
+        syncTabs();
+        return;
+      }
+      root.classList.remove('m-more');
+      const app = window.CleanMusic;
+      if (app && typeof app.showView === 'function') app.showView(view);
+      else {
+        const nav = document.querySelector(`#sidebar .nav-item[data-view="${view}"]`);
+        if (nav) nav.click();
+      }
+      const content = document.getElementById('content');
+      if (content) content.scrollTop = 0;
+      syncTabs();
+    });
+    backdrop.addEventListener('click', closeMore);
+
+    const sidebar = document.getElementById('sidebar');
+    if (sidebar) {
+      const head = document.createElement('div');
+      head.className = 'm-sheet-head';
+      head.innerHTML =
+        '<strong>Mehr</strong><button type="button" class="m-sheet-close" aria-label="Mehr schließen">×</button>';
+      sidebar.prepend(head);
+      head.querySelector('.m-sheet-close').addEventListener('click', closeMore);
+      sidebar.addEventListener('click', (event) => {
+        if (event.target.closest('.nav-item, #playlist-nav button, #playlist-nav [data-playlist]')) setTimeout(closeMore, 0);
+      });
+    }
+
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && root.classList.contains('m-more')) closeMore();
+    });
+
+    const observer = new MutationObserver(syncTabs);
+    document.querySelectorAll('.view').forEach((view) => observer.observe(view, { attributes: true, attributeFilter: ['class'] }));
+
+    const globalSearch = document.getElementById('global-search');
+    if (globalSearch) globalSearch.addEventListener('input', syncTabs);
+
+    // Mini-Player: Tippen auf Cover/Titel öffnet den Vollbild-Player, und eine
+    // dünne Fortschrittslinie sitzt oben am Player.
+    const playerbar = document.getElementById('playerbar');
+    const np = playerbar && playerbar.querySelector('.np');
+    if (np) {
+      np.addEventListener('click', (event) => {
+        if (event.target.closest('button')) return;
+        const fs = document.getElementById('btn-fullscreen');
+        if (fs && !fs.disabled) fs.click();
+      });
+    }
+
+    if (playerbar && !document.getElementById('m-progress')) {
+      const progress = document.createElement('div');
+      progress.id = 'm-progress';
+      progress.innerHTML = '<i></i>';
+      playerbar.prepend(progress);
+      const fill = progress.firstChild;
+      const audio = document.getElementById('audio');
+      if (audio) {
+        const paint = () => {
+          const dur = Number(audio.duration);
+          const ratio = Number.isFinite(dur) && dur > 0 ? Math.min(1, audio.currentTime / dur) : 0;
+          fill.style.width = `${(ratio * 100).toFixed(2)}%`;
+        };
+        ['timeupdate', 'loadedmetadata', 'emptied', 'seeked'].forEach((name) => audio.addEventListener(name, paint));
+      }
+    }
+
+    syncTabs();
+  }
+
+  function removeMobileShell() {
+    root.classList.remove('m-more');
+    const bar = document.getElementById('m-tabbar');
+    const backdrop = document.getElementById('m-sheet-backdrop');
+    const head = document.querySelector('#sidebar .m-sheet-head');
+    if (bar) bar.remove();
+    if (backdrop) backdrop.remove();
+    if (head) head.remove();
+  }
+
+  function syncShell() {
+    if (!document.getElementById('app')) return;
+    if (root.dataset.mobile === '1') buildMobileShell();
+    else removeMobileShell();
+  }
+
+  document.addEventListener('DOMContentLoaded', syncShell);
+
+  // `?view=search` (z. B. aus Manifest-Verknüpfungen) öffnet direkt eine Ansicht.
+  if (START_VIEW) {
+    const go = (tries) => {
+      if (window.CleanMusic && typeof window.CleanMusic.showView === 'function') {
+        window.CleanMusic.showView(START_VIEW);
+        return;
+      }
+      if (tries < 40) setTimeout(() => go(tries + 1), 150);
+    };
+    setTimeout(() => go(0), 500);
+  }
+
+  // Erst hier starten: `TABS` und die Hülle müssen vorher deklariert sein
+  // (sonst „Cannot access 'TABS' before initialization“).
+  applyLayout();
+  if (NARROW && NARROW.addEventListener) {
+    NARROW.addEventListener('change', applyLayout);
+  } else {
+    window.addEventListener('resize', applyLayout);
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Netzwerk
+   * ------------------------------------------------------------------ */
+
+  const HOSTS = new Set([
+    'itunes.apple.com',
+    'api.deezer.com',
+    'de1.api.radio-browser.info',
+    'lrclib.net',
+    'api.lyrics.ovh',
+  ]);
+
+  const TRANSIENT = /HTTP 5\d\d|Netzwerk|Failed to fetch|NetworkError|abort|timeout|Zeitüberschreitung/i;
+
+  function friendly(error) {
+    const message = String((error && error.message) || error || '');
+    if (/ERR_|Failed to fetch|NetworkError|Load failed/i.test(message)) {
+      return new Error('Keine Verbindung. Bitte gleich erneut versuchen.');
+    }
+    if (/abort|timeout|Zeitüberschreitung/i.test(message)) {
+      return new Error('Zeitüberschreitung – der Dienst antwortet gerade nicht.');
+    }
+    return error instanceof Error ? error : new Error(message || 'Netzwerkfehler');
+  }
+
+  function allowed(url) {
+    try {
+      const target = new URL(url);
+      return target.protocol === 'https:' && HOSTS.has(target.hostname);
+    } catch {
+      return false;
+    }
+  }
+
+  let jsonpSeq = 0;
+
+  /** Deezer schickt keinen CORS-Kopf – deshalb JSONP (wie in den 2000ern). */
+  function jsonp(url, timeoutMs) {
+    return new Promise((resolve, reject) => {
+      const name = `__cmJsonp${(jsonpSeq += 1)}`;
+      const script = document.createElement('script');
+      let done = false;
+
+      function cleanup() {
+        done = true;
+        clearTimeout(timer);
+        try {
+          delete window[name];
+        } catch {
+          window[name] = undefined;
+        }
+        script.remove();
+      }
+
+      const timer = setTimeout(() => {
+        if (done) return;
+        cleanup();
+        reject(new Error('Zeitüberschreitung – Deezer antwortet nicht.'));
+      }, timeoutMs);
+
+      window[name] = (data) => {
+        if (done) return;
+        cleanup();
+        resolve(data);
+      };
+      script.onerror = () => {
+        if (done) return;
+        cleanup();
+        reject(new Error('Deezer nicht erreichbar.'));
+      };
+      script.async = true;
+      script.src = `${url}${url.includes('?') ? '&' : '?'}output=jsonp&callback=${name}`;
+      document.head.appendChild(script);
+    });
+  }
+
+  async function requestJson(url, timeoutMs = 12000, attempt = 0) {
+    if (!allowed(url)) throw new Error('Diese Adresse ist in der Web-App nicht erlaubt.');
+    const host = new URL(url).hostname;
+    try {
+      if (host === 'api.deezer.com') return await jsonp(url, timeoutMs);
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const response = await fetch(url, {
+          signal: controller.signal,
+          headers: { accept: 'application/json' },
+          credentials: 'omit',
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const data = await response.json();
+        if (!data || typeof data !== 'object') throw new Error('Ungültige Antwort');
+        return data;
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch (error) {
+      if (attempt < 2 && TRANSIENT.test(String((error && error.message) || error))) {
+        await new Promise((resolve) => setTimeout(resolve, 700 * (attempt + 1)));
+        return requestJson(url, timeoutMs, attempt + 1);
+      }
+      throw friendly(error);
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Normalisierung – dieselben Formen wie main.js und die Handy-App
+   * ------------------------------------------------------------------ */
+
+  function cleanText(value, max = 300) {
+    return String(value == null ? '' : value)
+      .replace(/[\r\n\t]+/g, ' ')
+      .trim()
+      .slice(0, max);
+  }
+
+  function cleanLyrics(value, max = 20000) {
+    return String(value == null ? '' : value)
+      .replace(/\r\n?/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim()
+      .slice(0, max);
+  }
+
+  function cleanUrl(value, pattern = /^https?:\/\//i, max = 900) {
+    const text = cleanText(value, max);
+    if (!pattern.test(text)) return '';
+    try {
+      const url = new URL(text);
+      if (url.username || url.password) return '';
+      return url.href;
+    } catch {
+      return '';
+    }
+  }
+
+  function normalizeItunes(json) {
+    const results = json && Array.isArray(json.results) ? json.results : [];
+    return results
+      .filter((track) => track && track.kind === 'song' && track.previewUrl)
+      .map((track) => ({
+        id: `apple:${track.trackId}`,
+        source: 'apple',
+        sourceLabel: 'Apple Music',
+        title: track.trackName || 'Unbekannt',
+        artist: track.artistName || '',
+        album: track.collectionName || '',
+        artwork: track.artworkUrl100 ? track.artworkUrl100.replace('100x100bb', '600x600bb') : '',
+        duration: Math.round((Number(track.trackTimeMillis) || 0) / 1000),
+        preview: track.previewUrl,
+        link: track.trackViewUrl || '',
+        artistId: track.artistId ? String(track.artistId) : null,
+      }));
+  }
+
+  const DEEZER_PLACEHOLDER = 'd41d8cd98f00b204e9800998ecf8427e';
+
+  function deezerCover(album) {
+    const url = (album && (album.cover_xl || album.cover_big || album.cover_medium)) || '';
+    return url.includes(DEEZER_PLACEHOLDER) ? '' : url;
+  }
+
+  function normalizeDeezer(json) {
+    const data = json && Array.isArray(json.data) ? json.data : [];
+    return data
+      .filter((track) => track && track.preview)
+      .map((track) => ({
+        id: `deezer:${track.id}`,
+        source: 'deezer',
+        sourceLabel: 'Deezer',
+        title: track.title_short || track.title || 'Unbekannt',
+        artist: (track.artist && track.artist.name) || '',
+        album: (track.album && track.album.title) || '',
+        artwork: deezerCover(track.album),
+        duration: Number(track.duration) || 0,
+        preview: track.preview,
+        link: track.link || '',
+        artistId: track.artist && track.artist.id ? String(track.artist.id) : null,
+      }));
+  }
+
+  function interleaveTracks(first, second) {
+    const out = [];
+    const seen = new Set();
+    const max = Math.max(first.length, second.length);
+    for (let index = 0; index < max; index += 1) {
+      for (const track of [first[index], second[index]]) {
+        if (!track) continue;
+        const key = `${track.title}|${track.artist}`
+          .toLowerCase()
+          .replace(/[^a-z0-9äöüß]+/gi, ' ')
+          .trim();
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        out.push(track);
+      }
+    }
+    return out;
+  }
+
+  function normalizeStations(list) {
+    const seen = new Set();
+    const out = [];
+    for (const station of Array.isArray(list) ? list : []) {
+      if (!station || !station.url_resolved) continue;
+      if (station.hls) continue;
+      const url = String(station.url_resolved);
+      if (/\.(m3u8?|pls)(\?|$)/i.test(url)) continue;
+      const name = String(station.name || '').replace(/\s+/g, ' ').trim();
+      if (!name) continue;
+      const key = name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        id: station.stationuuid || url,
+        name,
+        url,
+        favicon: /^https:\/\//i.test(station.favicon || '') ? station.favicon : '',
+        tags: String(station.tags || '')
+          .split(',')
+          .map((tag) => tag.trim())
+          .filter(Boolean)
+          .slice(0, 3),
+        country: station.country || '',
+        codec: String(station.codec || '').toUpperCase(),
+        bitrate: Number(station.bitrate) || 0,
+        homepage: station.homepage || '',
+      });
+      if (out.length >= 48) break;
+    }
+    return out;
+  }
+
+  /* --- Songtexte ---------------------------------------------------- */
+
+  function parseLrc(text) {
+    const lines = [];
+    String(text || '')
+      .split(/\r?\n/)
+      .forEach((line) => {
+        const stamps = line.match(/\[\d{1,2}:\d{2}(?:\.\d{1,3})?\]/g);
+        if (!stamps) return;
+        const raw = line.replace(/\[[^\]]*\]/g, '').trim();
+        const marks = raw.match(/<\d{1,2}:\d{2}(?:[.:]\d{1,3})?>/g) || [];
+        const words = marks
+          .map((mark, i) => {
+            const start = raw.indexOf(mark) + mark.length;
+            const end = i + 1 < marks.length ? raw.indexOf(marks[i + 1]) : raw.length;
+            const text = cleanText(raw.slice(start, end).trim(), 60);
+            if (!text) return null;
+            const match = mark.match(/<(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?>/);
+            if (!match) return null;
+            return { time: Number(match[1]) * 60 + Number(match[2]) + Number(`0.${match[3] || 0}`), text };
+          })
+          .filter(Boolean);
+        const content = cleanText(marks.length ? raw.replace(/<[^>]*>/g, '').trim() : raw, 300);
+        stamps.forEach((stamp) => {
+          const match = stamp.match(/\[(\d{1,2}):(\d{2})(?:\.(\d{1,3}))?\]/);
+          if (!match) return;
+          const time = Number(match[1]) * 60 + Number(match[2]) + Number(`0.${match[3] || 0}`);
+          const entry = { time, text: content };
+          if (words.length) entry.words = words;
+          lines.push(entry);
+        });
+      });
+    return lines.sort((a, b) => a.time - b.time);
+  }
+
+  const lyricsCache = new Map();
+
+  /* --- Hilfen ------------------------------------------------------- */
+
+  const notDesktop = (what) => async () => ({
+    error: `${what || 'Das'} gibt es nur in der Desktop-App.`,
+  });
+
+  function toast(message) {
+    if (window.CleanMusic && typeof window.CleanMusic.toast === 'function') {
+      try {
+        window.CleanMusic.toast(message);
+        return;
+      } catch {
+        /* Oberfläche noch nicht bereit */
+      }
+    }
+    console.info('[CleanMusic Web]', message);
+  }
+
+  function downloadFile(name, text, type) {
+    try {
+      const blob = new Blob([text], { type: type || 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = name;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function pickFileText() {
+    return new Promise((resolve) => {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = '.json,application/json';
+      input.style.display = 'none';
+      let settled = false;
+      const finish = (value) => {
+        if (settled) return;
+        settled = true;
+        input.remove();
+        resolve(value);
+      };
+      input.addEventListener('change', async () => {
+        const file = input.files && input.files[0];
+        if (!file) return finish({ canceled: true });
+        if (file.size > 30 * 1024 * 1024) return finish({ error: 'Die Datei ist zu groß (mehr als 30 MB).' });
+        try {
+          finish({ ok: true, data: JSON.parse(await file.text()) });
+        } catch (error) {
+          finish({ error: `Backup nicht lesbar: ${error.message}` });
+        }
+      });
+      // Kein "cancel"-Ereignis in allen Browsern: beim nächsten Fokus prüfen.
+      window.addEventListener(
+        'focus',
+        () => {
+          setTimeout(() => {
+            if (!input.files || !input.files.length) finish({ canceled: true });
+          }, 1200);
+        },
+        { once: true }
+      );
+      document.body.appendChild(input);
+      input.click();
+    });
+  }
+
+  /* --- Quellen-Helfer (optional) ---------------------------------- *
+   *
+   * Läuft der Helfer auf diesem Rechner, meldet er sich über /helper.json.
+   * Dann spielt die Web-App auch volle Titel: Suche und Ton kommen vom
+   * Helfer, in der Oberfläche erscheint er als Quelle („Helfer“).
+   */
+
+  const helper = { url: '', token: '', ready: false, version: '', source: 'yt-dlp', probed: null, needsPassword: false };
+  const HELPER_URL_KEY = 'cleanmusic.helper.url';
+  const HELPER_TOKEN_KEY = 'cleanmusic.helper.token';
+
+  // Als JSON ablegen: `core/migrations.js` prüft beim Start alle
+  // `cleanmusic.*`-Schlüssel und verschiebt alles, was nicht als JSON lesbar
+  // ist, in die Quarantäne (dann wäre die Kopplung nach jedem Neustart weg).
+  function readStored(key) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw === null) return '';
+      try {
+        const parsed = JSON.parse(raw);
+        return typeof parsed === 'string' ? parsed : '';
+      } catch {
+        return raw; // alter Klartext-Wert
+      }
+    } catch {
+      return '';
+    }
+  }
+
+  function writeStored(key, value) {
+    try {
+      localStorage.setItem(key, JSON.stringify(String(value || '')));
+    } catch {
+      /* gesperrt */
+    }
+  }
+
+  function helperCandidates() {
+    const out = [];
+    // Auf dem Helfer selbst geöffnet (Standardport) – das ist der Normalfall.
+    if (location.port === '4791') out.push(location.origin);
+    // Einmal verbunden: Adresse merken, auch bei anderem Port.
+    const stored = readStored(HELPER_URL_KEY);
+    if (stored) out.push(stored.replace(/\/+$/, ''));
+    // Manuell: ?helper=http://192.168.1.5:4792
+    const forced = (new URLSearchParams(location.search).get('helper') || '').replace(/\/+$/, '');
+    if (/^https?:\/\/[^/]+$/.test(forced)) out.push(forced);
+    return Array.from(new Set(out));
+  }
+
+  function probeHelper() {
+    if (helper.probed) return helper.probed;
+    helper.probed = (async () => {
+      const candidates = helperCandidates();
+      if (!candidates.length) return helper;
+      const params = new URLSearchParams(location.search);
+      const givenToken = params.get('token') || params.get('k') || '';
+      const storedToken = readStored(HELPER_TOKEN_KEY);
+      try {
+        const response = await fetch(`${candidates[0]}/helper.json`, { cache: 'no-store' });
+        if (!response.ok) return helper;
+        const info = await response.json();
+        if (!info || info.helper !== true) return helper;
+        helper.url = candidates[0];
+        helper.version = String(info.version || '');
+        helper.source = String(info.source || 'yt-dlp');
+        helper.token = String(info.token || '') || givenToken || storedToken;
+        // Passwort-Modus: der Schlüssel steht nicht in der Antwort, also muss
+        // er mitgebracht (Einladungslink) oder gemerkt worden sein.
+        if (info.auth === 'password' && !helper.token) {
+          helper.needsPassword = true;
+          return helper;
+        }
+        // Ohne yt-dlp antwortet der Helfer trotzdem – dann bleibt es bei den
+        // Vorschauen, statt mit Fehlern um sich zu werfen.
+        helper.ready = info.ok !== false;
+        if (helper.ready) {
+          writeStored(HELPER_URL_KEY, helper.url);
+          if (givenToken) writeStored(HELPER_TOKEN_KEY, givenToken);
+        }
+      } catch {
+        /* kein Helfer */
+      }
+      return helper;
+    })();
+    return helper.probed;
+  }
+
+  async function helperJson(path) {
+    const response = await fetch(`${helper.url}${path}`, {
+      cache: 'no-store',
+      headers: helper.token ? { 'X-CM-Token': helper.token } : {},
+    });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(body.message || `Helfer: HTTP ${response.status}`);
+    return body;
+  }
+
+  function helperPlugin() {
+    if (!helper.ready) return null;
+    return {
+      id: 'helper',
+      file: 'helper.json',
+      enabled: true,
+      loaded: true,
+      error: null,
+      name: 'Quellen-Helfer',
+      version: helper.version,
+      description:
+        `Volle Titel über ${helper.source} auf deinem Rechner. Suche und Ton laufen über den Helfer, die Web-App bekommt nur die Abspieladresse.`,
+      api: 3,
+      permissions: null,
+      manifestError: null,
+      help: 'Läuft nur, solange der Helfer auf dem Rechner läuft. Ohne ihn spielt die Web-App die 30-Sekunden-Vorschauen.',
+      notice: 'Inoffiziell. Es wird nichts heruntergeladen, nur gestreamt.',
+      source: { id: 'helper', label: 'Helfer' },
+      links: [],
+      actions: [],
+      settings: { fields: [], values: {} },
+      panels: [],
+      chartsLabel: '',
+      capabilities: {
+        charts: false,
+        playlist: false,
+        lookup: false,
+        download: false,
+        events: false,
+        search: true,
+        resolve: true,
+        match: true,
+        related: false,
+      },
+      status: { ready: true, text: `Bereit · ${helper.source} ${helper.version}`, detail: helper.url, flags: {} },
+    };
+  }
+
+  function helperList() {
+    const plugin = helperPlugin();
+    return { dirs: [], plugins: plugin ? [plugin] : [] };
+  }
+
+  /* ------------------------------------------------------------------ *
+   * Brücke window.cm
+   * ------------------------------------------------------------------ */
+
+  const bridge = {
+    isElectron: false,
+    isWeb: true,
+
+    getInfo: async () => ({
+      platform: 'web',
+      mobile: false,
+      tv: false,
+      version: APP_VERSION,
+      widevine: null,
+      smoke: false,
+    }),
+
+    /* --- Netzwerk -------------------------------------------------- */
+
+    searchCatalog: async (query) => {
+      const term = String(query || '').trim().slice(0, 120);
+      if (!term) return { query: '', tracks: [], errors: [], sources: { apple: 0, deezer: 0 } };
+
+      const errors = [];
+      const [appleResult, deezerResult] = await Promise.allSettled([
+        requestJson(
+          `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&media=music&entity=song&limit=30&country=DE`
+        ),
+        requestJson(`https://api.deezer.com/search?q=${encodeURIComponent(term)}&limit=30`),
+      ]);
+
+      let apple = [];
+      let deezer = [];
+      if (appleResult.status === 'fulfilled') apple = normalizeItunes(appleResult.value);
+      else errors.push({ source: 'Apple Music', message: appleResult.reason.message });
+
+      if (deezerResult.status === 'fulfilled') deezer = normalizeDeezer(deezerResult.value);
+      else errors.push({ source: 'Deezer', message: deezerResult.reason.message });
+
+      return {
+        query: term,
+        tracks: interleaveTracks(apple, deezer).slice(0, 60),
+        errors,
+        sources: { apple: apple.length, deezer: deezer.length },
+      };
+    },
+
+    radioStations: async (options = {}) => {
+      const query = typeof options.query === 'string' ? options.query.trim().slice(0, 80) : '';
+      const tag = typeof options.tag === 'string' ? options.tag.trim().slice(0, 40) : '';
+      const params = new URLSearchParams({
+        limit: '80',
+        hidebroken: 'true',
+        order: 'clickcount',
+        reverse: 'true',
+      });
+      if (query) params.set('name', query);
+      if (tag) params.set('tag', tag);
+      try {
+        const json = await requestJson(
+          `https://de1.api.radio-browser.info/json/stations/search?${params.toString()}`,
+          15000
+        );
+        return { stations: normalizeStations(json), error: null };
+      } catch (error) {
+        return { stations: [], error: error.message || 'Radio-Verzeichnis nicht erreichbar' };
+      }
+    },
+
+    topTracks: async () => {
+      try {
+        const json = await requestJson('https://api.deezer.com/chart/0/tracks?limit=30');
+        return { tracks: normalizeDeezer({ data: json && json.data }).slice(0, 30), errors: [] };
+      } catch (error) {
+        return { tracks: [], errors: [{ source: 'Charts', message: error.message || 'nicht erreichbar' }] };
+      }
+    },
+
+    newReleases: async () => {
+      try {
+        let json = await requestJson('https://api.deezer.com/editorial/0/releases?limit=18');
+        if (!json || !Array.isArray(json.data) || !json.data.length) {
+          json = await requestJson('https://api.deezer.com/editorial/0/selection?limit=18');
+        }
+        const albums = (json && Array.isArray(json.data) ? json.data : []).slice(0, 18);
+        const tracks = await Promise.all(
+          albums.map(async (album) => {
+            try {
+              const list = await requestJson(`https://api.deezer.com/album/${album.id}/tracks?limit=6`);
+              const first = (list && Array.isArray(list.data) ? list.data : []).find(
+                (track) => track && track.preview && track.readable !== false
+              );
+              if (!first) return null;
+              return Object.assign({}, first, {
+                album: Object.assign({}, first.album, {
+                  id: album.id,
+                  title: album.title,
+                  cover_medium: album.cover_medium,
+                  cover_big: album.cover_big,
+                }),
+                artist: first.artist || album.artist,
+                release_date: album.release_date || '',
+              });
+            } catch {
+              return null;
+            }
+          })
+        );
+        const valid = tracks.filter(Boolean);
+        return {
+          tracks: normalizeDeezer({ data: valid }).map((track, index) =>
+            Object.assign(track, { released: cleanText(valid[index].release_date, 12) })
+          ),
+          errors: [],
+        };
+      } catch (error) {
+        return { tracks: [], errors: [{ source: 'Neuerscheinungen', message: error.message || 'nicht erreichbar' }] };
+      }
+    },
+
+    refreshPreview: async (id, meta) => {
+      const value = String(id || '');
+      try {
+        let url = null;
+        let artwork = '';
+        const deezer = value.match(/^deezer:(\d+)$/);
+        if (deezer) {
+          const json = await requestJson(`https://api.deezer.com/track/${deezer[1]}`);
+          if (json) {
+            url = json.preview || null;
+            const normalized = normalizeDeezer({ data: [json] })[0];
+            if (normalized) artwork = normalized.artwork;
+          }
+        }
+        const apple = value.match(/^apple:(\d+)$/);
+        if (apple) {
+          const json = await requestJson(`https://itunes.apple.com/lookup?id=${apple[1]}&country=DE`);
+          const hit =
+            json && Array.isArray(json.results) ? json.results.find((entry) => entry && entry.previewUrl) : null;
+          if (hit) {
+            url = hit.previewUrl;
+            artwork = hit.artworkUrl100 ? hit.artworkUrl100.replace('100x100bb', '600x600bb') : '';
+          }
+        }
+        if (!url && meta && meta.title) {
+          const params = new URLSearchParams({
+            term: `${meta.artist || ''} ${meta.title}`.trim().slice(0, 120),
+            media: 'music',
+            entity: 'song',
+            limit: '8',
+            country: 'DE',
+          });
+          const json = await requestJson(`https://itunes.apple.com/search?${params}`, 15000);
+          const hit =
+            json && Array.isArray(json.results) ? json.results.find((entry) => entry && entry.previewUrl) : null;
+          if (hit) {
+            return {
+              url: hit.previewUrl,
+              artwork: hit.artworkUrl100 ? hit.artworkUrl100.replace('100x100bb', '600x600bb') : '',
+            };
+          }
+        }
+        return { url, artwork };
+      } catch (error) {
+        return { url: null, error: error.message };
+      }
+    },
+
+    lyricsGet: async (query) => {
+      const input = query && typeof query === 'object' ? query : {};
+      const title = cleanText(input.title, 200).trim();
+      const artist = cleanText(input.artist, 200)
+        .split(/,|;| & | feat\.? | ft\.? /i)[0]
+        .trim();
+      if (!title) return { lines: [], plain: '', error: 'Kein Titel.' };
+      const duration = Math.round(Number(input.duration) || 0);
+      const key = `${artist}|${title}`.toLowerCase();
+      if (!input.refresh && lyricsCache.has(key)) return lyricsCache.get(key);
+
+      const pick = (entry) =>
+        entry && typeof entry === 'object'
+          ? {
+              lines: parseLrc(entry.syncedLyrics),
+              plain: cleanLyrics(entry.plainLyrics || ''),
+              instrumental: Boolean(entry.instrumental),
+            }
+          : null;
+
+      let result = null;
+      let unreachable = false;
+      try {
+        const params = new URLSearchParams({ track_name: title, artist_name: artist });
+        if (input.album) params.set('album_name', cleanText(input.album, 200));
+        if (duration) params.set('duration', String(duration));
+        result = pick(await requestJson(`https://lrclib.net/api/get?${params}`));
+        if (!result || (!result.lines.length && !result.plain)) {
+          const list = await requestJson(
+            `https://lrclib.net/api/search?${new URLSearchParams({ track_name: title, artist_name: artist })}`
+          );
+          const entries = Array.isArray(list) ? list : [];
+          const best =
+            entries.find((entry) => entry && entry.syncedLyrics) || entries.find((entry) => entry && entry.plainLyrics);
+          if (best) result = pick(best);
+        }
+      } catch {
+        unreachable = true;
+      }
+      if (!result || (!result.lines.length && !result.plain)) {
+        if (!(result && result.instrumental) && artist) {
+          try {
+            const ovh = await requestJson(
+              `https://api.lyrics.ovh/v1/${encodeURIComponent(artist)}/${encodeURIComponent(title)}`
+            );
+            const plain = cleanLyrics((ovh && ovh.lyrics) || '');
+            if (plain) result = { lines: [], plain, instrumental: false, source: 'ovh' };
+          } catch {
+            /* keine Ausweichquelle */
+          }
+        }
+      }
+      if (unreachable && (!result || (!result.lines.length && !result.plain))) {
+        return { lines: [], plain: '', error: 'Die Songtext-Suche ist gerade nicht erreichbar.' };
+      }
+      const out =
+        result && (result.lines.length || result.plain)
+          ? { lines: result.lines, plain: result.plain, source: result.source || 'lrclib', error: null }
+          : {
+              lines: [],
+              plain: '',
+              source: '',
+              error: result && result.instrumental ? 'Instrumental – kein Songtext.' : 'Kein Songtext gefunden.',
+            };
+      lyricsCache.set(key, out);
+      if (lyricsCache.size > 120) lyricsCache.delete(lyricsCache.keys().next().value);
+      return out;
+    },
+
+    artistPage: async (input) => {
+      const query = input && typeof input === 'object' ? input : {};
+      try {
+        let id = Number(query.deezerId) || 0;
+        const name = cleanText(query.name, 120).trim();
+        if (!id) {
+          if (!name) return { error: 'Kein Künstler angegeben.' };
+          const found = await requestJson(
+            `https://api.deezer.com/search/artist?q=${encodeURIComponent(name)}&limit=1`
+          );
+          id = found && Array.isArray(found.data) && found.data[0] ? Number(found.data[0].id) : 0;
+          if (!id) return { error: `„${name}“ wurde nicht gefunden.` };
+        }
+        const [artist, top, albums, related] = await Promise.all([
+          requestJson(`https://api.deezer.com/artist/${id}`),
+          requestJson(`https://api.deezer.com/artist/${id}/top?limit=20`).catch(() => null),
+          requestJson(`https://api.deezer.com/artist/${id}/albums?limit=40`).catch(() => null),
+          requestJson(`https://api.deezer.com/artist/${id}/related?limit=12`).catch(() => null),
+        ]);
+        const card =
+          artist && artist.id
+            ? {
+                id: Number(artist.id),
+                name: cleanText(artist.name, 200),
+                picture: cleanUrl(artist.picture_xl || artist.picture_big || artist.picture_medium || ''),
+                fans: Number(artist.nb_fan) || 0,
+              }
+            : null;
+        if (!card) return { error: 'Künstler nicht gefunden.' };
+        return {
+          artist: Object.assign(card, { albums: Number(artist.nb_album) || 0, link: cleanUrl(artist.link) }),
+          top: normalizeDeezer(top || {}),
+          albums: (albums && Array.isArray(albums.data) ? albums.data : [])
+            .map((album) => ({
+              id: Number(album.id) || 0,
+              title: cleanText(album.title, 200),
+              cover: cleanUrl(album.cover_xl || album.cover_big || album.cover_medium || album.cover || ''),
+              year: cleanText(album.release_date, 10).slice(0, 4),
+              type: cleanText(album.record_type, 20),
+            }))
+            .filter((album) => album.id),
+          related: (related && Array.isArray(related.data) ? related.data : [])
+            .map((entry) =>
+              entry && entry.id
+                ? {
+                    id: Number(entry.id),
+                    name: cleanText(entry.name, 200),
+                    picture: cleanUrl(entry.picture_xl || entry.picture_big || entry.picture_medium || ''),
+                    fans: Number(entry.nb_fan) || 0,
+                  }
+                : null
+            )
+            .filter(Boolean),
+          error: null,
+        };
+      } catch (error) {
+        return { error: friendly(error).message };
+      }
+    },
+
+    albumTracks: async (albumId) => {
+      const id = Number(albumId) || 0;
+      if (!id) return { title: '', tracks: [], error: 'Kein Album.' };
+      try {
+        const album = await requestJson(`https://api.deezer.com/album/${id}`);
+        const cover = {
+          id,
+          title: album && album.title,
+          cover: album && album.cover,
+          cover_small: album && album.cover_small,
+          cover_medium: album && album.cover_medium,
+          cover_big: album && album.cover_big,
+          cover_xl: album && album.cover_xl,
+          md5_image: album && album.md5_image,
+        };
+        const tracks = (album && album.tracks && Array.isArray(album.tracks.data) ? album.tracks.data : []).map(
+          (track) => Object.assign({}, track, { album: cover })
+        );
+        return { title: cleanText(album && album.title, 200), tracks: normalizeDeezer({ data: tracks }), error: null };
+      } catch (error) {
+        return { title: '', tracks: [], error: friendly(error).message };
+      }
+    },
+
+    /** Deep Links und Song-Links: Deezer-/Apple-Adresse → Titel. */
+    requestLink: async (url) => {
+      const target = String(url || '');
+      try {
+        const deezer = target.match(/deezer\.com\/(?:[a-z]{2}\/)?track\/(\d+)/i);
+        if (deezer) {
+          const json = await requestJson(`https://api.deezer.com/track/${deezer[1]}`);
+          const track = normalizeDeezer({ data: [json] })[0];
+          return track ? { track } : { error: 'Diesen Titel gibt es nur als Vorschau nicht.' };
+        }
+        const apple = target.match(/music\.apple\.com\/[a-z]{2}\/song\/(\d+)/i) || target.match(/[?&]i=(\d+)/);
+        if (apple) {
+          const json = await requestJson(`https://itunes.apple.com/lookup?id=${apple[1]}&country=DE`);
+          const track = normalizeItunes(json)[0];
+          return track ? { track } : { error: 'Diesen Titel gibt es nur als Vorschau nicht.' };
+        }
+        return { error: 'Nur Deezer- und Apple-Music-Links.' };
+      } catch (error) {
+        return { error: friendly(error).message };
+      }
+    },
+
+    /** Spotify-/YouTube-Listen brauchen die Desktop-App (Scraping/Plugin). */
+    spotifyPlaylistLink: notDesktop('Spotify-Import'),
+    pluginPlaylist: notDesktop('YouTube-Listen'),
+    playlistImportFile: notDesktop('Datei-Import'),
+    playlistMatch: async (tracks) => ({
+      matches: Array.isArray(tracks) ? tracks.map(() => null) : [],
+      error: null,
+    }),
+
+    recommendations: async () => ({ tracks: [], videos: [], seeds: [], errors: [] }),
+
+    /* --- Plugins: nur der Quellen-Helfer, keine Dateien -------------- */
+
+    pluginsList: async () => {
+      await probeHelper();
+      return helperList();
+    },
+    pluginSetEnabled: async () => {
+      await probeHelper();
+      return helperList();
+    },
+    pluginAction: notDesktop('Plugins'),
+    pluginOpenFolder: notDesktop('Plugins'),
+    pluginAddFile: notDesktop('Plugins'),
+    pluginImportDropped: notDesktop('Plugins'),
+    pluginPickFolder: notDesktop('Plugins'),
+    pluginSettingsSet: async () => helperList(),
+    pluginCharts: async () => ({ tracks: [] }),
+
+    pluginSearch: async (id, query, options) => {
+      await probeHelper(); // auch bei einem Direktaufruf vor der Plugin-Karte
+      if (!helper.ready) return { results: [], error: null };
+      const term = String(query || '').trim();
+      if (!term) return { results: [], error: null };
+      const limit = Math.max(1, Math.min(25, Number(options && options.limit) || 15));
+      try {
+        const data = await helperJson(`/search?q=${encodeURIComponent(term)}&limit=${limit}`);
+        const results = (Array.isArray(data.items) ? data.items : []).map((item) => ({
+          id: String(item.refId || ''),
+          title: cleanText(item.title, 200),
+          artist: cleanText(item.artist, 200),
+          duration: Math.round(Number(item.duration) || 0),
+          artwork: cleanUrl(item.artwork),
+          link: cleanUrl(item.link),
+        }));
+        return { results: results.filter((item) => item.id), error: null };
+      } catch (error) {
+        return { results: [], error: error.message || 'Helfer nicht erreichbar.' };
+      }
+    },
+
+    pluginResolve: async (id, refId) => {
+      await probeHelper();
+      if (!helper.ready) return { ok: false, error: 'Helfer nicht erreichbar.' };
+      try {
+        const stream = await helperJson(`/resolve?ref=${encodeURIComponent(String(refId || ''))}`);
+        return {
+          ok: true,
+          stream: {
+            refId: String(refId || ''),
+            // Immer über den Helfer: googlevideo schickt keinen CORS-Kopf, und
+            // die Adresse liegt so auf derselben Herkunft wie die App.
+            url: stream.stream,
+            duration: Math.round(Number(stream.duration) || 0),
+            title: cleanText(stream.title, 200),
+            artist: cleanText(stream.artist, 200),
+            artwork: cleanUrl(stream.artwork),
+            headers: {},
+            alternates: [],
+            expires: Number(stream.expires) || 0,
+            format: cleanText(stream.format, 80),
+          },
+        };
+      } catch (error) {
+        return { ok: false, error: error.message || 'Nicht abspielbar.' };
+      }
+    },
+
+    pluginMatch: async (id, query) => {
+      await probeHelper();
+      if (!helper.ready) return { ok: false, error: 'Helfer nicht erreichbar.' };
+      const input = query && typeof query === 'object' ? query : {};
+      const term = `${input.artist || ''} ${input.title || ''}`.trim();
+      if (!term) return { ok: false, error: 'Kein Titel angegeben.' };
+      const exclude = Array.isArray(input.exclude) ? input.exclude.map(String) : [];
+      try {
+        const data = await helperJson(`/search?q=${encodeURIComponent(term)}&limit=8`);
+        const hit = (Array.isArray(data.items) ? data.items : []).find(
+          (item) => item && item.refId && !exclude.includes(String(item.refId))
+        );
+        if (!hit) return { ok: false, error: 'Kein Treffer.' };
+        return bridge.pluginResolve(id, hit.refId);
+      } catch (error) {
+        return { ok: false, error: error.message || 'Helfer nicht erreichbar.' };
+      }
+    },
+
+    pluginLookup: async (id, url) => {
+      await probeHelper();
+      if (!helper.ready) return { ok: false, error: 'Helfer nicht erreichbar.' };
+      const match = String(url || '').match(/(?:v=|youtu\.be\/|\/shorts\/|\/embed\/|\/live\/)([A-Za-z0-9_-]{11})/);
+      if (!match) return { ok: false, error: 'Kein YouTube-Link.' };
+      const resolved = await bridge.pluginResolve(id, match[1]);
+      if (!resolved.ok) return resolved;
+      return {
+        ok: true,
+        item: {
+          id: match[1],
+          title: resolved.stream.title,
+          artist: resolved.stream.artist,
+          duration: resolved.stream.duration,
+          artwork: resolved.stream.artwork,
+          link: url,
+        },
+      };
+    },
+    pluginDownload: notDesktop('Downloads'),
+
+    creatorPlaylist: notDesktop('Cutter'),
+    creatorOpenverse: notDesktop('Cutter'),
+    creatorDownloadsConfig: notDesktop('Cutter'),
+    onCreatorDownload: () => () => {},
+    onPluginsChanged: () => () => {},
+    onPluginNotify: () => () => {},
+    onStageScene: () => () => {},
+    stageGet: async () => null,
+    cuttingDefaultFolder: async () => null,
+    cuttingDownload: notDesktop('Cutter'),
+    cuttingExists: async () => null,
+    cuttingOpenFolder: notDesktop('Cutter'),
+    cuttingReveal: notDesktop('Cutter'),
+    cuttingDrag: async () => false,
+    cutSave: notDesktop('Cutter'),
+    studioExport: notDesktop('Studio'),
+    creditsSave: notDesktop('Credits'),
+    projectCreditsSave: notDesktop('Projekte'),
+    audioBytes: async () => null,
+    downloadsList: async () => ({ files: [], folder: '' }),
+    savePng: notDesktop('PNG'),
+    copyPng: async () => false,
+
+    /* --- Lokale Dateien -------------------------------------------- */
+
+    pickFolder: async () => {
+      toast('Lokale Ordner gibt es nur in der Desktop-App.');
+      return null;
+    },
+    liveBgPick: async () => {
+      toast('Eigene Hintergrund-Videos gibt es nur in der Desktop-App.');
+      return { canceled: true };
+    },
+    liveBgGet: async () => ({ url: '', kind: '', missing: false }),
+
+    /* --- System / Desktop-Anbindung -------------------------------- */
+
+    openExternal: async (url) => {
+      const target = String(url || '');
+      if (!/^https?:\/\//i.test(target)) return false;
+      window.open(target, '_blank', 'noopener');
+      return true;
+    },
+    openMusickit: async () => {
+      toast('MusicKit gibt es nur in der Desktop-App.');
+      return false;
+    },
+    clearServiceData: async () => false,
+    setTitleBar: () => {},
+    setLanguage: async () => true,
+    setTheme: () => {},
+    copyText: async (text) => {
+      try {
+        await navigator.clipboard.writeText(String(text == null ? '' : text));
+        return true;
+      } catch {
+        try {
+          const area = document.createElement('textarea');
+          area.value = String(text == null ? '' : text);
+          area.style.position = 'fixed';
+          area.style.opacity = '0';
+          document.body.appendChild(area);
+          area.select();
+          document.execCommand('copy');
+          area.remove();
+          return true;
+        } catch {
+          return false;
+        }
+      }
+    },
+    discordGet: async () => ({ config: { enabled: false, clientId: '', showArtwork: true }, status: {} }),
+    discordSet: async () => ({ config: { enabled: false, clientId: '', showArtwork: true }, status: {} }),
+    discordUpdate: () => {},
+    onDiscordStatus: () => () => {},
+    miniOpen: async () => false,
+    taskbarGet: async () => ({ progress: false }),
+    taskbarSet: async () => ({ progress: false }),
+    shortcutsGet: async () => ({ enabled: false, registered: [] }),
+    shortcutsSet: async () => ({ enabled: false, registered: [] }),
+    loginGet: async () => ({ enabled: false }),
+    loginSet: async () => ({ enabled: false, supported: false }),
+    trayGet: async () => ({ enabled: false }),
+    traySet: async () => ({ enabled: false }),
+    startMenu: async () => ({ ok: false }),
+    remoteGet: async () => ({ enabled: false, port: 0, url: '', qr: '' }),
+    remoteSet: async () => ({ enabled: false }),
+    remoteRotate: async () => ({ enabled: false }),
+    tvPairSend: async () => false,
+    diagnosticCopy: async () => 'CleanMusic Web',
+    diagnosticError: () => {},
+    diagnosticState: () => {},
+    mediaRedirectTarget: async () => null,
+    onMediaRedirect: () => () => {},
+    onPlayerCommand: () => () => {},
+    onDeepLink: () => () => {},
+    onVisualizerWatch: () => () => {},
+    visualizerState: () => {},
+    playerState: () => {},
+    playerCommandResult: () => {},
+
+    /* --- Backup (Datei statt Dialog) ------------------------------- */
+
+    backupSave: async (text) => {
+      const stamp = new Date().toISOString().slice(0, 10);
+      const ok = downloadFile(`CleanMusic-Backup-${stamp}.json`, String(text || ''), 'application/json');
+      return ok ? { ok: true, path: `CleanMusic-Backup-${stamp}.json` } : { error: 'Download nicht möglich.' };
+    },
+    backupOpen: () => pickFileText(),
+    backupFolderPick: async () => null,
+    backupAutoSave: notDesktop('Automatische Backups'),
+
+    /* --- Social (Weg B) braucht den Schlüssel im Hauptprozess -------- */
+
+    socialInfo: async () => ({ state: null, available: false, reason: 'Social gibt es nur in der Desktop-App.' }),
+    socialSetup: notDesktop('Social'),
+    socialRequest: notDesktop('Social'),
+    socialNameCheck: notDesktop('Social'),
+    socialServerSet: notDesktop('Social'),
+    socialRoom: notDesktop('Gemeinsam hören'),
+    onSocialRoom: () => () => {},
+
+    /* --- Updates: die Web-App aktualisiert sich selbst ------------- */
+
+    updateGet: async () => ({
+      status: 'idle',
+      current: '2.6.0',
+      latest: null,
+      notes: '',
+      url: 'https://github.com/BellocccYT/cleanmusic/releases',
+      asset: null,
+      progress: 0,
+      error: null,
+      checkedAt: 0,
+      installable: false,
+      kind: 'web',
+      auto: true,
+      file: null,
+    }),
+    updateCheck: async () => ({
+      status: 'idle',
+      installable: false,
+      kind: 'web',
+      latest: null,
+      url: 'https://github.com/BellocccYT/cleanmusic/releases',
+    }),
+    updateDownload: async () => ({ error: 'Die Web-App aktualisiert sich beim Neuladen selbst.' }),
+    updateInstall: async () => false,
+    updateOpen: async () => {
+      window.open('https://github.com/BellocccYT/cleanmusic/releases', '_blank', 'noopener');
+      return true;
+    },
+    updateSet: async () => ({
+      status: 'idle',
+      installable: false,
+      kind: 'web',
+      auto: true,
+    }),
+    onUpdateState: () => () => {},
+  };
+
+  /* ------------------------------------------------------------------ *
+   * Sicherheitsnetz: unbekannte Wege antworten, statt zu werfen
+   * ------------------------------------------------------------------ */
+
+  window.cm = new Proxy(bridge, {
+    get(target, prop) {
+      if (prop in target) return target[prop];
+      if (typeof prop !== 'string') return undefined;
+      // Neue Aufrufe der Oberfläche (künftige Versionen) dürfen nicht knallen.
+      return async () => {
+        if (prop.startsWith('on')) return () => {};
+        console.info(`[CleanMusic Web] „${prop}“ gibt es hier nicht.`);
+        return null;
+      };
+    },
+  });
+
+  /* ------------------------------------------------------------------ *
+   * Service Worker (Offline-Hülle) und Installationshinweis
+   * ------------------------------------------------------------------ */
+
+  const secureContext =
+    location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+
+  if ('serviceWorker' in navigator && secureContext) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch(() => {
+        /* offline geht es beim nächsten Versuch */
+      });
+    });
+  }
+
+  /* --- „App installieren“ ------------------------------------------- *
+   *
+   * Chrome/Edge/Android: echtes Installationsangebot (beforeinstallprompt).
+   * iPhone/iPad: Safari kennt das nicht – dort erklärt ein kleiner Hinweis
+   * den Weg über „Teilen → Zum Home-Bildschirm“.
+   */
+
+  let installPrompt = null;
+  let installButton = null;
+
+  function installedAlready() {
+    return (
+      window.matchMedia('(display-mode: standalone)').matches ||
+      window.matchMedia('(display-mode: fullscreen)').matches ||
+      window.navigator.standalone === true
+    );
+  }
+
+  function isIos() {
+    return /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }
+
+  function installButtonEl() {
+    if (installButton) return installButton;
+    const topbar = document.querySelector('#topbar .topbar-actions') || document.getElementById('topbar');
+    if (!topbar) return null;
+    installButton = document.createElement('button');
+    installButton.type = 'button';
+    installButton.id = 'cm-install';
+    installButton.className = 'cm-install';
+    installButton.hidden = true;
+    installButton.innerHTML =
+      '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11"></path><path d="m7.5 10 4.5 4.5L16.5 10"></path><path d="M5 20h14"></path></svg>' +
+      '<span>App installieren</span>';
+    installButton.addEventListener('click', () => {
+      if (installPrompt) {
+        installPrompt.prompt();
+        installPrompt.userChoice.finally(() => {
+          installPrompt = null;
+          installButton.hidden = true;
+        });
+        return;
+      }
+      // iOS (und Browser ohne Angebot): Anleitung zeigen.
+      const hint = document.createElement('div');
+      hint.className = 'cm-install-hint';
+      hint.innerHTML = isIos()
+        ? '<strong>Zum Home-Bildschirm</strong><br>In Safari unten auf <b>Teilen</b> tippen und <b>„Zum Home-Bildschirm“</b> wählen.'
+        : '<strong>Als App installieren</strong><br>Im Browser-Menü <b>„App installieren“</b> bzw. <b>„Zum Startbildschirm“</b> wählen.';
+      document.body.appendChild(hint);
+      setTimeout(() => hint.classList.add('show'), 10);
+      setTimeout(() => {
+        hint.classList.remove('show');
+        setTimeout(() => hint.remove(), 250);
+      }, 6000);
+    });
+    topbar.appendChild(installButton);
+    return installButton;
+  }
+
+  function offerInstall() {
+    const button = installButtonEl();
+    if (!button || installedAlready()) return;
+    button.hidden = false;
+  }
+
+  window.addEventListener('beforeinstallprompt', (event) => {
+    event.preventDefault();
+    installPrompt = event;
+    offerInstall();
+  });
+
+  window.addEventListener('appinstalled', () => {
+    installPrompt = null;
+    if (installButton) installButton.hidden = true;
+  });
+
+  document.addEventListener('DOMContentLoaded', () => {
+    if (installedAlready()) {
+      root.dataset.standalone = '1';
+      return;
+    }
+    // Immer anbieten: mit Installationsangebot des Browsers startet der Knopf
+    // direkt, ohne (Safari, Firefox) erklärt er in zwei Sätzen, wo es langgeht.
+    offerInstall();
+  });
+})();

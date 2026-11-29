@@ -9,6 +9,9 @@ on:
     paths:
       - "site/**"
       - "marketing/screenshots/**"
+      - "renderer/**"
+      - "web/**"
+      - "mobile/src/mobile.css"
       - ".github/workflows/pages.yml"
 
 permissions:
@@ -35,6 +38,11 @@ jobs:
           cp renderer/assets/logo.svg site/logo.svg
           mkdir -p site/screenshots
           cp marketing/screenshots/*.png site/screenshots/
+
+      # Die Web-App (site/app) wird beim Deploy gebaut, nicht eingecheckt –
+      # so bleibt sie immer auf dem Stand von renderer/.
+      - name: Web-App bauen
+        run: node web/scripts/build.js
 
       - uses: actions/configure-pages@v6
 

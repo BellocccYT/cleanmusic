@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <title>Songtext-Vorschau</title>
+    <link rel="stylesheet" href="../renderer/lyric-stage.css" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #000;
+      }
+      #stage {
+        position: fixed;
+        inset: 0;
+      }
+      /* A still needs a moment of drama: one strike, sparks in flight. */
+      .lfi-bolt {
+        animation: none;
+        opacity: 0;
+      }
+      .lfi-bolt-0 {
+        opacity: 0.9;
+      }
+      .lfi-embers i {
+        animation-delay: calc(var(--dl) * -1.4);
+      }
+      .lfi-spark,
+      .lfi-shock {
+        animation-play-state: paused;
+        animation-delay: -0.35s;
+      }
+      .lfi-shock {
+        display: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage" class="ly-kinetic"></div>
+    <script src="../renderer/core/text.js"></script>
+    <script src="../renderer/core/lyricvideo.js"></script>
+    <script src="../renderer/lyric-stage.js"></script>
+    <script>
+      // Query: ?style=inferno&text=…&next=…&at=2.4&colors=%23ff4d00,%231e90ff&title=…
+      const params = new URLSearchParams(location.search);
+      const pick = (key, fallback) => (params.get(key) || fallback);
+      const stage = document.getElementById('stage');
+      const lines = [
+        { time: 0, text: pick('text', 'Set the night on fire') },
+        { time: 8, text: pick('next', 'Lightning in my veins') },
+      ];
+      const at = Number(params.get('at')) || 2.4;
+      window.CMLyricStage.render(stage, {
+        style: pick('style', 'inferno'),
+        lines,
+        index: 0,
+        time: () => at,
+        colors: pick('colors', '#ff4d00,#1e90ff').split(','),
+        artwork: null,
+        title: pick('title', 'Inferno'),
+        size: 'm',
+      });
+      // Frozen frame for a screenshot: entrance animations are done by now.
+    </script>
+  </body>
+</html>

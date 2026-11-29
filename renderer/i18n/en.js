@@ -1900,6 +1900,12 @@
     'sup.unlock': 'Unlock',
     'sup.wrongCode': 'That code does not match. You can get it for free at ko-fi.com/belloccc and in Discord.',
     'sup.unlocked': 'All supporter extras are unlocked – thanks for using CleanMusic ♥',
+    'sup.itemTitle': 'Code for this background',
+    'sup.itemIntro': '“{label}” is its own theme background with its own code – not the general supporter code.',
+    'sup.itemHint': 'The code stays saved on this device. Tip: capitalisation and hyphens do not matter.',
+    'sup.itemWrong': 'That code does not match this background.',
+    'sup.itemUnlocked': '“{name}” is unlocked.',
+    'sup.itemNeedsCode': 'Own code needed – click to enter it',
     'sup.statusUnlocked': '♥ Supporter extras are unlocked.',
     'sup.statusLegacy': '♥ Supporter extras are unlocked – you were already on board.',
     'sup.statusTrial':

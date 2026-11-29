@@ -1922,6 +1922,14 @@
     'sup.wrongCode':
       'Der Code passt nicht. Du findest ihn kostenlos auf ko-fi.com/belloccc und im Discord.',
     'sup.unlocked': 'Alle Supporter-Extras sind freigeschaltet – danke, dass du CleanMusic nutzt ♥',
+    'sup.itemTitle': 'Code für diesen Hintergrund',
+    'sup.itemIntro':
+      '„{label}“ ist ein eigener Theme-Hintergrund mit eigenem Code – nicht der allgemeine Supporter-Code.',
+    'sup.itemHint':
+      'Der Code bleibt auf diesem Gerät gespeichert. Tipp: Groß-/Kleinschreibung und Bindestriche sind egal.',
+    'sup.itemWrong': 'Dieser Code passt nicht zu diesem Hintergrund.',
+    'sup.itemUnlocked': '„{name}“ ist freigeschaltet.',
+    'sup.itemNeedsCode': 'Eigener Code nötig – zum Eingeben anklicken',
     'sup.statusUnlocked': '♥ Supporter-Extras sind freigeschaltet.',
     'sup.statusLegacy': '♥ Supporter-Extras sind freigeschaltet – du warst schon vorher dabei.',
     'sup.statusTrial':

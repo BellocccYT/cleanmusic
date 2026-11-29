@@ -53,14 +53,14 @@ check('only listed extras are locked, and only while locked', () => {
   assert.equal(S.isLocked('vizStyle', 'off', locked), false);
   assert.equal(S.isLocked('unknown', 'x', locked), false);
   assert.equal(S.isLocked('theme', 'synthwave', { unlocked: true }), false);
-  assert.equal(S.lockedCount(), 37);
+  assert.equal(S.lockedCount(), 39);
 });
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOW = Date.UTC(2026, 10, 25, 12);
 const trialState = (until, extra = {}) =>
-  Object.assign({ unlocked: false, how: '', at: 0, trialUntil: until, trialReset: false, trialNotice: false }, extra);
-const open = (how, at) => ({ unlocked: true, how, at, trialUntil: 0, trialReset: false, trialNotice: false });
+  Object.assign({ unlocked: false, how: '', at: 0, trialUntil: until, trialReset: false, trialNotice: false, items: [] }, extra);
+const open = (how, at) => ({ unlocked: true, how, at, trialUntil: 0, trialReset: false, trialNotice: false, items: [] });
 
 check('fresh profiles get 7 trial days, existing ones keep everything', () => {
   assert.equal(S.TRIAL_DAYS, 7);
@@ -130,6 +130,34 @@ check('an expired trial resets active extras to the free defaults once', () => {
   assert.equal(S.trialNoticeDue(ending), false);
   // Unlocking with the code makes the card unnecessary.
   assert.equal(S.trialNoticeDue(Object.assign(open('code', 1), { trialReset: true })), false);
+});
+
+check('a theme background can carry its own code – the trial and the public code never open it', () => {
+  assert.equal(S.itemOnly('background', 'fv'), true);
+  assert.equal(S.itemOnly('background', 'lava'), false);
+  assert.equal(S.itemCode('fv fire ice').code, 'FV-FIRE-ICE');
+  assert.equal(S.itemCode('danke-cleanmusic'), null);
+  assert.equal(S.itemCode(''), null);
+  assert.equal(S.itemCode(null), null);
+
+  const publicOpen = { unlocked: true, how: 'code', at: 1, items: [] };
+  assert.equal(S.isLocked('background', 'fv', publicOpen), true);
+  assert.equal(S.isLocked('background', 'fv', trialState(NOW + 2 * DAY), NOW), true);
+
+  const granted = S.grant(publicOpen, 'FV-FIRE-ICE', NOW);
+  assert.deepEqual(plain(granted.items), ['background:fv']);
+  assert.equal(granted.unlocked, true);
+  assert.equal(S.hasItem(granted, 'background', 'fv'), true);
+  assert.equal(S.isLocked('background', 'fv', granted), false);
+  assert.equal(S.grant(publicOpen, 'falsch', NOW), null);
+  // Every spelling works and nothing is added twice.
+  assert.deepEqual(plain(S.grant(granted, 'fv fire ice', NOW).items), ['background:fv']);
+  // A granted background survives the trial reset; a locked one goes back.
+  assert.deepEqual(plain(S.resetPlan({ background: 'fv' }, granted)), {});
+  assert.deepEqual(plain(S.resetPlan({ background: 'fv' }, publicOpen)), { background: 'none' });
+  // Stored values are cleaned.
+  assert.deepEqual(plain(S.initial({ unlocked: true, how: 'code', at: 1, items: ['background:fv', 7, ''] }, true, NOW).items), ['background:fv']);
+  assert.equal(S.unlock('code', 5, granted).items.join(','), 'background:fv');
 });
 
 check('unlocking records how and ends the trial', () => {
