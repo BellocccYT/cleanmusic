@@ -9,7 +9,7 @@ services:
     build:
       # Kontext ist der Projektordner – wie bei Railway.
       context: ../..
-      dockerfile: extras/plugins/source-helper.Dockerfile
+      dockerfile: Dockerfile
     image: cleanmusic-helper
     container_name: cleanmusic-helper
     restart: unless-stopped

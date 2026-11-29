@@ -132,7 +132,7 @@ Neustart des Dauerläufers hinfällig.
 
 Für „PC aus, volle Titel unterwegs“:
 
-1. **Immer-an-Gerät:** `extras/plugins/source-helper.Dockerfile` +
+1. **Immer-an-Gerät:** `Dockerfile` im Projektordner (+ `source-helper.compose.yml`
    `source-helper.compose.yml` (Node 22, `apk add yt-dlp ffmpeg`,
    `restart: unless-stopped`, Volume für den Token).
    `docker compose -f extras/plugins/source-helper.compose.yml up -d --build`

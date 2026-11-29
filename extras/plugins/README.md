@@ -43,9 +43,8 @@ Der schnellste Weg zu „unterwegs, PC aus“: der Helfer läuft als Container b
 Railway und bekommt automatisch eine HTTPS-Adresse.
 
 1. **Projekt anlegen:** railway.app → *New Project* → *Deploy from GitHub repo* →
-   dieses Repository wählen. `railway.json` im Projektordner sagt Railway, dass
-   `extras/plugins/source-helper.Dockerfile` gebaut werden soll (Node 22 +
-   `apk add yt-dlp ffmpeg`).
+   dieses Repository wählen. Railway findet den `Dockerfile` im Projektordner
+   von selbst (Node 22 + `apk add yt-dlp ffmpeg`).
    Alternativ per CLI: `npm i -g @railway/cli && railway login && railway up`
 2. **Passwort setzen:** *Variables* → `CM_PASSWORD` = dein Zugang.
    Optional `CM_PUBLIC_URL` = die Adresse aus Schritt 3.
