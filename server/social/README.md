@@ -88,6 +88,9 @@ Lokal ausprobieren: `npm run dev` startet `wrangler dev --local` auf
 `http://127.0.0.1:8787` – diese Adresse kannst du in CleanMusic unter
 **Freunde → Social-Server** (Ansicht „Erweitert“) eintragen.
 
+CI: `.github/workflows/server.yml` läuft bei Änderungen an `server/social/**`
+oder `lib/social-*.js` mit Node 22: `npm ci`, `npm run check`, `npm test`.
+
 ## Vor jedem Deploy
 
 ```powershell

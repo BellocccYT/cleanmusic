@@ -29,6 +29,7 @@ export const REQUEST_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS requests (from_id TEXT NOT NULL, to_id TEXT NOT NULL, at INTEGER NOT NULL, expires INTEGER NOT NULL,
     declined INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (from_id, to_id))`,
   'CREATE INDEX IF NOT EXISTS requests_to ON requests (to_id, expires)',
+  'CREATE INDEX IF NOT EXISTS requests_expires ON requests (expires)',
 ];
 
 // [limit, limit for accounts younger than 24 h, window in ms]

@@ -22,6 +22,7 @@ export const GROUP_SCHEMA = [
   'CREATE INDEX IF NOT EXISTS members_account ON members (account)',
   'CREATE TABLE IF NOT EXISTS group_codes (hash TEXT PRIMARY KEY, group_id TEXT NOT NULL, expires INTEGER NOT NULL)',
   'CREATE INDEX IF NOT EXISTS group_codes_group ON group_codes (group_id)',
+  'CREATE INDEX IF NOT EXISTS group_codes_expires ON group_codes (expires)',
   `CREATE TABLE IF NOT EXISTS weeks (account TEXT NOT NULL, week TEXT NOT NULL, secs INTEGER NOT NULL, plays INTEGER NOT NULL,
     artists TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (account, week))`,
   `CREATE TABLE IF NOT EXISTS group_tracks (rid INTEGER PRIMARY KEY, group_id TEXT NOT NULL, ref TEXT NOT NULL, key TEXT NOT NULL,

@@ -19,6 +19,18 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ADMIN = 'a'.repeat(40);
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// Poll for asynchronous state (websocket write → REST read) without sleeping
+// a fixed number of milliseconds.
+async function until(check, timeout = 3000) {
+  const end = Date.now() + timeout;
+  for (;;) {
+    const value = await check();
+    if (value) return value;
+    if (Date.now() > end) throw new Error('timeout waiting for state');
+    await wait(25);
+  }
+}
+
 let mf;
 let ipCounter = 0;
 
@@ -554,7 +566,12 @@ test('S3 rooms: code, live sockets, host steers, reactions, time, kick, host han
   hs.send({ t: 'add', ref });
   const hostQueue = await hs.next('queue');
   assert.equal(hostQueue.queue.length, 1, 'Host darf auch ohne Jam');
-  const snapshot = (await call(guest, 'GET', '/v1/room')).data.room;
+  // The socket broadcast can arrive before the SQLite transaction is visible
+  // to a normal HTTP read – poll instead of assuming instant consistency.
+  const snapshot = await until(async () => {
+    const room = (await call(guest, 'GET', '/v1/room')).data.room;
+    return room && room.jam === false && room.queue.length === 1 ? room : null;
+  });
   assert.equal(snapshot.jam, false);
   assert.equal(snapshot.queue.length, 1);
   hs.send({ t: 'queue-clear' });

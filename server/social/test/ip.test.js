@@ -43,6 +43,9 @@ test('base schema covers the core tables', () => {
   for (const table of ['accounts', 'friends', 'blocks', 'codes', 'activity', 'reactions', 'reports', 'bans', 'nonces', 'limits', 'meta']) {
     assert.match(sql, new RegExp(`CREATE TABLE IF NOT EXISTS ${table}\\b`), `missing table ${table}`);
   }
+  for (const index of ['accounts_seen', 'codes_expires', 'activity_at', 'reactions_at', 'reports_at', 'nonces_exp', 'limits_exp']) {
+    assert.match(sql, new RegExp(`CREATE INDEX IF NOT EXISTS ${index}\\b`), `missing index ${index}`);
+  }
 });
 
 test('routes cover every signed protocol endpoint and nothing else', () => {
