@@ -70,10 +70,16 @@
       <div class="nav-group">
         <div class="nav-label" data-i18n="nav.groupStart">Start</div>
         <button class="nav-item active" data-view="home">
-          <span class="nav-dot"></span><span data-i18n="nav.home">Home</span>
+          <span class="nav-ic">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M4 11.2 12 4l8 7.2"></path><path d="M6 10v9a1 1 0 0 0 1 1h3.5v-5.5h3V20H17a1 1 0 0 0 1-1v-9"></path></svg>
+          </span>
+          <span data-i18n="nav.home">Home</span>
         </button>
         <button class="nav-item" data-view="search">
-          <span class="nav-dot"></span><span data-i18n="nav.search">Suche</span>
+          <span class="nav-ic">
+            <svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"></circle><path d="m20 20-4.3-4.3"></path></svg>
+          </span>
+          <span data-i18n="nav.search">Suche</span>
         </button>
         <button class="nav-item" data-view="mixes">
           <span class="nav-ic">
@@ -89,7 +95,10 @@
           <span class="nav-count" id="friends-count"></span>
         </button>
         <button class="nav-item" data-view="radio">
-          <span class="nav-dot"></span><span data-i18n="nav.radio">Radio</span>
+          <span class="nav-ic">
+            <svg class="ic" viewBox="0 0 24 24"><rect x="3" y="8.5" width="18" height="11.5" rx="2"></rect><path d="M7.5 8.5 16 4.5"></path><circle cx="8.2" cy="14.2" r="1.6"></circle><path d="M12.4 13.4h5"></path><path d="M12.4 16.4h5"></path></svg>
+          </span>
+          <span data-i18n="nav.radio">Radio</span>
         </button>
         <button class="nav-item" data-view="creator">
           <span class="nav-ic">
@@ -133,29 +142,31 @@
           </span>
           <span class="svc-name" data-i18n="nav.presets">Vorlagen</span>
         </button>
+        <div class="nav-actions">
+          <button class="nav-item nav-new" id="btn-new-folder" title="Playlists in einem Ordner bündeln" data-i18n-title="nav.newFolderTitle">
+            <span class="nav-ic">
+              <svg class="ic" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"></path></svg>
+            </span>
+            <span class="svc-name" data-i18n="nav.newFolder">Neuer Ordner</span>
+          </button>
+          <button class="nav-item nav-new" id="btn-new-playlist" data-drop="new" title="Neue Playlist (auch per Drag &amp; Drop)" data-i18n-title="nav.newPlaylistTitle">
+            <span class="nav-ic">
+              <svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg>
+            </span>
+            <span class="svc-name" data-i18n="nav.newPlaylist">Neue Playlist</span>
+          </button>
+          <button class="nav-item nav-new" id="btn-smart-playlist" title="Smart-Playlist aus Regeln erstellen" data-i18n-title="nav.smartPlaylistTitle">
+            <span class="nav-ic">
+              <svg class="ic" viewBox="0 0 24 24"><path d="M12 3l1.8 5.4L19 10l-5.2 1.6L12 17l-1.8-5.4L5 10l5.2-1.6L12 3Z"></path></svg>
+            </span>
+            <span class="svc-name" data-i18n="nav.smartPlaylist">Smart-Playlist</span>
+          </button>
+          <button class="nav-item nav-new" id="btn-spotify-import" title="Playlist übertragen" data-i18n-title="nav.importPlaylistTitle">
+            <span class="nav-ic"><span aria-hidden="true">↗</span></span>
+            <span class="svc-name" data-i18n="nav.importPlaylist">Playlist übertragen</span>
+          </button>
+        </div>
         <div id="playlist-nav" class="playlist-nav"></div>
-        <button class="nav-item nav-new" id="btn-new-folder" title="Playlists in einem Ordner bündeln" data-i18n-title="nav.newFolderTitle">
-          <span class="nav-ic">
-            <svg class="ic" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"></path></svg>
-          </span>
-          <span class="svc-name" data-i18n="nav.newFolder">Neuer Ordner</span>
-        </button>
-        <button class="nav-item nav-new" id="btn-new-playlist" data-drop="new" title="Neue Playlist (auch per Drag &amp; Drop)" data-i18n-title="nav.newPlaylistTitle">
-          <span class="nav-ic">
-            <svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg>
-          </span>
-          <span class="svc-name" data-i18n="nav.newPlaylist">Neue Playlist</span>
-        </button>
-        <button class="nav-item nav-new" id="btn-smart-playlist" title="Smart-Playlist aus Regeln erstellen" data-i18n-title="nav.smartPlaylistTitle">
-          <span class="nav-ic">
-            <svg class="ic" viewBox="0 0 24 24"><path d="M12 3l1.8 5.4L19 10l-5.2 1.6L12 17l-1.8-5.4L5 10l5.2-1.6L12 3Z"></path></svg>
-          </span>
-          <span class="svc-name" data-i18n="nav.smartPlaylist">Smart-Playlist</span>
-        </button>
-        <button class="nav-item nav-new" id="btn-spotify-import" title="Playlist übertragen" data-i18n-title="nav.importPlaylistTitle">
-          <span class="nav-ic"><span aria-hidden="true">↗</span></span>
-          <span class="svc-name" data-i18n="nav.importPlaylist">Playlist übertragen</span>
-        </button>
         <button class="nav-item" data-view="downloads">
           <span class="nav-ic">
             <svg class="ic" viewBox="0 0 24 24"><path d="M12 4v11"></path><path d="m7 10 5 5 5-5"></path><path d="M5 20h14"></path></svg>
@@ -185,7 +196,10 @@
           <span class="svc-name" data-i18n="nav.support">Unterstützen</span>
         </button>
         <button class="nav-item" data-view="settings">
-          <span class="nav-dot"></span><span data-i18n="nav.settings">Einstellungen</span>
+          <span class="nav-ic">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M4 6.5h16"></path><path d="M4 12h16"></path><path d="M4 17.5h16"></path><circle cx="9" cy="6.5" r="2"></circle><circle cx="15" cy="12" r="2"></circle><circle cx="8" cy="17.5" r="2"></circle></svg>
+          </span>
+          <span data-i18n="nav.settings">Einstellungen</span>
         </button>
         <p class="legal"><span data-i18n="nav.legal">Offizielle Web-Player, kein DRM-Bypass.</span><br /><span data-i18n="nav.legal2">Plugins optional und nicht enthalten.</span></p>
       </div>

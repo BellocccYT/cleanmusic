@@ -7060,6 +7060,10 @@
    * ---------------------------------------------------------------- */
 
   const WHATS_NEW = {
+    '2.6.2': [
+      'Der Hintergrund „Feuer & Eis“ zeigt jetzt die gelieferte Grafik: Flammen links, Blitze rechts, die weiße Kollision in der Mitte – weich abgedunkelt und leicht unscharf, damit Text und Listen ruhig bleiben.',
+      'Seitenleiste aufgeräumt: einheitliche Icons für Home, Suche, Radio und Einstellungen, engere Abstände und die Erstellen-Aktionen (Ordner, Playlist, Smart-Playlist, Übertragen) klar vom Rest abgesetzt.',
+    ],
     '2.6.1': [
       'Neuer Songtext-Stil „Inferno“: Links lodert eine Flammenwand mit aufsteigenden Glutfunken, rechts zucken Blitze durch ein Gewitter – dazwischen fliegen die Wörter von beiden Seiten ein.',
       'Fette Buchstaben mit dicker schwarzer Kontur und Farbverlauf aus Feuer oder Eis (je nach Cover), ein Schlüsselwort mit Schockwelle, Flammen und Blitze im Takt der Musik.',
@@ -7362,6 +7366,10 @@
   // part of the app (2.0.0). Older entries fall back to German – they describe
   // versions that only ever existed in German.
   const WHATS_NEW_EN = {
+    '2.6.2': [
+      'The “Fire & Ice” background now uses the supplied artwork: flames on the left, lightning on the right, the white collision in the middle – softly dimmed and slightly blurred so text and lists stay calm.',
+      'Sidebar tidied up: matching icons for Home, Search, Radio and Settings, tighter spacing, and the create actions (folder, playlist, smart playlist, transfer) clearly set apart.',
+    ],
     '2.6.1': [
       'New lyric style “Inferno”: a wall of flames with glowing embers on the left, lightning crackling through a storm on the right – the words fly in from both sides in between.',
       'Chunky letters with a thick black rim and a fire or ice gradient (from the cover), a keyword that lands with a shockwave, flames and lightning pulsing with the music.',
@@ -7794,7 +7802,7 @@
   const BACKGROUNDS = [
     // 2.7: real picture backgrounds ("Theme-Hintergründe"). The picture lives
     // in renderer/assets/backgrounds/; `theme` is the file name.
-    { id: 'fv', label: 'Feuer & Eis', labelEn: 'Fire & Ice', theme: 'fv-fire-ice.png', fallback: 'fv-fire-ice.svg' },
+    { id: 'fv', label: 'Feuer & Eis', labelEn: 'Fire & Ice', theme: 'fv-fire-ice.svg' },
     { id: 'neon', label: 'Neon-Stadt', labelEn: 'Neon city', theme: 'neon-city.svg' },
     { id: 'storm', label: 'Gewitter', labelEn: 'Thunderstorm', theme: 'thunderstorm.svg' },
     { id: 'polar', label: 'Polarlicht', labelEn: 'Aurora', theme: 'polar-light.svg' },

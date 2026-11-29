@@ -645,8 +645,9 @@ ihre eigenen Optionen; die Tab-Leiste bleibt beim Scrollen oben stehen.
   Hintergrund* als Vorschau-Karten: „Feuer & Eis“ (Flammenwand links, Plasma und Blitze rechts, ohne
   Schriftzug – eigener Code `FV-FIRE-ICE`, nicht der allgemeine Supporter-Code), dazu „Neon-Stadt“,
   „Gewitter“, „Polarlicht“ und „Abendrot“ frei wählbar. Nichts wird erzwungen: Standard bleibt „Keiner“.
-  Die Vektorgrafiken liegen in `renderer/assets/backgrounds/` und entstehen mit
-  `node tools/make-backgrounds.js` neu.
+  Die Bilder liegen in `renderer/assets/backgrounds/`; „Neon-Stadt“, „Gewitter“, „Polarlicht“ und
+  „Abendrot“ entstehen mit `node tools/make-backgrounds.js` neu, „Feuer & Eis“ ist eine gelieferte
+  Vektorgrafik und bleibt dabei unangetastet.
 
 ### Handy-Fernbedienung, Mini-Player & Windows
 
