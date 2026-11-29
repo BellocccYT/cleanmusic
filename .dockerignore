@@ -1,0 +1,16 @@
+# Nur das Nötige in den Build-Kontext – sonst lädt Railway Gigabytes hoch.
+.git
+node_modules
+**/node_modules
+release
+dist
+out
+site
+marketing
+docs
+mobile
+videos
+themes
+*.log
+.DS_Store
+Thumbs.db
