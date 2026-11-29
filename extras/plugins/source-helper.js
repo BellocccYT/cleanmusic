@@ -457,19 +457,20 @@ function createHelperServer(options = {}) {
         return;
       }
 
-      if (!authed(req, url)) {
-        json(res, 401, { error: 'token', message: 'X-CM-Token oder ?k= fehlt.' });
-        return;
-      }
-
-      // Nur zum Prüfen des Passworts im Verbindungs-Dialog der App.
-      if (url.pathname === '/auth') {
-        json(res, 200, { ok: true });
-        return;
-      }
-
       // Selbsttest: zeigt, was yt-dlp hier wirklich tut (Bot-Sperre, Cookies …).
+      // Ohne gültigen Token kommt ein Formular (kein Passwort in der Adresszeile).
       if (url.pathname === '/diag') {
+        if (!authed(req, url)) {
+          const html = DIAG_PAGE;
+          res.writeHead(200, {
+            ...corsHeaders(),
+            'content-type': 'text/html; charset=utf-8',
+            'cache-control': 'no-store',
+            'content-length': Buffer.byteLength(html),
+          });
+          res.end(req.method === 'HEAD' ? undefined : html);
+          return;
+        }
         const report = { helper: 'ok', source: 'yt-dlp', version: '', cookies: Boolean(cookieFile), proxy: Boolean(proxyUrl) };
         try {
           report.version = (await exec(bin, ['--version'], 15000)).trim();
@@ -495,6 +496,18 @@ function createHelperServer(options = {}) {
         json(res, 200, report);
         return;
       }
+
+      if (!authed(req, url)) {
+        json(res, 401, { error: 'token', message: 'X-CM-Token oder ?k= fehlt.' });
+        return;
+      }
+
+      // Nur zum Prüfen des Passworts im Verbindungs-Dialog der App.
+      if (url.pathname === '/auth') {
+        json(res, 200, { ok: true });
+        return;
+      }
+
 
       if (url.pathname === '/search') {
         const query = String(url.searchParams.get('q') || '').trim();
@@ -605,8 +618,53 @@ function readPage() {
   }
 }
 
-const ICON_SVG = [
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">',
+/** Formular-Seite für /diag: Passwort eintippen, kein Token in der Adresszeile. */
+const DIAG_PAGE = `<!doctype html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CleanMusic Helfer · Diagnose</title>
+<style>
+:root{color-scheme:dark}
+body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;
+  background:#080a0e;color:#e8ecf3;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+.card{width:min(480px,100%);background:#11161f;border:1px solid #232c3a;border-radius:16px;padding:20px}
+h1{margin:0 0 4px;font-size:17px}
+p{margin:0 0 14px;color:#8d99ac;font-size:13px}
+input{width:100%;box-sizing:border-box;padding:11px 13px;border-radius:10px;border:1px solid #232c3a;
+  background:#161c27;color:#e8ecf3;font:inherit;margin-bottom:10px}
+button{width:100%;padding:11px;border:0;border-radius:10px;background:#5b8cff;color:#06121a;font-weight:700;cursor:pointer}
+button[disabled]{opacity:.6;cursor:default}
+pre{white-space:pre-wrap;word-break:break-word;background:#0b0e14;border:1px solid #232c3a;border-radius:10px;
+  padding:12px;font-size:12.5px;max-height:50vh;overflow:auto;margin:14px 0 0}
+.bad{color:#ff9aa5}
+</style></head><body>
+<div class="card">
+  <h1>CleanMusic · Helfer-Diagnose</h1>
+  <p>Passwort eingeben (CM_PASSWORD). Es bleibt hier und steht nicht in der Adresse.</p>
+  <input id="pw" type="password" placeholder="Passwort" autocomplete="current-password">
+  <button id="go">Prüfen</button>
+  <pre id="out" hidden></pre>
+</div>
+<script>
+var pw=document.getElementById('pw'),go=document.getElementById('go'),out=document.getElementById('out');
+function run(){
+  go.disabled=true; out.hidden=false; out.className=''; out.textContent='prüfe …';
+  fetch('/diag?resolve=1',{headers:{'X-CM-Token':pw.value},cache:'no-store'})
+    .then(function(r){return r.text().then(function(t){return {s:r.status,t:t};});})
+    .then(function(res){
+      if(res.s===401){out.className='bad';out.textContent='Passwort falsch.';return;}
+      try{out.textContent=JSON.stringify(JSON.parse(res.t),null,2);}catch(e){out.textContent=res.t;}
+    })
+    .catch(function(e){out.className='bad';out.textContent='Nicht erreichbar: '+e.message;})
+    .then(function(){go.disabled=false;});
+}
+go.addEventListener('click',run);
+pw.addEventListener('keydown',function(e){if(e.key==='Enter')run();});
+pw.focus();
+</script>
+</body></html>`;
+
+const ICON_SVG = [  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">',
   '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">',
   '<stop offset="0" stop-color="#5b8cff"/><stop offset="1" stop-color="#35e0c0"/>',
   '</linearGradient></defs>',
