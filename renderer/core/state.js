@@ -50,6 +50,7 @@
     lyricsHeart: false, // "Kino" style: red heart behind loving lines – off unless switched on
     playlistSort: 'custom', // playlist view: custom | added | oldest | title | artist (view only)
     vinyl: false, // cover as a spinning record + tonearm
+    playerFloat: true, // floating, rounded player bar (off = classic full-width bar)
     lyricsEffect: 'pop', // none | pop | karaoke | kinetic
     crossfadeSecs: 6,
     onboarded: false,

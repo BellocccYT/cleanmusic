@@ -251,6 +251,9 @@
     'settings.look.coverAccentHelp':
       'Knöpfe, Regler und Markierungen übernehmen die Farbe des laufenden Titels.',
     'settings.look.vinyl': 'Plattenspieler',
+    'settings.look.floatPlayer': 'Schwebender Player',
+    'settings.look.floatPlayerHelp':
+      'Die Player-Leiste schwebt abgerundet über dem Fensterrand. Ausschalten für die klassische Leiste über die ganze Breite.',
     'settings.look.vinylHelp':
       'Das Cover dreht sich als Schallplatte – im Vollbild-Player mit Tonarm, der beim Abspielen aufsetzt. Auch im Vollbild oben rechts umschaltbar.',
     'settings.look.credits':

@@ -422,6 +422,11 @@ der Community-Themes stehen unter MIT-Lizenz (siehe
 **Akzentfarbe das Cover** des laufenden Titels – automatisch so angepasst, dass
 sie auf hellen und dunklen Themes lesbar bleibt.
 
+**Schwebender Player** (2.6, Standard an): Die Player-Leiste sitzt abgerundet
+mit Abstand über dem Fensterrand und schimmert in der Akzentfarbe des Themes.
+Unter *Einstellungen → Darstellung* lässt sie sich abschalten – dann liegt sie
+wie bisher über die ganze Breite an.
+
 ### Stream-sicher-Modus
 
 *Einstellungen → Wiedergabe → Stream-sicher-Modus (Ich streame)*: Die Player-Leiste

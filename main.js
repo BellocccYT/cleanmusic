@@ -3062,6 +3062,25 @@ function createMainWindow() {
               cm.showView('settings');
               cm.openSettings('look');
               await wait(100);
+              const floatInitial = root.dataset.player;
+              const floatRadius =
+                parseFloat(getComputedStyle(document.querySelector('#playerbar')).borderTopLeftRadius) || 0;
+              let floatOff = '';
+              let floatBack = '';
+              const floatBox = document.querySelector('#opt-float-player');
+              if (floatBox) {
+                floatBox.checked = false;
+                floatBox.dispatchEvent(new Event('change', { bubbles: true }));
+                await wait(90);
+                floatOff = root.dataset.player;
+                const floatBox2 = document.querySelector('#opt-float-player');
+                if (floatBox2) {
+                  floatBox2.checked = true;
+                  floatBox2.dispatchEvent(new Event('change', { bubbles: true }));
+                  await wait(90);
+                  floatBack = root.dataset.player;
+                }
+              }
               click('[data-nav-layout="top"]');
               await wait(100);
               const top = {
@@ -3123,12 +3142,30 @@ function createMainWindow() {
               click('#view-settings [data-nav-layout="side"]');
               await wait(80);
               const back = root.dataset.nav;
-              return { top, queueOpen, queueClosed, queueReopen, queueEscaped, drawerOpen, drawerClosed, sleepChip, sleepOff, notice, noticeClosed, back };
+              return {
+                top,
+                playerFloat: { initial: floatInitial, radius: floatRadius, off: floatOff, back: floatBack },
+                queueOpen,
+                queueClosed,
+                queueReopen,
+                queueEscaped,
+                drawerOpen,
+                drawerClosed,
+                sleepChip,
+                sleepOff,
+                notice,
+                noticeClosed,
+                back,
+              };
             })()
           `);
           if (
             !navResult ||
             navResult.top.mode !== 'top' ||
+            navResult.playerFloat.initial !== 'float' ||
+            navResult.playerFloat.radius < 8 ||
+            navResult.playerFloat.off !== 'bar' ||
+            navResult.playerFloat.back !== 'float' ||
             !navResult.top.topnav ||
             !navResult.top.sidebarFixed ||
             !navResult.top.crispDrawer ||

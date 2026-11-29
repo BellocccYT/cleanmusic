@@ -250,6 +250,9 @@
     'settings.look.coverAccent': 'Accent color from the cover',
     'settings.look.coverAccentHelp': 'Buttons, sliders and highlights take the color of the current track.',
     'settings.look.vinyl': 'Turntable',
+    'settings.look.floatPlayer': 'Floating player',
+    'settings.look.floatPlayerHelp':
+      'The player bar floats rounded above the window edge. Turn off for the classic full-width bar.',
     'settings.look.vinylHelp':
       'The cover spins like a record – in the fullscreen player with a tonearm that drops on play. Can also be toggled at the top right of the fullscreen view.',
     'settings.look.credits':

@@ -2268,6 +2268,16 @@
     renderSettings();
   }
 
+  // Floating player bar (2.6): rounded pill above the window edge. The CSS
+  // variable --player-space keeps the grid, sidebar and queue in step.
+  function applyPlayerFloat(on, options = {}) {
+    const next = Boolean(on);
+    state.settings.playerFloat = next;
+    document.documentElement.dataset.player = next ? 'float' : 'bar';
+    if (options.save !== false) saveSettings();
+    if (options.render !== false) renderSettings();
+  }
+
   function openNavDrawer() {
     if (document.documentElement.dataset.nav !== 'top') return;
     $('#sidebar').classList.add('open');
@@ -15296,6 +15306,13 @@
           </span>
           <input type="checkbox" id="opt-cover-accent" ${state.settings.coverAccent ? 'checked' : ''} />
         </label>
+        <label class="toggle-row" style="margin-top:14px">
+          <span>
+            <strong>${t('settings.look.floatPlayer')}</strong>
+            <small>${t('settings.look.floatPlayerHelp')}</small>
+          </span>
+          <input type="checkbox" id="opt-float-player" ${state.settings.playerFloat ? 'checked' : ''} />
+        </label>
         ${layoutPanelHtml()}
         <label class="toggle-row" style="margin-top:14px">
           <span>
@@ -18913,6 +18930,11 @@ ${updatePanel()}
         return;
       }
 
+      if (event.target.id === 'opt-float-player') {
+        applyPlayerFloat(event.target.checked);
+        return;
+      }
+
       if (event.target.id === 'opt-ly-offset') {
         state.settings.lyricsOffset = Math.round(Number(event.target.value) * 10) / 10 || 0;
         saveSettings();
@@ -19444,6 +19466,7 @@ ${updatePanel()}
     renderSettings();
     initSocial();
     applyNavLayout(state.settings.navLayout, { save: false });
+    applyPlayerFloat(state.settings.playerFloat, { save: false, render: false });
     wireNavLayout();
     wireUpdateNotice();
     wireCommandPalette();
