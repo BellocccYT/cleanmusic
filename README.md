@@ -178,7 +178,8 @@ dadurch nicht an GitHub Pages übertragen.
 
 Klick auf einen Künstlernamen (in Listen, in der Player-Leiste oder im Vollbild-Player):
 Top-Titel, Alben & Singles (Klick zeigt die Titel) und ähnliche Künstler – Daten aus der
-offenen Deezer-Schnittstelle.
+offenen Deezer-Schnittstelle. **Künstler-Radio** startet die Top-Titel und ergänzt
+passende Titel aus dem Umfeld des Künstlers.
 
 ### Songs teilen
 
@@ -246,6 +247,8 @@ Wunsch **nach Ordner**.
   die Auswahl auf.
 - **Titel-Info:** Rechtsklick → *Details* zeigt für jeden Eintrag Titel,
   Artist, Album, Länge, Quelle, Lizenz, Stream-sicher, Datei und Link.
+  Rechtsklick auf Cover/Titel im Player öffnet dieselben Aktionen für den
+  laufenden Titel.
 - **Titel-Radio:** Rechtsklick → *Titel-Radio starten* macht aus einem Song
   eine eigene Warteschlange mit passenden Titeln (Artist-Radio, Plugins und
   Geschmacksprofil), die danach normal weiterläuft.
@@ -254,7 +257,8 @@ Wunsch **nach Ordner**.
   wechselt auch, wenn die App lange offen bleibt.
 - **Verlauf & Zuletzt gehört:** Die Startseite zeigt die zuletzt gehörten Titel
   zum direkten Weiterspielen; **Bibliothek → Verlauf** enthält alles Gehörte
-  (nur auf diesem Gerät), mit Suche, „Alle abspielen“, Shuffle und Löschen nach
+  (nur auf diesem Gerät), **nach Tagen gruppiert** (Heute/Gestern/Datum), mit
+  Suche, „Alle abspielen“, Shuffle und Löschen nach
   Rückfrage. Die Suche zeigt passende eigene Titel zusätzlich über den
   Katalogtreffern an.
 - **Deine Playlists auf der Startseite:** die ersten Sammlungen als Karten zum
@@ -926,6 +930,7 @@ da ist, bleibt der „Im Browser öffnen"-Fallback. Details:
   Dienste und die letzten Suchen; tippen filtert, Pfeiltasten wählen, Enter
   führt aus. Mit Text wird daraus direkt eine Suche.
 - **/** springt ins Suchfeld, **Esc** schließt Warteschlange, Menüs und Dialoge.
+- **Leertaste** startet/pausiert überall (außer beim Tippen und in Dialogen).
 - **L** legt den laufenden Titel in die Favoriten (auch außerhalb des Vollbilds).
 - **F** öffnet den Vollbild-Player (Leertaste, Pfeiltasten, N/P, Esc).
 - **M** stumm, **+ / −** lauter/leiser, **Mausrad** auf dem Lautstärkeregler.

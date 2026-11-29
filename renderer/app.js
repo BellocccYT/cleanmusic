@@ -2253,6 +2253,18 @@
     );
   }
 
+  async function startArtistRadio() {
+    const top = listEntries('artist');
+    if (!top.length) return;
+    playList('artist', 0);
+    const added = await fetchAutoplay(top[0], state.queue, state.queue.index).catch(() => 0);
+    toast(
+      added
+        ? t('radio.artistStarted', { count: added })
+        : t('radio.artistStartedSolo')
+    );
+  }
+
   function hideMenus() {
     const service = $('#service-menu');
     const ctx = $('#ctx-menu');
@@ -4115,9 +4127,17 @@
   }
 
   function historyRowsHtml() {
-    const list = historyEntries();
-    if (list.length) {
-      return `<div class="song-list">${list.map((entry, index) => songRow(entry, index, 'historyview')).join('')}</div>`;
+    const rows = historyViewRows();
+    if (rows.length) {
+      let lastDay = '';
+      let index = 0;
+      const parts = rows.map((row) => {
+        const day = dayKeyOf(row.last);
+        const head = day !== lastDay ? `<div class="history-day">${esc(historyDayLabel(row.last))}</div>` : '';
+        lastDay = day;
+        return head + songRow(row.entry, index++, 'historyview');
+      });
+      return `<div class="song-list history-list">${parts.join('')}</div>`;
     }
     if (String(state.historyQuery || '').trim()) {
       return `<div class="empty compact">
@@ -4825,7 +4845,7 @@
 
   // The whole listening history for the "Verlauf" view – newest first, with an
   // optional search over title, artist and album.
-  function historyEntries(term = state.historyQuery) {
+  function historyViewRows(term = state.historyQuery) {
     const words = String(term || '')
       .toLowerCase()
       .normalize('NFKD')
@@ -4841,8 +4861,29 @@
           .normalize('NFKD')
           .replace(/[\u0300-\u036f]/g, '');
         return words.every((word) => hay.includes(word));
-      })
-      .map((row) => row.entry);
+      });
+  }
+
+  function historyEntries(term = state.historyQuery) {
+    return historyViewRows(term).map((row) => row.entry);
+  }
+
+  function dayKeyOf(value) {
+    const date = new Date(Number(value) || Date.now());
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
+      date.getDate()
+    ).padStart(2, '0')}`;
+  }
+
+  function historyDayLabel(value) {
+    const key = dayKeyOf(value);
+    if (key === dayKeyOf(Date.now())) return t('history.today');
+    if (key === dayKeyOf(Date.now() - 24 * 60 * 60 * 1000)) return t('history.yesterday');
+    return CMI18n.date(new Date(Number(value) || Date.now()), {
+      weekday: 'short',
+      day: '2-digit',
+      month: 'short',
+    });
   }
 
   // Titles from your own library (favourites, history, playlists, local files)
@@ -8582,6 +8623,7 @@
               .join(' · ')}</p>
             <div class="row">
               ${top.length ? `<button class="btn primary" data-artist-action="play">${ICONS.play} ${t('artist.playTop')}</button>` : ''}
+              ${top.length ? `<button class="btn ghost" data-artist-action="radio">${ICONS.radio} ${t('artist.radio')}</button>` : ''}
               ${top.length ? `<button class="btn ghost" data-artist-action="shuffle">${ICONS.shuffle} ${t('player.shuffle')}</button>` : ''}
               <button class="btn ghost small" data-artist-action="taste-like">${ICONS.like} ${t(
                 'menu.moreLikeThis'
@@ -8670,6 +8712,9 @@
               return;
             case 'play':
               playList('artist', 0);
+              return;
+            case 'radio':
+              startArtistRadio();
               return;
             case 'shuffle':
               playListShuffled('artist');
@@ -13781,13 +13826,30 @@
 
     // Right click on any title row or card: queue / playlist menu at the pointer.
     document.addEventListener('contextmenu', (event) => {
+      const point = {
+        getBoundingClientRect: () => ({
+          left: event.clientX,
+          right: event.clientX,
+          top: event.clientY,
+          bottom: event.clientY,
+        }),
+      };
       const row = event.target.closest && event.target.closest('#content [data-list][data-index]');
-      if (!row) return;
-      const entry = entryAt(row.dataset.list, Number(row.dataset.index));
-      if (!entry) return;
-      event.preventDefault();
-      const point = { getBoundingClientRect: () => ({ left: event.clientX, right: event.clientX, top: event.clientY, bottom: event.clientY }) };
-      openAddMenu(point, [entry]);
+      if (row) {
+        const entry = entryAt(row.dataset.list, Number(row.dataset.index));
+        if (!entry) return;
+        event.preventDefault();
+        openAddMenu(point, [entry]);
+        return;
+      }
+      // Right-click on the player cover/title: same actions for the running title.
+      const playerHit = event.target.closest && event.target.closest('#playerbar .np');
+      if (playerHit) {
+        const entry = currentItem();
+        if (!entry) return;
+        event.preventDefault();
+        openAddMenu(point, [entry]);
+      }
     });
   }
 
@@ -19948,6 +20010,13 @@ ${updatePanel()}
       if (typing && event.target.type !== 'range') return;
 
       const key = event.key;
+      if (key === ' ') {
+        const el = event.target;
+        if (el && el.closest && el.closest('button, a, input, textarea, select, [contenteditable], [role="button"], summary')) return;
+        event.preventDefault();
+        $('#btn-play').click();
+        return;
+      }
       if (key === 'l' || key === 'L') {
         const item = currentItem();
         if (item) {
