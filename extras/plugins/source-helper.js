@@ -206,8 +206,29 @@ function normalizeHeaders(raw) {
 
 async function resolveStream(bin, refId) {
   if (!ID_RE.test(String(refId || ''))) throw new Error('Ungültige Referenz.');
-  const out = await ytdlp(bin, [...ytdlpBase(), '-f', AUDIO_FORMAT, '-J', `https://www.youtube.com/watch?v=${refId}`]);
-  return streamFromInfo(JSON.parse(out), refId);
+  const url = `https://www.youtube.com/watch?v=${refId}`;
+  const run = async () => {
+    const out = await ytdlp(bin, [...ytdlpBase(), '-f', AUDIO_FORMAT, '-J', url]);
+    return streamFromInfo(JSON.parse(out), refId);
+  };
+  try {
+    return await run();
+  } catch (error) {
+    const text = String((error && error.message) || error);
+    // „Sign in to confirm you're not a bot“ kommt vom Web-Client. Ist kein
+    // Client fest eingestellt, einmal ohne ihn probieren – das rettet viele
+    // Cloud-IPs, ohne dass jemand etwas konfigurieren muss.
+    if (clientArgs.length === 0 && /sign in to confirm|not a bot|bot check/i.test(text)) {
+      const previous = clientArgs;
+      setYoutubeClient('default,-web');
+      try {
+        return await run();
+      } finally {
+        clientArgs = previous;
+      }
+    }
+    throw error;
+  }
 }
 
 // ---------------------------------------------------------------------------
