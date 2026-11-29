@@ -339,11 +339,17 @@ function createHelperServer(options = {}) {
   const passwordMode = Boolean(options.passwordMode);
   let cookieFile = String(options.cookieFile || '');
   const proxyUrl = String(options.proxyUrl || '');
+  // PO-Token-Geber (bgutil-ytdlp-pot-provider): löst die Bot-Prüfung ohne
+  // Konto und ohne Cookies, wenn yt-dlp das Plugin installiert hat.
+  const potProvider = String(options.potProvider || '');
   // Für alle yt-dlp-Aufrufe dieser Instanz.
   const applyExtraArgs = () => {
     extraArgs = [
       ...(cookieFile ? ['--cookies', cookieFile] : []),
       ...(proxyUrl ? ['--proxy', proxyUrl] : []),
+      ...(potProvider
+        ? ['--extractor-args', `youtubepot-bgutilhttp:base_url=${potProvider}`]
+        : []),
     ];
   };
   applyExtraArgs();
@@ -572,7 +578,14 @@ function createHelperServer(options = {}) {
           res.end(req.method === 'HEAD' ? undefined : html);
           return;
         }
-        const report = { helper: 'ok', source: 'yt-dlp', version: '', cookies: Boolean(cookieFile), proxy: Boolean(proxyUrl) };
+        const report = {
+          helper: 'ok',
+          source: 'yt-dlp',
+          version: '',
+          cookies: Boolean(cookieFile),
+          proxy: Boolean(proxyUrl),
+          pot: Boolean(potProvider),
+        };
         try {
           report.version = (await exec(bin, ['--version'], 15000)).trim();
         } catch (error) {
@@ -1006,10 +1019,12 @@ if (require.main === module) {
     }
   }
   const proxyUrl = argValue(argv, '--proxy') || env.CM_PROXY || '';
+  // PO-Token-Geber (ohne Konto, ohne Cookies): CM_POT_PROVIDER=http://127.0.0.1:4416
+  const potProvider = argValue(argv, '--pot-provider') || env.CM_POT_PROVIDER || '';
   // Player-Client für YouTube (tv, web_safari, ios …) – hilft, wenn Cloud-IPs
   // „Sign in to confirm you're not a bot“ bekommen.
   const ytClient = argValue(argv, '--yt-client') || env.CM_YT_CLIENT || '';
-  const helper = createHelperServer({ port, token, passwordMode, cookieFile, proxyUrl, ytClient, binPath, log: (...args) => console.log(...args) });
+  const helper = createHelperServer({ port, token, passwordMode, cookieFile, proxyUrl, potProvider, ytClient, binPath, log: (...args) => console.log(...args) });
 
   helper.server.listen(port, host, () => {
     const lan = localIPv4();
