@@ -3196,6 +3196,37 @@ code {
   font-size: 15px;
 }
 
+.detail-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: min(58vh, 420px);
+  overflow-y: auto;
+}
+
+.detail-row {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  font-size: 12.5px;
+}
+
+.detail-row span {
+  color: var(--muted-2);
+}
+
+.detail-row strong,
+.detail-row a {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+
+.detail-row a {
+  color: var(--accent);
+}
+
 .dialog [hidden] {
   display: none;
 }

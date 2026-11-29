@@ -244,6 +244,8 @@ Wunsch **nach Ordner**.
   **Shift + Klick** einen ganzen Bereich. Unten erscheint eine Leiste mit
   *Abspielen*, *Zur Warteschlange*, *Zur Playlist* und *Zu Favoriten*; Esc hebt
   die Auswahl auf.
+- **Titel-Info:** Rechtsklick → *Details* zeigt für jeden Eintrag Titel,
+  Artist, Album, Länge, Quelle, Lizenz, Stream-sicher, Datei und Link.
 - **Verlauf & Zuletzt gehört:** Die Startseite zeigt die zuletzt gehörten Titel
   zum direkten Weiterspielen; **Bibliothek → Verlauf** enthält alles Gehörte
   (nur auf diesem Gerät), mit Suche, „Alle abspielen“, Shuffle und Löschen nach

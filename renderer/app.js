@@ -112,6 +112,8 @@
       '<svg class="ic" viewBox="0 0 24 24"><path d="M12 20.2s-7.2-4.4-9.2-8.9C1.5 8.1 3.4 4.6 6.9 4.6c2.2 0 3.9 1.3 5.1 3 1.2-1.7 2.9-3 5.1-3 3.5 0 5.4 3.5 4.1 6.7-2 4.5-9.2 8.9-9.2 8.9Z"></path></svg>',
     lock:
       '<svg class="ic" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3"></path></svg>',
+    info:
+      '<svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v6"></path><path d="M12 7h.01"></path></svg>',
     like:
       '<svg class="ic" viewBox="0 0 24 24"><path d="M7 10v10H4V10h3Z"></path><path d="M7 10l4-7c1.4 0 2.4 1 2.4 2.4V9h5.1a2 2 0 0 1 2 2.4l-1.2 6A2.5 2.5 0 0 1 16.8 20H7"></path></svg>',
     dislike:
@@ -2127,6 +2129,10 @@
           ? `<button class="service-menu-item" data-ctx-share>
               <span class="menu-ic">${ICONS.copy}</span>
               <span class="menu-text">${t('menu.copyShare')}</span>
+            </button>
+            <button class="service-menu-item" data-ctx-details>
+              <span class="menu-ic">${ICONS.info}</span>
+              <span class="menu-text">${t('menu.details')}</span>
             </button>`
           : ''
       }
@@ -2191,6 +2197,36 @@
       </button>`;
 
     positionMenu(menu, anchor);
+  }
+
+  function showEntryDetails(entry) {
+    if (!entry) return;
+    const license = entry.license || (licenseCategory(entry) === 'other' ? '' : licenseCategory(entry));
+    const rows = [
+      [t('details.title'), entry.title],
+      [t('details.artist'), entry.artist],
+      [t('details.album'), entry.album],
+      [t('details.length'), entry.duration ? fmtTime(entry.duration) : ''],
+      [t('details.source'), entry.sourceLabel || entry.kind],
+      [t('details.license'), license],
+      [t('details.streamSafe'), streamSafe(entry) ? t('details.yes') : t('details.no')],
+      [t('details.file'), entry.path],
+      [t('details.link'), entry.link],
+    ].filter(([, value]) => value);
+    const html = `<div class="detail-list">${rows
+      .map(([label, value]) =>
+        String(value).startsWith('http')
+          ? `<div class="detail-row"><span>${esc(label)}</span><a href="${esc(value)}" rel="noopener">${esc(value)}</a></div>`
+          : `<div class="detail-row"><span>${esc(label)}</span><strong title="${esc(value)}">${esc(value)}</strong></div>`
+      )
+      .join('')}</div>`;
+    openDialog({
+      title: t('details.heading'),
+      html,
+      input: false,
+      confirm: t('common.close'),
+      info: true,
+    });
   }
 
   function hideMenus() {
@@ -18538,6 +18574,13 @@ ${updatePanel()}
         const entry = ctxEntries[0];
         hideMenus();
         shareEntry(entry);
+        return;
+      }
+
+      if (event.target.closest('[data-ctx-details]')) {
+        const entry = ctxEntries[0];
+        hideMenus();
+        showEntryDetails(entry);
         return;
       }
 
