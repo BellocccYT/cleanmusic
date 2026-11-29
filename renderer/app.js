@@ -5388,6 +5388,20 @@
     el.title = state.showRemaining ? t('player.timeTotal') : t('player.timeLeft');
   }
 
+  // The now-playing card in the queue mirrors the player progress without
+  // rebuilding the panel on every timeupdate.
+  function updateQueueNowProgress() {
+    const bar = document.querySelector('#queue-now-progress i');
+    if (!bar) return;
+    const dur = Number.isFinite(audio.duration) ? audio.duration : 0;
+    const pos = Number(audio.currentTime) || 0;
+    bar.style.width = dur ? `${Math.min(100, (pos / dur) * 100)}%` : '0%';
+    const cur = $('#queue-now-cur');
+    if (cur) cur.textContent = fmtTime(pos);
+    const total = $('#queue-now-dur');
+    if (total) total.textContent = dur ? fmtTime(dur) : state.nowMode === 'radio' ? 'LIVE' : '0:00';
+  }
+
   function toggleRemainingTime() {
     state.showRemaining = !state.showRemaining;
     updateDurationLabel(currentDuration());
@@ -6284,6 +6298,7 @@
       setSeekFill(seek, audio.currentTime, audio.duration);
       $('#t-cur').textContent = fmtTime(audio.currentTime);
       if (state.showRemaining) updateDurationLabel(audio.duration);
+      updateQueueNowProgress();
       updateFsProgress();
     });
 
@@ -13055,24 +13070,34 @@
     if (!current) {
       body = `<p class="queue-empty">${t('queue.empty')}</p>`;
     } else {
+      const nowDur = Number.isFinite(audio.duration) ? audio.duration : 0;
+      const nowPos = Number(audio.currentTime) || 0;
+      const nowPercent = nowDur ? Math.min(100, (nowPos / nowDur) * 100) : 0;
       body += `<div class="queue-now-card">
-        <span class="queue-now-cover">${
-          current.artwork ? `<img src="${esc(current.artwork)}" alt="" />` : '♪'
-        }</span>
-        <span class="queue-now-meta">
-          <strong>${esc(current.title)}</strong>
-          <small>${esc(current.artist || current.sourceLabel || '')}</small>
-        </span>
-        <span class="queue-now-actions">
-          ${favButton(current, 'icon-btn queue-now-fav')}
-          <button class="icon-btn queue-now-play" data-q-action="toggle" title="${t('player.playPause')}">
-            ${
-              audio.paused
-                ? '<svg class="ic fill" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5-11-6.5Z"></path></svg>'
-                : '<svg class="ic fill" viewBox="0 0 24 24"><rect x="7" y="5" width="3.4" height="14" rx="1"></rect><rect x="13.6" y="5" width="3.4" height="14" rx="1"></rect></svg>'
-            }
-          </button>
-        </span>
+        <div class="queue-now-top">
+          <span class="queue-now-cover">${
+            current.artwork ? `<img src="${esc(current.artwork)}" alt="" />` : '♪'
+          }</span>
+          <span class="queue-now-meta">
+            <strong>${esc(current.title)}</strong>
+            <small>${esc(current.artist || current.sourceLabel || '')}</small>
+          </span>
+          <span class="queue-now-actions">
+            ${favButton(current, 'icon-btn queue-now-fav')}
+            <button class="icon-btn queue-now-play" data-q-action="toggle" title="${t('player.playPause')}">
+              ${
+                audio.paused
+                  ? '<svg class="ic fill" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5-11-6.5Z"></path></svg>'
+                  : '<svg class="ic fill" viewBox="0 0 24 24"><rect x="7" y="5" width="3.4" height="14" rx="1"></rect><rect x="13.6" y="5" width="3.4" height="14" rx="1"></rect></svg>'
+              }
+            </button>
+          </span>
+        </div>
+        <div class="queue-now-bar" id="queue-now-progress"><i style="width:${nowPercent}%"></i></div>
+        <div class="queue-now-times">
+          <span id="queue-now-cur">${fmtTime(nowPos)}</span>
+          <span id="queue-now-dur">${nowDur ? fmtTime(nowDur) : state.nowMode === 'radio' ? 'LIVE' : '0:00'}</span>
+        </div>
       </div>`;
       if (needle) {
         body += `<div class="queue-label">${t('queue.matches', { count: upcomingRows.length })}</div>`;

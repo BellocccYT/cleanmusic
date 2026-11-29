@@ -1662,6 +1662,19 @@ function createMainWindow() {
                   document.querySelectorAll('.queue-row').length === 0 &&
                   Boolean(document.querySelector('.queue-list .queue-empty'));
               }
+              const queueProgress = Boolean(document.querySelector('#queue-now-progress i'));
+              const clearSearch = document.querySelector('[data-q-action="clear-search"]');
+              if (clearSearch) clearSearch.click();
+              await wait(80);
+              const clearAll = document.querySelector('[data-q-action="clear-all"]');
+              if (clearAll) clearAll.click();
+              await wait(120);
+              const dialogOk = document.querySelector('#dialog-ok');
+              if (dialogOk) dialogOk.click();
+              await wait(120);
+              const queueCleared =
+                document.querySelectorAll('.queue-row').length === 0 &&
+                Boolean(document.querySelector('.queue-now-card'));
               const queueClose = document.querySelector('[data-q-action="close"]');
               if (queueClose) queueClose.click();
               await wait(80);
@@ -1712,6 +1725,8 @@ function createMainWindow() {
                 queueCard,
                 queueRows,
                 queueFiltered,
+                queueProgress,
+                queueCleared,
                 homePlaylists,
                 navPlaylists: document.querySelectorAll('#playlist-nav [data-playlist]').length,
                 plRows: plRows.length,
@@ -1734,6 +1749,8 @@ function createMainWindow() {
             !libraryResult.queueCard ||
             !libraryResult.queueRows ||
             !libraryResult.queueFiltered ||
+            !libraryResult.queueProgress ||
+            !libraryResult.queueCleared ||
             !libraryResult.homePlaylists
           ) {
             console.error('SMOKE_PLAYLIST_EXTRA_FAIL: ' + JSON.stringify(libraryResult));

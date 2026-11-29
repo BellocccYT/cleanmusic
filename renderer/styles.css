@@ -4720,13 +4720,42 @@ html[data-perf='saver'] .fs-glow { animation: none !important; opacity: .9; }
 
 .queue-now-card {
   display: flex;
-  align-items: center;
-  gap: 11px;
+  flex-direction: column;
+  gap: 8px;
   margin: 8px 12px 4px;
   padding: 10px;
   border-radius: 12px;
   background: rgba(var(--accent-rgb), 0.07);
   border: 1px solid var(--border-soft);
+}
+
+.queue-now-top {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.queue-now-bar {
+  height: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: rgba(var(--tint), 0.12);
+}
+
+.queue-now-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.25s linear;
+}
+
+.queue-now-times {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10.5px;
+  color: var(--muted-2);
+  font-variant-numeric: tabular-nums;
 }
 
 .queue-now-cover {
