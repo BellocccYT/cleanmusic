@@ -2277,6 +2277,14 @@
     );
   }
 
+  async function startAlbumRadio() {
+    const list = listEntries('album');
+    if (!list.length) return;
+    playList('album', 0);
+    const added = await fetchAutoplay(list[0], state.queue, state.queue.index).catch(() => 0);
+    toast(added ? t('radio.albumStarted', { count: added }) : t('radio.albumStartedSolo'));
+  }
+
   function hideMenus() {
     const service = $('#service-menu');
     const ctx = $('#ctx-menu');
@@ -8786,7 +8794,13 @@
           album
             ? `<div class="artist-section-head" id="artist-album"><h3>${esc(
                 album.title
-              )}</h3><button class="link-btn" data-artist-action="close-album">${t('common.close')}</button></div>
+              )}</h3>
+              <div class="row">
+                <button class="btn ghost small" data-artist-action="album-radio">${ICONS.radio} ${t('artist.albumRadio')}</button>
+                <button class="btn ghost small" data-artist-action="album-play">${ICONS.play} ${t('row.play')}</button>
+                <button class="link-btn" data-artist-action="close-album">${t('common.close')}</button>
+              </div>
+            </div>
                <div class="song-list">${
                  album.tracks.map((entry, index) => songRow(entry, index, 'album')).join('') ||
                  `<p class="muted">${t('artist.noPreviews')}</p>`
@@ -8863,6 +8877,12 @@
               return;
             case 'radio':
               startArtistRadio();
+              return;
+            case 'album-radio':
+              startAlbumRadio();
+              return;
+            case 'album-play':
+              playList('album', 0);
               return;
             case 'shuffle':
               playListShuffled('artist');

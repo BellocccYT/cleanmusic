@@ -179,7 +179,8 @@ dadurch nicht an GitHub Pages übertragen.
 Klick auf einen Künstlernamen (in Listen, in der Player-Leiste oder im Vollbild-Player):
 Top-Titel, Alben & Singles (Klick zeigt die Titel) und ähnliche Künstler – Daten aus der
 offenen Deezer-Schnittstelle. **Künstler-Radio** startet die Top-Titel und ergänzt
-passende Titel aus dem Umfeld des Künstlers.
+passende Titel aus dem Umfeld des Künstlers. Ein geöffnetes Album bietet
+**Abspielen** und **Album-Radio** direkt im Kopf.
 
 ### Songs teilen
 
