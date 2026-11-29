@@ -215,34 +215,56 @@ const BOT_PATTERN = /sign in to confirm|not a bot|bot check|confirm you.re not a
  *   2. nach kurzer Pause nochmal (fängt das Flackern)
  *   3. ohne Web-Client (`default,-web`), wenn nichts fest eingestellt ist
  */
+// Was zuletzt funktioniert hat (z. B. token-freie Formate). Dann fängt der
+// nächste Titel sofort damit an, statt erst in die Sperre zu laufen.
+let learnedArgs = null;
+
 async function resolveStream(bin, refId) {
   if (!ID_RE.test(String(refId || ''))) throw new Error('Ungültige Referenz.');
   const url = `https://www.youtube.com/watch?v=${refId}`;
   const configured = clientArgs;
-  const run = async () =>
-    streamFromInfo(JSON.parse(await ytdlp(bin, [...ytdlpBase(), '-f', AUDIO_FORMAT, '-J', url])), refId);
+  const configuredArgs = extraArgs;
+
+  const withArgs = async (list, client) => {
+    extraArgs = [...configuredArgs, ...list];
+    if (client) setYoutubeClient(client);
+    try {
+      const out = await ytdlp(bin, [...ytdlpBase(), '-f', AUDIO_FORMAT, '-J', url]);
+      return streamFromInfo(JSON.parse(out), refId);
+    } finally {
+      extraArgs = configuredArgs;
+      clientArgs = configured;
+    }
+  };
+
+  const MISSING_POT = ['--extractor-args', 'youtube:formats=missing_pot'];
+  // Reihenfolge: bekannt-gut → Standard → token-frei → token-frei ohne Web-Client
+  const plan = [];
+  const push = (args, client) => {
+    const key = JSON.stringify([args, client || '']);
+    if (!plan.some((step) => step.key === key)) plan.push({ args, client, key });
+  };
+  if (learnedArgs) push(learnedArgs.args, learnedArgs.client);
+  push([], null);
+  push(MISSING_POT, null);
+  push(MISSING_POT, configured.length ? null : 'default,-web');
 
   let lastError = null;
-  try {
-    for (let step = 0; step < 3; step += 1) {
-      try {
-        if (step === 1) await new Promise((resolve) => setTimeout(resolve, 1200));
-        if (step === 2) {
-          if (configured.length) break;
-          setYoutubeClient('default,-web');
-          await new Promise((resolve) => setTimeout(resolve, 500));
-        }
-        return await run();
-      } catch (error) {
-        lastError = error;
-        const text = String((error && error.message) || error);
-        if (!BOT_PATTERN.test(text)) throw error;
-      }
+  for (let index = 0; index < plan.length; index += 1) {
+    const step = plan[index];
+    try {
+      if (index > 0) await new Promise((resolve) => setTimeout(resolve, index === 1 ? 900 : 400));
+      const stream = await withArgs(step.args, step.client);
+      learnedArgs = step.args.length || step.client ? { args: step.args, client: step.client } : null;
+      return stream;
+    } catch (error) {
+      lastError = error;
+      const text = String((error && error.message) || error);
+      // Nur bei der Bot-Prüfung weiterversuchen – andere Fehler sind echt.
+      if (!BOT_PATTERN.test(text)) throw error;
     }
-    throw lastError || new Error('Nicht abspielbar.');
-  } finally {
-    clientArgs = configured;
   }
+  throw lastError || new Error('Nicht abspielbar.');
 }
 
 /** Holt die ersten 64 KB einer Stream-URL – so wie es /stream später tut. */
