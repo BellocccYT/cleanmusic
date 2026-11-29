@@ -234,6 +234,9 @@
     if (root.dataset.mobile === '1') buildMobileShell();
     else removeMobileShell();
     mountChrome();
+    // `syncConnectButton` liest `helper` – das existiert beim allerersten
+    // Aufruf (noch vor den Deklarationen) nicht. Aufruf kommt deshalb aus
+    // probeHelper/pluginsList/DOMContentLoaded, nicht von hier.
   }
 
   document.addEventListener('DOMContentLoaded', syncShell);
@@ -248,16 +251,6 @@
       if (tries < 40) setTimeout(() => go(tries + 1), 150);
     };
     setTimeout(() => go(0), 500);
-  }
-
-  // Erst hier starten: `TABS` und die Hülle müssen vorher deklariert sein
-  // (sonst „Cannot access 'TABS' before initialization“).
-  applyLayout();
-  stripTokenFromUrl();
-  if (NARROW && NARROW.addEventListener) {
-    NARROW.addEventListener('change', applyLayout);
-  } else {
-    window.addEventListener('resize', applyLayout);
   }
 
   /* ------------------------------------------------------------------ *
@@ -1211,10 +1204,12 @@
 
     pluginsList: async () => {
       await probeHelper();
+      syncConnectButton(); // Anzeige nachziehen (verbunden / nicht verbunden)
       return helperList();
     },
     pluginSetEnabled: async () => {
       await probeHelper();
+      syncConnectButton();
       return helperList();
     },
     pluginAction: notDesktop('Plugins'),
@@ -1593,18 +1588,44 @@
     if (row) return row;
     const sidebar = document.getElementById('sidebar');
     if (!sidebar) return null;
-    row = document.createElement('button');
-    row.type = 'button';
+    row = document.createElement('div');
     row.id = 'cm-connect-row';
     row.className = 'cm-connect-row';
     row.hidden = true;
     row.innerHTML =
+      '<button type="button" class="cm-connect-main">' +
       '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v6"></path><path d="M15 3v6"></path>' +
       '<path d="M6 9h12v4a6 6 0 0 1-12 0z"></path><path d="M12 19v2"></path></svg>' +
-      '<span><strong>Volle Titel</strong><small>Mit dem Quellen-Helfer verbinden</small></span>';
-    row.addEventListener('click', () => openConnectDialog());
+      '<span><strong id="cm-connect-title">Volle Titel</strong>' +
+      '<small id="cm-connect-sub">Mit dem Quellen-Helfer verbinden</small></span></button>' +
+      '<button type="button" class="cm-connect-off" id="cm-connect-off" hidden>trennen</button>';
+    const main = row.querySelector('.cm-connect-main');
+    main.addEventListener('click', () => openConnectDialog());
+    row.querySelector('.cm-connect-off').addEventListener('click', (event) => {
+      event.stopPropagation();
+      disconnectHelper();
+    });
     sidebar.insertBefore(row, sidebar.firstChild);
     return row;
+  }
+
+  /** „Dieses Gerät merken" rückgängig: Adresse, Passwort und Ausweich löschen. */
+  function disconnectHelper() {
+    try {
+      localStorage.removeItem(HELPER_URL_KEY);
+      localStorage.removeItem(HELPER_TOKEN_KEY);
+      localStorage.removeItem(HELPER_BACKUP_KEY);
+    } catch {
+      /* gesperrt */
+    }
+    helper.url = '';
+    helper.token = '';
+    helper.ready = false;
+    helper.needsPassword = false;
+    helper.probed = null;
+    helperSide = 'primary';
+    toast('Gerät getrennt. Passwort wird beim nächsten Verbinden gefragt.');
+    setTimeout(() => location.reload(), 700);
   }
 
   function syncConnectButton() {
@@ -1613,9 +1634,18 @@
     const row = connectRowEl();
     // Auch in der installierten App sichtbar: dort fehlt die Adresszeile, also
     // ist der Knopf der einzige Weg, den Helfer (nach-)zuverbinden.
-    const show = !helper.ready;
-    if (button) button.hidden = !show;
-    if (row) row.hidden = !show;
+    const connected = Boolean(helper.ready);
+    if (button) button.hidden = connected;
+    if (row) {
+      row.hidden = false;
+      const title = row.querySelector('#cm-connect-title');
+      const sub = row.querySelector('#cm-connect-sub');
+      const off = row.querySelector('#cm-connect-off');
+      if (title) title.textContent = connected ? 'Volle Titel' : 'Volle Titel';
+      if (sub) sub.textContent = connected ? `Verbunden mit ${helperLabel()}` : 'Mit dem Quellen-Helfer verbinden';
+      if (off) off.hidden = !connected;
+      row.classList.toggle('connected', connected);
+    }
   }
 
   function openConnectDialog(prefillUrl) {
@@ -1805,4 +1835,17 @@
     else offerInstall();
     syncConnectButton();
   });
+
+  /* ------------------------------------------------------------------ *
+   * Start – ganz am Ende, damit alles oben schon deklariert ist
+   * (sonst „Cannot access 'helper' before initialization“).
+   * ------------------------------------------------------------------ */
+
+  applyLayout();
+  stripTokenFromUrl();
+  if (NARROW && NARROW.addEventListener) {
+    NARROW.addEventListener('change', applyLayout);
+  } else {
+    window.addEventListener('resize', applyLayout);
+  }
 })();
