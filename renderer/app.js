@@ -2718,10 +2718,16 @@
     if (!row) return;
 
     const widevine = state.info && state.info.widevine;
+    // Widevine ist eine Electron-Sache (eingebettete Web-Player). Handy, TV und
+    // Web-App laden keine DRM-Module – dort wäre die Warnung nur Lärm.
     const chips = [
-      widevine
-        ? `<span class="status-chip ok"><i></i>Widevine ${esc(widevine.version)}</span>`
-        : `<span class="status-chip warn"><i></i>${t('status.noWidevine')}</span>`,
+      ...(bridge.isElectron
+        ? [
+            widevine
+              ? `<span class="status-chip ok"><i></i>Widevine ${esc(widevine.version)}</span>`
+              : `<span class="status-chip warn"><i></i>${t('status.noWidevine')}</span>`,
+          ]
+        : []),
       `<span class="status-chip ok"><i></i>${
         state.settings.systemBrowser ? t('status.systemBrowser') : t('status.embedded')
       }</span>`,
@@ -7054,6 +7060,14 @@
    * ---------------------------------------------------------------- */
 
   const WHATS_NEW = {
+    '2.6.0': [
+      'Der Player schwebt jetzt abgerundet über dem Fensterrand – und lässt sich unter Einstellungen → Darstellung wieder als klassische Leiste zeigen.',
+      'Letzte Sitzung: Beim Schließen merkt sich CleanMusic Warteschlange und Stelle; nach dem Start geht es mit einem Klick weiter.',
+      'Warteschlange: Jetzt-läuft-Karte mit Fortschritt, Suche, Sortieren, Duplikate entfernen, Sperren, Rückgängig, Teilen und Speichern als Playlist.',
+      'Mehrfachauswahl mit Aktionsleiste, Titel-Info, Später hören, Verlauf nach Tagen und Playlist-Ordner in der Seitenleiste.',
+      'Radio für Titel, Künstler und Alben – dazu der Tageszeit-Gruß auf der Startseite.',
+      'Bedienung: Leertaste überall, L für Favoriten, / für die Suche; Rechtsklick auf den Player und Klick auf die Zeit.',
+    ],
     '2.5.3': [
       'Befehlspalette: Strg K öffnet Suche und Aktionen an einem Ort – Bereiche, Wiedergabe, Schlaf-Timer und Einstellungen. Pfeiltasten wählen, Enter führt aus; mit Text wird daraus direkt eine Suche.',
       'Die obere Leiste ist etwas höher, damit Uhrzeit und Symbole bequem Platz haben.',
@@ -7342,6 +7356,14 @@
   // part of the app (2.0.0). Older entries fall back to German – they describe
   // versions that only ever existed in German.
   const WHATS_NEW_EN = {
+    '2.6.0': [
+      'The player now floats rounded above the window edge – and can be switched back to the classic bar under Settings → Appearance.',
+      'Last session: on close CleanMusic remembers the queue and position; after start one click continues.',
+      'Queue: now-playing card with progress, search, sorting, duplicate removal, locking, undo, sharing and saving as a playlist.',
+      'Multi-select with an action bar, track info, Listen later, history grouped by day and playlist folders in the sidebar.',
+      'Radio for tracks, artists and albums – plus the time-of-day greeting on the home page.',
+      'Controls: Space everywhere, L for favourites, / for search; right-click the player and click the time.',
+    ],
     '2.5.3': [
       'Command palette: Ctrl K opens search and actions in one place – areas, playback, sleep timer and settings. Arrow keys choose, Enter runs; with text it becomes a search.',
       'The top bar is a little taller so the clock and icons have room.',
