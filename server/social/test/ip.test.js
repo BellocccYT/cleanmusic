@@ -4,8 +4,13 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import { ipPrefix } from '../src/ip.js';
 import { RATE, SCHEMA } from '../src/config.js';
+
+const require = createRequire(import.meta.url);
+const proto = require('../../../lib/social-protocol.js');
 
 test('ipPrefix keeps only /24 for IPv4 and /48 for IPv6', () => {
   assert.equal(ipPrefix('203.0.113.7'), '203.0.113');
@@ -38,4 +43,18 @@ test('base schema covers the core tables', () => {
   for (const table of ['accounts', 'friends', 'blocks', 'codes', 'activity', 'reactions', 'reports', 'bans', 'nonces', 'limits', 'meta']) {
     assert.match(sql, new RegExp(`CREATE TABLE IF NOT EXISTS ${table}\\b`), `missing table ${table}`);
   }
+});
+
+test('routes cover every signed protocol endpoint and nothing else', () => {
+  const source = fs.readFileSync(new URL('../src/routes.js', import.meta.url), 'utf8');
+  const protocolPaths = new Set(proto.ENDPOINTS.map(([, path]) => path));
+  for (const path of protocolPaths) {
+    assert.ok(source.includes(`'${path}'`), `routes.js is missing ${path}`);
+  }
+  const handled = Array.from(source.matchAll(/case '(\/v1\/[^']+)'/g), (match) => match[1]);
+  assert.ok(handled.length >= 20, `only ${handled.length} routes found`);
+  for (const path of handled) {
+    assert.ok(protocolPaths.has(path), `routes.js handles an unknown endpoint ${path}`);
+  }
+  assert.equal(new Set(handled).size, handled.length, 'duplicate route case');
 });

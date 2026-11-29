@@ -93,7 +93,7 @@ Lokal ausprobieren: `npm run dev` startet `wrangler dev --local` auf
 ```powershell
 cd server/social
 npm run check        # node --check für alle Quelldateien
-npm test             # 16 Tests: Miniflare-Integration + reine Helfer
+npm test             # 17 Tests: Miniflare-Integration + reine Helfer
 npm run deploy:dry   # Bundle bauen, nichts veröffentlichen
 npx wrangler whoami  # richtiges Cloudflare-Konto?
 npx wrangler deploy
