@@ -67,10 +67,14 @@ function ytdlpBase() {
 }
 
 // Direkte HTTPS-Audio-URLs. HLS/DASH-Manifeste können nicht in <audio>.
+// Die Kette wird bewusst breiter: manche Player-Clients (tv, web_safari, mweb)
+// liefern andere Codecs/Container als der Web-Client.
 const AUDIO_FORMAT = [
-  'bestaudio[ext=m4a][protocol=https]',
-  'bestaudio[protocol=https]',
-  'best[protocol=https][acodec!=none]',
+  'bestaudio[ext=m4a][protocol^=https]',
+  'bestaudio[protocol^=https]',
+  'bestaudio[acodec!=none][protocol^=https]',
+  'best[protocol^=https][acodec!=none]',
+  'bestaudio/best',
 ].join('/');
 
 const RESOLVE_TTL = 5 * 60 * 1000;
@@ -666,6 +670,8 @@ pre{white-space:pre-wrap;word-break:break-word;background:#0b0e14;border:1px sol
 .clients button{width:auto;padding:6px 10px;border-radius:999px;background:#161c27;color:#e8ecf3;
   border:1px solid #232c3a;font-size:12px;font-weight:500}
 .clients button:hover{border-color:#5b8cff}
+.clients .all{background:#1f2a3c;border-color:#3a4a63;font-weight:600}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;white-space:pre-wrap}
 </style></head><body>
 <div class="card">
   <h1>CleanMusic · Helfer-Diagnose</h1>
@@ -681,6 +687,7 @@ pre{white-space:pre-wrap;word-break:break-word;background:#0b0e14;border:1px sol
     <button type="button" data-c="android_vr">android_vr</button>
     <button type="button" data-c="web_embedded">web_embedded</button>
     <button type="button" data-c="default,-web">default,-web</button>
+    <button type="button" id="all" class="all">Alle testen</button>
   </div>
   <pre id="out" hidden></pre>
 </div>
@@ -703,6 +710,32 @@ document.getElementById('clients').addEventListener('click',function(e){
   var b=e.target.closest('button[data-c]');
   if(b) run(b.dataset.c);
 });
+
+var LIST=['','tv','web_safari','mweb','android_vr','web_embedded','default,-web'];
+var lines=[];
+function paint(){out.textContent=lines.join('\\n');}
+function testAll(){
+  go.disabled=true; out.hidden=false; out.className='mono';
+  lines=['teste alle Clients … (kann 1 Minute dauern)',''];
+  paint();
+  var i=0;
+  function next(){
+    if(i>=LIST.length){lines.push('');lines.push('fertig - der Client mit ok gehoert in CM_YT_CLIENT.');paint();go.disabled=false;return;}
+    var c=LIST[i++], label=c||'default (Standard)';
+    lines.push(label+' …'); paint();
+    var row=lines.length-1;
+    fetch('/diag?resolve=1'+(c?'&client='+encodeURIComponent(c):''),{headers:{'X-CM-Token':pw.value},cache:'no-store'})
+      .then(function(r){return r.json();})
+      .then(function(d){
+        var res=d.resolve||{};
+        lines[row]=label+'  '+(res.ok?'OK   '+(res.host||''):'X    '+String(res.error||'').split('\\n')[0].slice(0,100));
+      })
+      .catch(function(e){lines[row]=label+'  X    '+e.message;})
+      .then(function(){paint();next();});
+  }
+  next();
+}
+document.getElementById('all').addEventListener('click',testAll);
 pw.addEventListener('keydown',function(e){if(e.key==='Enter')run('');});
 pw.focus();
 </script>
