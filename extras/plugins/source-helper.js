@@ -690,7 +690,18 @@ if (require.main === module) {
   const publicUrl = (argValue(argv, '--public') || env.CM_PUBLIC_URL || '').replace(/\/+$/, '');
   const binPath = argValue(argv, '--bin') || '';
   // Cloud-IPs: YouTube ruft „bot“ – eine cookies.txt aus dem Browser hilft.
-  const cookieFile = argValue(argv, '--cookies') || env.CM_COOKIES || '';
+  // Als Variable geht auch CM_COOKIES_B64 (Base64 der Datei), praktisch für
+  // Railway ohne Volume.
+  let cookieFile = argValue(argv, '--cookies') || env.CM_COOKIES || '';
+  if (!cookieFile && env.CM_COOKIES_B64) {
+    try {
+      const target = path.join(os.tmpdir(), 'cleanmusic-cookies.txt');
+      fs.writeFileSync(target, Buffer.from(env.CM_COOKIES_B64, 'base64').toString('utf8'), { mode: 0o600 });
+      cookieFile = target;
+    } catch {
+      /* dann eben ohne */
+    }
+  }
   const proxyUrl = argValue(argv, '--proxy') || env.CM_PROXY || '';
   const helper = createHelperServer({ port, token, passwordMode, cookieFile, proxyUrl, binPath, log: (...args) => console.log(...args) });
 
