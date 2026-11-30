@@ -19,6 +19,12 @@
  * 2.6.1 adds inferno: chunky fire-against-lightning lettering, embers, bolts
  * and a shockwave when the keyword lands.
  *
+ * 2.6.3 adds warp (stars streaming past a planet while words fly out of the
+ * depth), vinyl (spinning record, tonearm, words as a track listing) and
+ * confetti (a bright party with falling paper and bouncy lettering). The same
+ * version adds photoPick: an optional folder of own images, shown behind the
+ * words or in the photo slot of diary/news.
+ *
  * Everything here is deterministic (seeded by the line text) and DOM-free,
  * so it can be tested with plain Node. Loaded before app.js as
  * window.CMLyricVideo; tested in test/lyricvideo.test.js.
@@ -226,9 +232,9 @@
    * wordTimes(). Everything below is pure and deterministic.
    */
 
-  const STYLES = ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno'];
+  const STYLES = ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti'];
   // Styles that play frame by frame (chunks of a line).
-  const FRAME_STYLES = ['poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno'];
+  const FRAME_STYLES = ['poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti'];
 
   // 2.3.1: the effect picker groups the motion styles. Every style sits in
   // exactly one group (test/lyricvideo.test.js checks that).
@@ -247,7 +253,7 @@
       labelEn: 'Playful',
       hint: 'Papier, Comic, Handschrift, Chat',
       hintEn: 'Paper, comic, handwriting, chat',
-      styles: ['brush', 'collage', 'comic', 'diary', 'chat'],
+      styles: ['brush', 'collage', 'comic', 'diary', 'chat', 'confetti'],
     },
     {
       id: 'night',
@@ -255,7 +261,7 @@
       labelEn: 'Neon & night',
       hint: 'Dunkel, Glühen, Retro-Technik',
       hintEn: 'Dark, glow, retro tech',
-      styles: ['cinema', 'glitch', 'synthwave', 'tunnel', 'terminal'],
+      styles: ['cinema', 'glitch', 'synthwave', 'tunnel', 'terminal', 'vinyl'],
     },
     {
       id: 'scene',
@@ -263,7 +269,7 @@
       labelEn: 'Scenes & light',
       hint: 'Bilder und Licht zum Songtext',
       hintEn: 'Images and light for the lyrics',
-      styles: ['aurora', 'concert', 'cards', 'story', 'inferno'],
+      styles: ['aurora', 'concert', 'cards', 'story', 'inferno', 'warp'],
     },
   ];
 
@@ -292,6 +298,9 @@
     concert: { words: 2, letters: 11 },
     swiss: { words: 3, letters: 14 },
     inferno: { words: 2, letters: 11 },
+    warp: { words: 2, letters: 11 },
+    vinyl: { words: 3, letters: 14 },
+    confetti: { words: 2, letters: 10 },
   };
 
   function isStyle(id) {
@@ -1741,6 +1750,365 @@
     };
   }
 
+  /* --- 2.6.3: warp, vinyl, confetti --------------------------------------- */
+
+  const WARP_DEFAULT = {
+    bg: '#05060f',
+    fog: '#1a1038',
+    star: '#ffffff',
+    beam: '#7a5cff',
+    ring: '#37d6ff',
+    fg: '#f4f7ff',
+    key: '#ffe27a',
+  };
+
+  // Deep space: a dark ground in the cover's hue, stars, one bright planet rim.
+  function warpColors(colors) {
+    const out = Object.assign({}, WARP_DEFAULT);
+    const pair = coverPair(colors);
+    if (!pair) return out;
+    const [ha, sa] = rgbToHsl(pair[0]);
+    const [hb, sb] = rgbToHsl(pair[1]);
+    out.bg = hsl(ha, Math.min(0.55, Math.max(0.28, sa * 0.5)), 0.035);
+    const bg = hexToRgb(out.bg);
+    out.fog = hsl(hb, Math.min(0.62, Math.max(0.3, sb * 0.6)), 0.16);
+    out.beam = ensureContrast(hsl(ha, Math.max(0.6, sa), 0.56), bg, 4, WARP_DEFAULT.beam);
+    out.ring = ensureContrast(hsl(hb, 0.85, 0.6), bg, 5, WARP_DEFAULT.ring);
+    out.star = ensureContrast(hsl(ha, 0.22, 0.92), bg, 10, WARP_DEFAULT.star);
+    out.fg = ensureContrast('#ffffff', bg, 12, WARP_DEFAULT.fg);
+    out.key = ensureContrast(hsl(sb >= 0.2 ? hb + 40 : 48, 0.95, 0.75), bg, 9, WARP_DEFAULT.key);
+    return out;
+  }
+
+  /**
+   * Warp stars, offset from the centre in vmax: { x, y, size, dur, delay, tone }.
+   * They fly outward from 50 % / 50 %; `x` and `y` are the end of the streak.
+   */
+  function starField(seed, count) {
+    const n = Math.max(10, Math.min(90, Math.round(Number(count)) || 60));
+    const rnd = prng((Number(seed) >>> 0) ^ 0x57a2);
+    const out = [];
+    for (let i = 0; i < n; i += 1) {
+      const angle = rnd() * Math.PI * 2;
+      const distance = 30 + rnd() * 70;
+      out.push({
+        x: Math.round(Math.cos(angle) * distance * 10) / 10,
+        y: Math.round(Math.sin(angle) * distance * 10) / 10,
+        size: Math.round((0.08 + rnd() * 0.18) * 100) / 100,
+        dur: Math.round((1.8 + rnd() * 3.2) * 10) / 10,
+        delay: Math.round(rnd() * 40) / 10,
+        tone: rnd() < 0.3 ? 1 : 0,
+      });
+    }
+    return out;
+  }
+
+  /**
+   * Warp frame: words fly out of the depth, the keyword burns brightest.
+   *   { rows, stack, key, tilt, roll, speed }
+   */
+  function warpFrame(chunk, seed, options) {
+    const texts = frameTexts(chunk);
+    const portrait = Boolean(options && options.portrait);
+    const rnd = prng((Number(seed) >>> 0) ^ 0x77a1);
+    const { stack, rows } = stackRows(texts, portrait, 10);
+    return {
+      rows,
+      stack,
+      key: keyIndex(texts),
+      tilt: Math.round((rnd() * 6 - 3) * 10) / 10,
+      roll: Math.round((rnd() * 4 - 2) * 10) / 10,
+      speed: Math.round((1 + rnd() * 0.6) * 100) / 100,
+    };
+  }
+
+  const VINYL_DEFAULT = {
+    bg: '#0a0710',
+    disc: '#0d0b12',
+    groove: '#2a2530',
+    label: '#8a2be2',
+    labelText: '#ffffff',
+    arm: '#c9c4d4',
+    fg: '#f7f2ea',
+    key: '#ffd166',
+    ring: '#3a3346',
+  };
+
+  // A dim listening room: dark ground, warm light, a coloured record label.
+  function vinylColors(colors) {
+    const out = Object.assign({}, VINYL_DEFAULT);
+    const pair = coverPair(colors);
+    if (!pair) return out;
+    const [ha, sa] = rgbToHsl(pair[0]);
+    const [hb, sb] = rgbToHsl(pair[1]);
+    out.bg = hsl(ha, Math.min(0.4, Math.max(0.15, sa * 0.35)), 0.035);
+    out.disc = hsl(ha, 0.2, 0.055);
+    out.groove = hsl(ha, 0.12, 0.2);
+    out.ring = hsl(ha, 0.16, 0.28);
+    out.label = hsl(ha, Math.max(0.45, Math.min(0.85, sa + 0.2)), 0.38);
+    // Saturated yellows/cyans stay light: darken until white label text reads.
+    let light = 0.38;
+    while (light > 0.17 && contrast('#ffffff', out.label) < 4.5) {
+      light -= 0.03;
+      out.label = hsl(ha, Math.max(0.45, Math.min(0.85, sa + 0.2)), light);
+    }
+    out.labelText = ensureContrast('#ffffff', hexToRgb(out.label), 4.5, '#ffffff');
+    const bg = hexToRgb(out.bg);
+    out.fg = ensureContrast(hsl(ha, 0.2, 0.94), bg, 12, VINYL_DEFAULT.fg);
+    out.key = ensureContrast(hsl(hb, Math.max(0.7, sb), 0.68), bg, 8, VINYL_DEFAULT.key);
+    out.arm = ensureContrast(hsl(ha, 0.08, 0.78), bg, 5, VINYL_DEFAULT.arm);
+    return out;
+  }
+
+  /**
+   * Vinyl frame: the line reads like a track listing next to a spinning record.
+   *   { rows, stack, key, trackNo, tilt, rpm, side }
+   */
+  function vinylFrame(chunk, seed, options) {
+    const texts = frameTexts(chunk);
+    const opts = options || {};
+    const rnd = prng((Number(seed) >>> 0) ^ 0x33c1);
+    const portrait = Boolean(opts.portrait);
+    const { stack, rows } = stackRows(texts, portrait, 12);
+    const lineNo = Math.max(0, Number(opts.lineIndex) || 0) + 1;
+    return {
+      rows,
+      stack,
+      key: keyIndex(texts),
+      trackNo: String(lineNo % 100).padStart(2, '0'),
+      tilt: Math.round((rnd() * 4 - 2) * 10) / 10,
+      rpm: rnd() < 0.5 ? 33 : 45,
+      side: lineNo % 2 ? 'A' : 'B',
+    };
+  }
+
+  const CONFETTI_DEFAULT = {
+    bg: '#fdf2e4',
+    bg2: '#ffe3ee',
+    fg: '#1b1524',
+    key: '#be123c',
+    pieces: ['#be123c', '#1d4ed8', '#b45309', '#047857'],
+  };
+
+  // Bright paper ground with a cover-led accent and four confetti colours.
+  function confettiColors(colors) {
+    const out = Object.assign({}, CONFETTI_DEFAULT, { pieces: CONFETTI_DEFAULT.pieces.slice() });
+    const pair = coverPair(colors);
+    if (!pair) return out;
+    const [ha, sa] = rgbToHsl(pair[0]);
+    const [hb, sb] = rgbToHsl(pair[1]);
+    out.bg = hsl(ha, Math.min(0.5, Math.max(0.2, sa * 0.5)), 0.94);
+    out.bg2 = hsl(hb, Math.min(0.6, Math.max(0.25, sb * 0.6)), 0.9);
+    const bg = hexToRgb(out.bg);
+    out.fg = ensureContrast('#1b1524', bg, 12, CONFETTI_DEFAULT.fg);
+    let accent = hsl(ha, 0.85, 0.44);
+    let light = 0.44;
+    while (light > 0.26 && contrast(accent, bg) < 4.5) {
+      light -= 0.03;
+      accent = hsl(ha, 0.85, light);
+    }
+    out.key = ensureContrast(accent, bg, 4.5, CONFETTI_DEFAULT.key);
+    const vivid = (hue, sat, light, fallback) => {
+      let color = hsl(hue, sat, light);
+      let level = light;
+      while (level > 0.24 && contrast(color, bg) < 2.6) {
+        level -= 0.04;
+        color = hsl(hue, sat, level);
+      }
+      return ensureContrast(color, bg, 2.6, fallback);
+    };
+    out.pieces = [
+      out.key,
+      vivid(hb, 0.85, 0.52, '#1d4ed8'),
+      vivid(ha + 60, 0.8, 0.5, '#b45309'),
+      vivid(hb + 40, 0.7, 0.46, '#047857'),
+    ];
+    return out;
+  }
+
+  /**
+   * Falling confetti, deterministic: { x %, delay s, dur s, drift vw, spin deg,
+   * size vmin, tall, tone }.
+   */
+  function confettiField(seed, count) {
+    const n = Math.max(8, Math.min(48, Math.round(Number(count)) || 24));
+    const rnd = prng((Number(seed) >>> 0) ^ 0xc0f1);
+    const out = [];
+    for (let i = 0; i < n; i += 1) {
+      out.push({
+        x: Math.round(rnd() * 1000) / 10,
+        delay: Math.round(rnd() * 60) / 10,
+        dur: Math.round((4.5 + rnd() * 4.5) * 10) / 10,
+        drift: Math.round((rnd() * 24 - 12) * 10) / 10,
+        spin: Math.round(rnd() * 720 - 360),
+        size: Math.round((0.5 + rnd() * 0.9) * 10) / 10,
+        tall: rnd() < 0.5,
+        tone: Math.floor(rnd() * 4),
+      });
+    }
+    return out;
+  }
+
+  /**
+   * Confetti frame: bouncy words, a burst of paper behind the keyword.
+   *   { rows, stack, key, tilt, bounce, burst }
+   */
+  function confettiFrame(chunk, seed, options) {
+    const texts = frameTexts(chunk);
+    const portrait = Boolean(options && options.portrait);
+    const rnd = prng((Number(seed) >>> 0) ^ 0x9b2d);
+    const { stack, rows } = stackRows(texts, portrait, 9);
+    return {
+      rows,
+      stack,
+      key: keyIndex(texts),
+      tilt: Math.round((rnd() * 7 - 3.5) * 10) / 10,
+      bounce: Math.round((0.9 + rnd() * 0.4) * 100) / 100,
+      burst: rnd() < 0.6,
+    };
+  }
+
+  /* --- Own photo folder (2.6.3, placement modes 2.7) ---------------------- */
+
+  function hashText(value) {
+    let hash = 2166136261;
+    const text = String(value == null ? '' : value);
+    for (const ch of text) hash = Math.imul(hash ^ ch.codePointAt(0), 16777619);
+    return hash >>> 0;
+  }
+
+  // Placement of the own photo folder. `back` is the full-bleed backdrop,
+  // `side` a panel, `slot` the built-in diary/news photo, `frame` a framed
+  // picture, `split` a half/half stage and `none` leaves the style untouched.
+  const PHOTO_MODES = ['back', 'side', 'slot', 'frame', 'split', 'none'];
+  const PHOTO_MODE_ALIASES = {
+    background: 'back',
+    full: 'back',
+    fullscreen: 'back',
+    backdrop: 'back',
+    panel: 'side',
+    column: 'side',
+    inset: 'slot',
+    polaroid: 'frame',
+    film: 'frame',
+    strip: 'frame',
+    tape: 'frame',
+    rip: 'frame',
+    torn: 'frame',
+    round: 'frame',
+    circle: 'frame',
+    off: 'none',
+    hide: 'none',
+    hidden: 'none',
+    auto: 'auto',
+    default: 'auto',
+  };
+  // Sensible default per style; an explicit opts.photoMode always wins.
+  const PHOTO_STYLE_MODES = {
+    diary: 'slot',
+    news: 'slot',
+    terminal: 'none',
+    swiss: 'none',
+    chat: 'side',
+    poster: 'frame',
+    collage: 'frame',
+    comic: 'frame',
+    story: 'frame',
+    cinema: 'split',
+  };
+
+  /**
+   * Resolves the photo placement for a style. `requested` may be one of
+   * PHOTO_MODES, a friendly alias (polaroid/film/tape/… → frame) or 'auto';
+   * unknown values fall back to the style default. Never throws.
+   */
+  function photoMode(style, requested) {
+    const key = String(requested == null ? '' : requested).trim().toLowerCase();
+    const wanted = PHOTO_MODE_ALIASES[key] || key;
+    if (PHOTO_MODES.includes(wanted)) return wanted;
+    return PHOTO_STYLE_MODES[String(style || '')] || 'back';
+  }
+
+  function photoUrl(item) {
+    if (typeof item === 'string') return item;
+    if (item && typeof item === 'object' && typeof item.url === 'string') return item.url;
+    return '';
+  }
+
+  // Folders, subfolder names and optional metadata become searchable tokens:
+  // own folders may be laid out as Fotos/<artist>/<album>/01.jpg (A5).
+  function photoTokens(item) {
+    let raw = '';
+    if (typeof item === 'string') {
+      // A plain file URL still carries the folder layout (Fotos/<artist>/…).
+      try {
+        raw = decodeURIComponent(String(item).split(/[?#]/)[0]);
+      } catch {
+        raw = String(item);
+      }
+    } else if (item && typeof item === 'object') {
+      raw = [item.relative, item.folderName, item.group, item.artist, item.album, item.playlist]
+        .filter((value) => typeof value === 'string' && value)
+        .join('/');
+    }
+    return raw
+      .split(/[\\/|]+/)
+      .map((part) =>
+        part
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .toLowerCase()
+          .trim()
+      )
+      .filter((part) => part.length > 1);
+  }
+
+  function contextPool(items, context) {
+    if (!context || typeof context !== 'object') return [];
+    const order = ['playlist', 'album', 'artist'];
+    for (const key of order) {
+      const value = String(context[key] == null ? '' : context[key])
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .trim();
+      if (value.length < 2) continue;
+      const pool = items.filter((item) =>
+        photoTokens(item).some((token) => token === value || token.includes(value) || value.includes(token))
+      );
+      if (pool.length) return pool;
+    }
+    return [];
+  }
+
+  /**
+   * Picks one image: stable per title and folder, moves on with every line.
+   * `step` lets the caller hop (e.g. by 1). `options.random` hashes each slot
+   * independently; `options.context` prefers photos from matching
+   * artist/album/playlist folders (A5) and falls back to the full list.
+   * Items may be URL strings or { url, relative, folderName, … } objects.
+   * Returns '' when the list is empty; never throws.
+   */
+  function photoPick(list, index, seed, step, options) {
+    const items = (Array.isArray(list) ? list : []).filter((item) => photoUrl(item));
+    if (!items.length) return '';
+    const opts = options && typeof options === 'object' ? options : {};
+    const matching = contextPool(items, opts.context);
+    const pool = matching.length ? matching : items;
+    const n = pool.length;
+    const seedText = typeof seed === 'string' ? seed : String(seed == null ? '' : seed);
+    const slot = Math.max(0, Math.round(Number(index) || 0));
+    let at;
+    if (opts.random) {
+      at = hashText(`${seedText}|${slot}|${n}`) % n;
+    } else {
+      const offset = hashText(seedText) % n;
+      const stride = Math.max(1, Math.round(Number(step) || 1));
+      at = ((slot * stride + offset) % n + n) % n;
+    }
+    return photoUrl(pool[at]);
+  }
+
   window.CMLyricVideo = {
     FILLERS,
     normWord,
@@ -1810,6 +2178,18 @@
     infernoFrame,
     emberField,
     boltField,
+    warpColors,
+    warpFrame,
+    starField,
+    vinylColors,
+    vinylFrame,
+    confettiColors,
+    confettiFrame,
+    confettiField,
+    photoPick,
+    photoMode,
+    PHOTO_MODES,
+    hashText,
     cinemaHeart,
     prng,
   };

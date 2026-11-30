@@ -154,9 +154,9 @@ check('picker groups: every motion style in exactly one group, no strays', () =>
   }
 });
 
-check('the twenty motion styles are known, frame styles exclude the stacked one', () => {
-  assert.deepEqual(plain(LV.STYLES), ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno']);
-  assert.deepEqual(plain(LV.FRAME_STYLES), ['poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno']);
+check('the twenty-three motion styles are known, frame styles exclude the stacked one', () => {
+  assert.deepEqual(plain(LV.STYLES), ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti']);
+  assert.deepEqual(plain(LV.FRAME_STYLES), ['poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti']);
   assert.equal(LV.isStyle('poster'), true);
   assert.equal(LV.isStyle('glitch'), true);
   assert.equal(LV.isStyle('collage'), true);
@@ -169,6 +169,9 @@ check('the twenty motion styles are known, frame styles exclude the stacked one'
   assert.equal(LV.isStyle('news'), true);
   assert.equal(LV.isStyle('terminal'), true);
   assert.equal(LV.isStyle('tunnel'), true);
+  assert.equal(LV.isStyle('warp'), true);
+  assert.equal(LV.isStyle('vinyl'), true);
+  assert.equal(LV.isStyle('confetti'), true);
   assert.equal(LV.isStyle('karaoke'), false);
   assert.equal(LV.letterCount("i'm"), 2);
   assert.equal(LV.letterCount('愛してる'), 4, 'non-Latin letters count');
@@ -723,6 +726,131 @@ check('inferno: fire stays warm, storm stays cold, words fly in from both sides'
     assert.ok(impact.sparks.length >= 5);
     impact.sparks.forEach((spark) => assert.ok(Math.abs(spark.dx) <= 30 && Math.abs(spark.dy) <= 19));
   }
+});
+
+check('warp: dark space, readable words, deterministic star stream', () => {
+  const base = LV.warpColors(null);
+  assert.ok(LV.contrast(base.fg, base.bg) >= 10, 'words readable');
+  assert.ok(LV.contrast(base.key, base.bg) >= 8, 'keyword readable');
+  for (const colors of covers) {
+    const c = LV.warpColors(colors);
+    assert.ok(LV.contrast(c.fg, c.bg) >= 7, `words readable (${colors && colors[0]})`);
+    assert.ok(LV.contrast(c.key, c.bg) >= 7, 'keyword readable');
+    assert.ok(LV.contrast(c.star, c.bg) >= 6, 'stars visible');
+  }
+  const stars = LV.starField(5, 40);
+  assert.equal(stars.length, 40);
+  assert.deepEqual(plain(stars), plain(LV.starField(5, 40)));
+  stars.forEach((star) => {
+    assert.ok(Math.hypot(star.x, star.y) > 20, 'stars start away from the centre');
+    assert.ok(star.dur >= 1.8 && star.dur <= 5);
+    assert.ok(star.x >= -100 && star.x <= 100 && star.y >= -100 && star.y <= 100);
+  });
+  const frame = plain(LV.warpFrame(frameChunkLong, 3, {}));
+  assert.deepEqual(frame, plain(LV.warpFrame(frameChunkLong, 3, {})));
+  assert.equal(frame.rows.flat().length, frameChunkLong.words.length);
+  assert.equal(LV.warpFrame(frameChunkLong, 3, { portrait: true }).stack, true);
+});
+
+check('vinyl: label readable, one track listing frame per chunk', () => {
+  const base = LV.vinylColors(null);
+  assert.ok(LV.contrast(base.fg, base.bg) >= 10);
+  assert.ok(LV.contrast(base.labelText, base.label) >= 4.5, 'white label text');
+  for (const colors of covers) {
+    const c = LV.vinylColors(colors);
+    assert.ok(LV.contrast(c.fg, c.bg) >= 7);
+    assert.ok(LV.contrast(c.key, c.bg) >= 6);
+    assert.ok(LV.contrast(c.labelText, c.label) >= 4.5, 'label readable');
+    assert.ok(LV.contrast(c.arm, c.bg) >= 4, 'tonearm visible');
+  }
+  const frame = plain(LV.vinylFrame(frameChunkLong, 7, { lineIndex: 4 }));
+  assert.deepEqual(frame, plain(LV.vinylFrame(frameChunkLong, 7, { lineIndex: 4 })));
+  assert.equal(frame.trackNo, '05');
+  assert.ok(frame.rpm === 33 || frame.rpm === 45);
+  assert.ok(frame.side === 'A' || frame.side === 'B');
+  assert.equal(frame.rows.flat().length, frameChunkLong.words.length);
+});
+
+check('confetti: bright paper, dark ink, four colours and a falling field', () => {
+  const base = LV.confettiColors(null);
+  assert.ok(LV.contrast(base.fg, base.bg) >= 8, 'ink readable');
+  assert.ok(LV.contrast(base.key, base.bg) >= 4.5, 'accent readable');
+  assert.equal(base.pieces.length, 4);
+  for (const colors of covers) {
+    const c = LV.confettiColors(colors);
+    assert.ok(LV.contrast(c.fg, c.bg) >= 7, `ink readable (${colors && colors[0]})`);
+    assert.ok(LV.contrast(c.key, c.bg) >= 4, 'accent visible');
+    assert.equal(c.pieces.length, 4);
+    c.pieces.forEach((piece) => assert.ok(LV.contrast(piece, c.bg) >= 2.4, 'paper visible on the ground'));
+  }
+  const field = LV.confettiField(4, 20);
+  assert.equal(field.length, 20);
+  assert.deepEqual(plain(field), plain(LV.confettiField(4, 20)));
+  field.forEach((piece) => {
+    assert.ok(piece.x >= 0 && piece.x <= 100);
+    assert.ok(piece.dur >= 4.5 && piece.dur <= 9);
+    assert.ok(Math.abs(piece.drift) <= 12);
+    assert.ok(piece.tone >= 0 && piece.tone < 4);
+  });
+  const frame = plain(LV.confettiFrame(frameChunkLong, 6, {}));
+  assert.deepEqual(frame, plain(LV.confettiFrame(frameChunkLong, 6, {})));
+  assert.equal(frame.rows.flat().length, frameChunkLong.words.length);
+});
+
+check('photoPick: stable per title, moves on with each line, safe when empty', () => {
+  const list = ['a.png', 'b.png', 'c.png', 'd.png'];
+  assert.equal(LV.photoPick(list, 0, 'Titel'), LV.photoPick(list, 0, 'Titel'), 'stable');
+  assert.notEqual(LV.photoPick(list, 0, 'Titel'), LV.photoPick(list, 1, 'Titel'), 'next line, next picture');
+  for (let i = 0; i < 8; i += 1) assert.ok(list.includes(LV.photoPick(list, i, 'Titel')));
+  assert.equal(LV.photoPick([], 3, 'x'), '');
+  assert.equal(LV.photoPick(null, 0, 'x'), '');
+  assert.equal(LV.photoPick(['', null, 'only.png'], 9, 'x'), 'only.png');
+  assert.equal(LV.photoPick(list, 3, 'Titel', 2), LV.photoPick(list, 3, 'Titel', 2));
+  assert.equal(LV.photoPick(['x.png'], 99, 'egal'), 'x.png');
+});
+
+check('photoMode: per-style placement, aliases and explicit override', () => {
+  assert.equal(LV.photoMode('diary'), 'slot');
+  assert.equal(LV.photoMode('news'), 'slot');
+  assert.equal(LV.photoMode('terminal'), 'none');
+  assert.equal(LV.photoMode('swiss'), 'none');
+  assert.equal(LV.photoMode('chat'), 'side');
+  assert.equal(LV.photoMode('poster'), 'frame');
+  assert.equal(LV.photoMode('cinema'), 'split');
+  assert.equal(LV.photoMode('warp'), 'back');
+  assert.equal(LV.photoMode('unbekannt'), 'back');
+  assert.equal(LV.photoMode('diary', 'back'), 'back');
+  assert.equal(LV.photoMode('warp', 'polaroid'), 'frame');
+  assert.equal(LV.photoMode('warp', 'off'), 'none');
+  assert.equal(LV.photoMode('warp', 'auto'), 'back');
+  assert.equal(LV.photoMode('warp', 'quatsch'), 'back');
+  assert.equal(JSON.stringify(LV.PHOTO_MODES), JSON.stringify(['back', 'side', 'slot', 'frame', 'split', 'none']));
+});
+
+check('photoPick: objects, A5 context folders, random and fallback', () => {
+  const photos = [
+    { url: 'a.jpg', relative: 'Queen/A Night at the Opera/01.jpg' },
+    { url: 'b.jpg', relative: 'Queen/A Night at the Opera/02.jpg' },
+    { url: 'c.jpg', relative: 'ABBA/Arrival/01.jpg' },
+  ];
+  const queen = LV.photoPick(photos, 5, 'Titel', 1, { context: { artist: 'Queen' } });
+  assert.ok(queen === 'a.jpg' || queen === 'b.jpg', 'artist folder preferred');
+  assert.equal(
+    LV.photoPick(photos, 5, 'Titel', 1, { context: { artist: 'Niemand' } }),
+    LV.photoPick(photos, 5, 'Titel', 1),
+    'unknown context falls back to all photos'
+  );
+  assert.equal(
+    LV.photoPick(photos, 5, 'Titel', 1, { context: { album: 'Arrival' } }),
+    'c.jpg',
+    'album folder matches exactly'
+  );
+  assert.equal(LV.photoPick(photos, 0, 'Titel', 1, { random: true }), LV.photoPick(photos, 0, 'Titel', 1, { random: true }));
+  assert.ok(['a.jpg', 'b.jpg', 'c.jpg'].includes(LV.photoPick(photos, 3, 'Titel', 1, { random: true })));
+  assert.equal(LV.photoPick([{ name: 'ohne-url' }], 0, 'x'), '');
+  // Flat URLs still carry their folder names for the context fallback.
+  const urls = ['file:///Fotos/Queen/01.jpg', 'file:///Fotos/ABBA/01.jpg'];
+  assert.ok(LV.photoPick(urls, 2, 'Titel', 1, { context: { artist: 'Queen' } }).includes('/Queen/'));
 });
 
 console.log(`${checks} passed, 0 failed`);

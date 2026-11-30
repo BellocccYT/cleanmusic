@@ -1232,6 +1232,8 @@
     if (!force && now - remotePushAt < 900) return;
     remotePushAt = now;
     const entry = current();
+    const lyric = state.lyrics.lines[state.lyrics.index];
+    const lyricNext = state.lyrics.lines[state.lyrics.index + 1];
     bridge.tvRemote.update({
       track: entry
         ? {
@@ -1245,7 +1247,14 @@
       playing: state.playing && !audio.paused,
       volume: state.volume,
       queue: state.queue.slice(state.index + 1, state.index + 11).map((item) => ({ title: item.title, artist: item.artist || '' })),
-      lyric: state.lyrics.lines[state.lyrics.index] ? state.lyrics.lines[state.lyrics.index].text : '',
+      lyric: lyric
+        ? {
+            line: lyric.text || '',
+            next: lyricNext ? lyricNext.text || '' : '',
+            index: state.lyrics.index + 1,
+            total: state.lyrics.lines.length,
+          }
+        : null,
       device: 'tv',
     });
   }

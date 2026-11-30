@@ -17,6 +17,9 @@ const fs = require('fs');
 
 const ROOT = path.join(__dirname, '..');
 const STYLE = process.env.CM_LYRIC_STYLE || 'inferno';
+// Some styles finish their word animations late (delays up to 2.4 s); give a
+// caller the option to wait longer before the shot.
+const SETTLE = Math.max(300, Number(process.env.CM_LYRIC_WAIT) || 900);
 
 const SHOTS = [
   {
@@ -65,7 +68,7 @@ app.whenReady().then(async () => {
       });
       // Fonts first (refit runs on load), then a settled frame.
       await win.webContents.executeJavaScript('document.fonts ? document.fonts.ready.then(() => window.CMLyricStage.refit()) : null');
-      await wait(900);
+      await wait(SETTLE);
       const image = await win.webContents.capturePage();
       const target = path.join(ROOT, shot.dir, shot.file);
       fs.mkdirSync(path.dirname(target), { recursive: true });

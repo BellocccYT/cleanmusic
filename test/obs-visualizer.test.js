@@ -128,7 +128,23 @@ function page(html, search = '', size = [800, 300]) {
   let raf = null;
   let events = null;
   const canvas = { clientWidth: size[0], clientHeight: size[1], width: 0, height: 0, getContext: () => makeContext(log) };
-  const titleEl = { textContent: '', classList: { add() {}, remove() {} } };
+  const elements = new Map();
+  const element = () => ({
+    textContent: '',
+    hidden: false,
+    src: '',
+    style: {},
+    classList: {
+      add() {},
+      remove() {},
+      toggle() {},
+      contains() {
+        return false;
+      },
+    },
+    setAttribute() {},
+    removeAttribute() {},
+  });
   class FakeEventSource {
     constructor() {
       events = this;
@@ -137,7 +153,13 @@ function page(html, search = '', size = [800, 300]) {
   const window = { devicePixelRatio: 1, location: { search }, EventSource: FakeEventSource };
   const sandbox = {
     window,
-    document: { getElementById: (id) => (id === 'viz' ? canvas : titleEl) },
+    document: {
+      getElementById(id) {
+        if (id === 'viz') return canvas;
+        if (!elements.has(id)) elements.set(id, element());
+        return elements.get(id);
+      },
+    },
     requestAnimationFrame: (fn) => {
       raf = fn;
       return 1;
@@ -151,6 +173,7 @@ function page(html, search = '', size = [800, 300]) {
   vm.runInNewContext(script, sandbox, { filename: 'visualizer-page.js' });
   return {
     log,
+    elements,
     send(data) {
       events.onmessage({ data: JSON.stringify(data) });
     },
@@ -249,7 +272,14 @@ function payloadWith(json, extra = {}) {
     assert.deepEqual(field('colorMode').options.map((option) => option.value), COLOR_MODES);
   });
 
-  const state = { playing: true, track: { title: 'Test', artist: 'Band', colors: ['#5b8cff', '#35e0c0'] }, visualizer: { spectrum: SPECTRUM, level: 0.5 } };
+  const state = {
+    playing: true,
+    position: 42,
+    duration: 200,
+    track: { title: 'Test', artist: 'Band', colors: ['#5b8cff', '#35e0c0'] },
+    lyric: { line: 'Wir fahren durch die Nacht', next: 'und lassen alles hinter uns', index: 3, total: 12 },
+    visualizer: { spectrum: SPECTRUM, level: 0.5 },
+  };
   let stored = { port: PORT };
   await plugin.setup({
     settings: { get: () => stored },
@@ -274,6 +304,12 @@ function payloadWith(json, extra = {}) {
       assert.equal(json.range, '30-16000');
       assert.equal(json.mirrorX, false);
       assert.equal(json.delay, 0);
+      assert.equal(json.position, 42);
+      assert.equal(json.duration, 200);
+      assert.equal(json.lyric.line, 'Wir fahren durch die Nacht');
+      assert.equal(json.lyric.next, 'und lassen alles hinter uns');
+      assert.equal(json.lyric.index, 3);
+      assert.equal(json.lyric.total, 12);
       assert.ok(!('port' in json), 'Port gehört nicht in die Seite');
       plugin.settings.filter((entry) => entry.id !== 'port').forEach((entry) => assert.ok(entry.id in json, entry.id));
       assert.equal((await get('/visualizer.json', 'evil.example')).status, 403);
@@ -324,6 +360,28 @@ function payloadWith(json, extra = {}) {
       second.levels.forEach((value, i) => {
         assert.ok(Math.abs(value - first.levels[i] * 0.88) < 1e-6, `Band ${i} fällt falsch`);
       });
+    });
+
+    await check('Seite: Songtextkarte zeigt Stil, Zeile, Position, Fortschritt und Cover', () => {
+      const view = page(plain);
+      view.send(payloadWith(json, { track: { title: 'Test', artist: 'Band', artwork: '', colors: ['#5b8cff', '#35e0c0'] } }));
+      view.run(1000 / 60);
+      assert.equal(view.elements.get('info').hidden, false);
+      assert.equal(view.elements.get('style-name').textContent, 'Balken');
+      assert.equal(view.elements.get('lyric-line').textContent, 'Wir fahren durch die Nacht');
+      assert.equal(view.elements.get('lyric-next').textContent, 'und lassen alles hinter uns');
+      assert.equal(view.elements.get('lyric-pos').textContent, '3/12');
+      assert.equal(view.elements.get('bar-fill').style.width, '21%');
+      assert.equal(view.elements.get('elapsed').textContent, '0:42');
+      assert.equal(view.elements.get('total').textContent, '3:20');
+      const forcedStyle = page(pages.radial, '?style=radial');
+      forcedStyle.send(payloadWith(json));
+      forcedStyle.run(1000 / 60);
+      assert.equal(forcedStyle.elements.get('style-name').textContent, 'Kreis');
+      const hidden = page(plain);
+      hidden.send(payloadWith(json, { track: null, lyric: null }));
+      hidden.run(1000 / 60);
+      assert.equal(hidden.elements.get('info').hidden, true);
     });
 
     await check('Seite: alle Stile × Farbmodi zeichnen ohne Fehler', () => {

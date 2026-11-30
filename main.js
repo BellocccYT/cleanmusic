@@ -926,7 +926,7 @@ function miniBounds() {
     x: Math.round(Number(stored.x)),
     y: Math.round(Number(stored.y)),
     width: 380,
-    height: 148,
+    height: 196,
   };
   if (!Number.isFinite(bounds.x) || !Number.isFinite(bounds.y)) return null;
   try {
@@ -958,6 +958,14 @@ function miniSnapshot() {
     position: playerState.position,
     duration: playerState.duration,
     volume: playerState.volume,
+    lyric: playerState.lyric
+      ? {
+          line: cleanText(playerState.lyric.line, 300),
+          next: cleanText(playerState.lyric.next, 300),
+          index: Math.max(0, Math.round(Number(playerState.lyric.index) || 0)),
+          total: Math.max(0, Math.round(Number(playerState.lyric.total) || 0)),
+        }
+      : null,
     alwaysOnTop: Boolean(readConfig().miniAlwaysOnTop),
     lang: mainI18n.language(),
   };
@@ -984,11 +992,11 @@ function openMiniWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) return false;
   const bounds = miniBounds();
   miniWindow = new BrowserWindow({
-    ...(bounds || { width: 380, height: 148 }),
+    ...(bounds || { width: 380, height: 196 }),
     minWidth: 340,
-    minHeight: 132,
+    minHeight: 176,
     maxWidth: 520,
-    maxHeight: 180,
+    maxHeight: 260,
     frame: false,
     resizable: true,
     show: false,
@@ -3592,12 +3600,13 @@ function createMainWindow() {
             const stage = await mainWindow.webContents.executeJavaScript('window.CleanMusic.lyricsStageTest()');
             const styles = (stage && stage.styles) || {};
             // Chat shows a thread (up to four bubbles, header, "Gesendet") – smaller words by design.
+            // Vinyl reads like a track listing next to the record – also smaller by design.
             const styleOk = (name, s) =>
-              s && s.stageMode && s.fills && s.words > 0 && s.big > (name === 'chat' ? 0.05 : 0.12) &&
+              s && s.stageMode && s.fills && s.words > 0 && s.big > (name === 'chat' ? 0.05 : name === 'vinyl' ? 0.035 : 0.12) &&
               (name === 'lyricvideo' || (s.frames >= 1 && s.chunks >= 2)) &&
               (name !== 'cinema' || s.spectrum);
-            // 2.3.1: twenty motion styles; every style the app reports must pass.
-            const names = ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno'];
+            // 2.6.3: twenty-three motion styles; every style the app reports must pass.
+            const names = ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti'];
             const broken = Array.from(new Set(names.concat(Object.keys(styles)))).filter((name) => !styleOk(name, styles[name]));
             const castOk = stage.cast && stage.cast.count === 2 && stage.cast.images === 2 && stage.cast.behind && stage.cast.motion;
             if (broken.length || !(stage.idleOpacity < 0.05 && stage.activeOpacity > 0.95) || stage.plainEffectStage || !castOk) {
@@ -3609,6 +3618,29 @@ function createMainWindow() {
               styles: Object.keys(styles).length, fullscreen: true, big: bigness,
               idle: stage.idleOpacity, active: stage.activeOpacity, cast: stage.cast, raf: stage.rafTicks,
             }));
+            // E1 (2.6.3): measured frame rate of the heavy styles. The hidden
+            // smoke window sometimes gets no frames at all, so low values are
+            // only reported – no hard fps threshold here. A measurement that
+            // is not finite, or a style that stays at zero while rAF clearly
+            // runs, is a real failure.
+            const fps = stage.fps || {};
+            const fpsNames = Object.keys(fps);
+            const missing = fpsNames.length === 23 ? [] : [`styles:${fpsNames.length}`];
+            const invalid = fpsNames.filter((name) => {
+              const row = fps[name];
+              if (!row) return false;
+              return !['fps', 'p95', 'frames', 'raf', 'at'].every((field) => Number.isFinite(row[field]));
+            });
+            const measurable = fpsNames.filter((name) => fps[name] && fps[name].raf >= 8);
+            const empty = measurable.filter((name) => !(fps[name].frames > 1 && fps[name].fps > 0 && fps[name].p95 > 0));
+            console.log('SMOKE_LYRIC_FPS:', JSON.stringify({
+              measurable: measurable.length,
+              missing,
+              styles: fps,
+            }));
+            if (missing.length || invalid.length || empty.length) {
+              console.error('SMOKE_LYRIC_FPS_FAIL:', JSON.stringify({ missing, invalid, empty }));
+            }
           } catch (error) {
             console.error('SMOKE_LYRIC_VIDEO_FAIL:', error.message);
           }
@@ -3616,14 +3648,80 @@ function createMainWindow() {
           // Effect picker: images for every motion style, one click applies it.
           try {
             const picker = await mainWindow.webContents.executeJavaScript('window.CleanMusic.lyricsPickerTest()');
-            if (!(picker && picker.open && picker.cards === 20 && picker.images === 20 && picker.loaded === 20 && picker.applied === 'poster' && picker.closed &&
-              picker.categories && picker.categories.groups === 4 && picker.categories.night === 5 && picker.categories.nightHasCinema &&
-              picker.categories.basicHidden && picker.categories.basicOnly && picker.categories.all === 20)) {
+            if (!(picker && picker.open && picker.cards === 23 && picker.images === 23 && picker.loaded === 23 && picker.applied === 'poster' && picker.closed &&
+              picker.categories && picker.categories.groups === 4 && picker.categories.night === 6 && picker.categories.nightHasCinema &&
+              picker.categories.basicHidden && picker.categories.basicOnly && picker.categories.all === 23)) {
               throw new Error(JSON.stringify(picker));
             }
             console.log('SMOKE_LYRIC_PICKER:', JSON.stringify(picker));
           } catch (error) {
             console.error('SMOKE_LYRIC_PICKER_FAIL:', error.message);
+          }
+
+          // B3/B4/B6: live preview, per-style options, favourites and random.
+          try {
+            const extras = await mainWindow.webContents.executeJavaScript('window.CleanMusic.lyricsPickerExtrasTest()');
+            if (
+              !(
+                extras &&
+                extras.favOn &&
+                extras.favVisible &&
+                extras.moved &&
+                extras.moved !== extras.first &&
+                extras.preview &&
+                extras.preview.stage &&
+                extras.preview.frames >= 1 &&
+                extras.preview.words > 0 &&
+                extras.stopped &&
+                extras.optionStage.tone === 'dark' &&
+                extras.optionStage.plain &&
+                extras.optionStage.intensity === 1.3 &&
+                extras.optionStage.density === 0.8 &&
+                extras.optionStage.fixed === 'fixed' &&
+                extras.random.changed &&
+                extras.random.closed
+              )
+            ) {
+              throw new Error(JSON.stringify(extras));
+            }
+            console.log('SMOKE_LYRIC_PICKER_EXTRAS:', JSON.stringify(extras));
+          } catch (error) {
+            console.error('SMOKE_LYRIC_PICKER_EXTRAS_FAIL:', error.message);
+          }
+
+          // Own photo folder (2.6.3): two pictures behind warp, in the diary slot for diary.
+          try {
+            const photoDir = fs.mkdtempSync(path.join(app.getPath('temp'), 'cleanmusic-smoke-photos-'));
+            let photos = null;
+            try {
+              const source = path.join(__dirname, 'renderer', 'assets', 'icon.png');
+              fs.copyFileSync(source, path.join(photoDir, 'a.png'));
+              fs.copyFileSync(source, path.join(photoDir, 'b.png'));
+              fs.writeFileSync(path.join(photoDir, 'notes.txt'), 'kein Bild');
+              photos = await mainWindow.webContents.executeJavaScript(
+                `window.CleanMusic.lyricsPhotosTest(${JSON.stringify(photoDir)})`
+              );
+            } finally {
+              fs.rmSync(photoDir, { recursive: true, force: true });
+            }
+            if (
+              !(
+                photos &&
+                photos.picked &&
+                photos.count === 2 &&
+                photos.urls === 2 &&
+                photos.shown >= 1 &&
+                photos.onStage &&
+                photos.behindFrames &&
+                photos.diary &&
+                photos.diaryMatches
+              )
+            ) {
+              throw new Error(JSON.stringify(photos));
+            }
+            console.log('SMOKE_LYRIC_PHOTOS:', JSON.stringify(photos));
+          } catch (error) {
+            console.error('SMOKE_LYRIC_PHOTOS_FAIL:', error.message);
           }
 
           // Studio (2.0): Timeline rendern (Datenmodell + WAV) und Export per IPC.
@@ -4462,6 +4560,29 @@ function createMainWindow() {
         }
 
         try {
+          const engine = await mainWindow.webContents.executeJavaScript('window.CleanMusic.lyricsEngineTest()');
+          const offsetOk = engine && (engine.offsetKey ? Math.abs(engine.offset - 1.5) < 0.01 : Math.abs(engine.offset - 0.5) < 0.01);
+          const ok =
+            engine &&
+            engine.words === 2 &&
+            engine.sung &&
+            engine.now &&
+            offsetOk &&
+            engine.syncRows === 2 &&
+            Math.abs(engine.syncTime - 1.6) < 0.01 &&
+            engine.syncLrc &&
+            engine.syncUndo &&
+            engine.versionsButton &&
+            engine.versionsOpen &&
+            engine.versionRows === 1 &&
+            engine.cache;
+          if (!ok) throw new Error(JSON.stringify(engine));
+          console.log('SMOKE_LYRICS_ENGINE:', JSON.stringify(engine));
+        } catch (error) {
+          console.error('SMOKE_LYRICS_ENGINE_FAIL:', error.message);
+        }
+
+        try {
           const startMenuSmoke = await smokeStartMenu();
           console.log('SMOKE_STARTMENU:', JSON.stringify(startMenuSmoke));
           const broken =
@@ -4615,6 +4736,296 @@ ipcMain.handle('live-bg-get', (event) => {
     writeConfig({ liveBgPath: '' });
     return { url: '', kind: '', missing: true };
   }
+});
+
+// Own pictures behind the motion lyrics (2.6.3, multiple folders 2.7): only chosen
+// folders, common image types, a size and a count limit. The renderer receives
+// file URLs; the paths stay in cleanmusic-config.json (never in the backup).
+const LYRICS_IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.avif', '.bmp']);
+const LYRICS_IMAGE_MAX_BYTES = 30 * 1024 * 1024;
+const LYRICS_IMAGE_MAX_COUNT = 150;
+const LYRICS_IMAGE_MAX_FOLDERS = 8;
+const LYRICS_IMAGE_MAX_DEPTH = 2; // chosen folder + up to two subfolder levels
+const LYRICS_IMAGE_MAX_ENTRIES = 4000; // guard against huge library folders
+
+function configuredLyricsFolders() {
+  const config = readConfig();
+  const stored = Array.isArray(config.lyricsImagesPaths)
+    ? config.lyricsImagesPaths
+    : typeof config.lyricsImagesPath === 'string' && config.lyricsImagesPath
+      ? [config.lyricsImagesPath]
+      : [];
+  const folders = [];
+  for (const value of stored) {
+    if (typeof value !== 'string' || !value.trim()) continue;
+    const resolved = path.resolve(value);
+    if (folders.some((entry) => samePath(entry, resolved))) continue;
+    folders.push(resolved);
+    if (folders.length >= LYRICS_IMAGE_MAX_FOLDERS) break;
+  }
+  return folders;
+}
+
+function lyricsImageCounts() {
+  const raw = readConfig().lyricsImagesCounts;
+  return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+}
+
+function saveLyricsImagesFolders(folders, counts) {
+  const list = [...new Set(folders)].slice(0, LYRICS_IMAGE_MAX_FOLDERS);
+  const nextCounts = {};
+  list.forEach((folder) => {
+    const value = Number(counts && counts[folder]);
+    if (Number.isFinite(value) && value >= 0) nextCounts[folder] = Math.floor(value);
+  });
+  writeConfig({
+    lyricsImagesPaths: list,
+    lyricsImagesPath: list[0] || '', // old key stays for downgrades
+    lyricsImagesCounts: nextCounts,
+  });
+}
+
+function collectLyricsImages(folder) {
+  const images = [];
+  let entriesSeen = 0;
+  const visit = (dir, depth, prefix) => {
+    if (images.length >= LYRICS_IMAGE_MAX_COUNT || entriesSeen >= LYRICS_IMAGE_MAX_ENTRIES) return;
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name, 'de', { numeric: true }));
+    for (const entry of entries) {
+      if (images.length >= LYRICS_IMAGE_MAX_COUNT || entriesSeen >= LYRICS_IMAGE_MAX_ENTRIES) return;
+      entriesSeen += 1;
+      if (entry.name.startsWith('.')) continue;
+      const file = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (depth < LYRICS_IMAGE_MAX_DEPTH) visit(file, depth + 1, `${prefix}${entry.name}/`);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      const extension = path.extname(entry.name).toLowerCase();
+      if (!LYRICS_IMAGE_EXTENSIONS.has(extension)) continue;
+      try {
+        const stat = fs.statSync(file);
+        if (!stat.isFile() || stat.size > LYRICS_IMAGE_MAX_BYTES) continue;
+      } catch {
+        continue;
+      }
+      images.push({
+        url: pathToFileURL(file).href,
+        name: entry.name,
+        folder: path.resolve(folder),
+        folderName: path.basename(folder),
+        relative: `${prefix}${entry.name}`,
+      });
+    }
+  };
+  visit(folder, 0, '');
+  return images;
+}
+
+function lyricsImagesInfo() {
+  const folders = configuredLyricsFolders();
+  const counts = lyricsImageCounts();
+  const images = [];
+  const seen = new Set();
+  const folderInfos = [];
+  let missingImages = 0;
+  let expectedImages = 0;
+  for (const folder of folders) {
+    let list = [];
+    let missing = false;
+    try {
+      const stat = fs.statSync(folder);
+      if (!path.isAbsolute(folder) || !stat.isDirectory()) throw new Error('invalid');
+      list = collectLyricsImages(folder);
+    } catch {
+      missing = true;
+    }
+    const expected = Math.max(0, Number(counts[folder]) || 0);
+    const folderMissing = Math.max(0, expected - list.length);
+    missingImages += folderMissing;
+    expectedImages += Math.max(expected, list.length);
+    folderInfos.push({
+      folder,
+      name: path.basename(folder),
+      count: list.length,
+      expected,
+      missing,
+      missingImages: folderMissing,
+    });
+    for (const image of list) {
+      if (images.length >= LYRICS_IMAGE_MAX_COUNT) break;
+      if (seen.has(image.url)) continue;
+      seen.add(image.url);
+      images.push(image);
+    }
+  }
+  return {
+    folder: folders[0] || '',
+    name: folders.length ? path.basename(folders[0]) : '',
+    folders: folderInfos,
+    images,
+    missing: folders.length > 0 && folderInfos.every((entry) => entry.missing),
+    missingImages,
+    expectedImages,
+    limit: LYRICS_IMAGE_MAX_FOLDERS,
+  };
+}
+
+let lyricsImageWatchers = new Map();
+let lyricsImageWatchTimer = null;
+
+function closeLyricsImageWatchers() {
+  clearTimeout(lyricsImageWatchTimer);
+  lyricsImageWatchTimer = null;
+  for (const watcher of lyricsImageWatchers.values()) {
+    try {
+      watcher.close();
+    } catch {
+      /* already closed */
+    }
+  }
+  lyricsImageWatchers.clear();
+}
+
+function scheduleLyricsImagesChanged() {
+  clearTimeout(lyricsImageWatchTimer);
+  lyricsImageWatchTimer = setTimeout(() => {
+    lyricsImageWatchTimer = null;
+    sendToRenderer('lyrics-images-changed', lyricsImagesInfo());
+  }, 500);
+}
+
+function syncLyricsImageWatchers() {
+  // The smoke window uses a temporary folder that is deleted right after the
+  // test; watching it would only produce noise, so the headless run skips it.
+  if (isSmoke) return;
+  const wanted = new Set();
+  for (const folder of configuredLyricsFolders()) {
+    try {
+      if (fs.statSync(folder).isDirectory()) wanted.add(folder);
+    } catch {
+      /* missing folder: shown in the settings, nothing to watch */
+    }
+  }
+  for (const [folder, watcher] of [...lyricsImageWatchers]) {
+    if (wanted.has(folder)) continue;
+    try {
+      watcher.close();
+    } catch {
+      /* already closed */
+    }
+    lyricsImageWatchers.delete(folder);
+  }
+  for (const folder of wanted) {
+    if (lyricsImageWatchers.has(folder)) continue;
+    try {
+      const watcher = fs.watch(folder, { recursive: process.platform === 'win32' }, () => scheduleLyricsImagesChanged());
+      watcher.on('error', () => {
+        try {
+          watcher.close();
+        } catch {
+          /* ignore */
+        }
+        lyricsImageWatchers.delete(folder);
+        scheduleLyricsImagesChanged();
+      });
+      if (typeof watcher.unref === 'function') watcher.unref();
+      lyricsImageWatchers.set(folder, watcher);
+    } catch {
+      /* folder vanished between stat and watch */
+    }
+  }
+}
+
+function addLyricsImagesFolder(value) {
+  const folder = path.resolve(String(value || ''));
+  try {
+    const stat = fs.statSync(folder);
+    if (!stat.isDirectory()) return { error: mt('files.notAFolder') };
+  } catch {
+    return { error: mt('files.notAFolder') };
+  }
+  const folders = configuredLyricsFolders();
+  if (folders.some((entry) => samePath(entry, folder))) {
+    return Object.assign({ ok: true, duplicate: true }, lyricsImagesInfo());
+  }
+  if (folders.length >= LYRICS_IMAGE_MAX_FOLDERS) {
+    return { error: mt('files.tooManyFolders', { count: LYRICS_IMAGE_MAX_FOLDERS }) };
+  }
+  const list = collectLyricsImages(folder);
+  if (!list.length) return { error: mt('files.noImages') };
+  const counts = Object.assign({}, lyricsImageCounts(), { [folder]: list.length });
+  saveLyricsImagesFolders([...folders, folder], counts);
+  syncLyricsImageWatchers();
+  return Object.assign({ ok: true, added: folder, addedName: path.basename(folder), addedCount: list.length }, lyricsImagesInfo());
+}
+
+ipcMain.handle('lyrics-images-pick', async (event, preset) => {
+  if (event.sender !== (mainWindow && mainWindow.webContents)) return { error: mt('files.notAvailable') };
+  let folder = '';
+  if (isSmoke && typeof preset === 'string' && preset) {
+    folder = path.resolve(preset);
+  } else {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: mt('dialog.chooseLyricsPhotos'),
+      properties: ['openDirectory'],
+    });
+    if (result.canceled || !result.filePaths.length) return { canceled: true };
+    folder = path.resolve(result.filePaths[0]);
+  }
+  return addLyricsImagesFolder(folder);
+});
+
+ipcMain.handle('lyrics-images-add', (event, folder) => {
+  if (event.sender !== (mainWindow && mainWindow.webContents)) return { error: mt('files.notAvailable') };
+  if (typeof folder !== 'string' || !folder.trim()) return { error: mt('files.notAFolder') };
+  return addLyricsImagesFolder(folder);
+});
+
+ipcMain.handle('lyrics-images-remove', (event, folder) => {
+  if (event.sender !== (mainWindow && mainWindow.webContents)) return { error: mt('files.notAvailable') };
+  const resolved = path.resolve(String(folder || ''));
+  const folders = configuredLyricsFolders();
+  const match = folders.find((entry) => samePath(entry, resolved));
+  if (!match) return lyricsImagesInfo();
+  const counts = Object.assign({}, lyricsImageCounts());
+  delete counts[match];
+  saveLyricsImagesFolders(folders.filter((entry) => !samePath(entry, match)), counts);
+  syncLyricsImageWatchers();
+  return lyricsImagesInfo();
+});
+
+ipcMain.handle('lyrics-images-refresh', (event) => {
+  if (event.sender !== (mainWindow && mainWindow.webContents)) return null;
+  const counts = Object.assign({}, lyricsImageCounts());
+  configuredLyricsFolders().forEach((folder) => {
+    try {
+      if (fs.statSync(folder).isDirectory()) counts[folder] = collectLyricsImages(folder).length;
+      else if (!Number.isFinite(Number(counts[folder]))) counts[folder] = 0;
+    } catch {
+      if (!Number.isFinite(Number(counts[folder]))) counts[folder] = 0;
+    }
+  });
+  saveLyricsImagesFolders(configuredLyricsFolders(), counts);
+  syncLyricsImageWatchers();
+  return lyricsImagesInfo();
+});
+
+ipcMain.handle('lyrics-images-get', (event) => {
+  if (event.sender !== (mainWindow && mainWindow.webContents)) return null;
+  const config = readConfig();
+  // Profiles from 2.6.3 have a single path. Lift it to the list once.
+  if (!Array.isArray(config.lyricsImagesPaths) && typeof config.lyricsImagesPath === 'string' && config.lyricsImagesPath) {
+    writeConfig({ lyricsImagesPaths: [path.resolve(config.lyricsImagesPath)] });
+  }
+  syncLyricsImageWatchers();
+  return lyricsImagesInfo();
 });
 
 ipcMain.handle('open-external', async (_event, url) => {
@@ -6920,7 +7331,7 @@ const playerState = {
   volume: 1,
   muted: false,
   at: Date.now(),
-  lyric: null, // { line, next } while lyrics are on
+  lyric: null, // { line, next, index, total } while lyrics are on
   upNext: [], // [{ title, artist, by }] – the next titles, by = song request from
   visualizer: { spectrum: [], level: 0, at: 0 }, // 32 bands 0–255, only for plugins with visualizer: true
 };
@@ -7127,7 +7538,14 @@ function remoteState() {
     playing: playerState.playing,
     volume: playerState.volume,
     queue: playerState.upNext.slice(0, 10).map(({ title, artist }) => ({ title: remoteText(title), artist: remoteText(artist) })),
-    lyric: playerState.lyric && playerState.lyric.line ? remoteText(playerState.lyric.line, 300) : '',
+    lyric: playerState.lyric
+      ? {
+          line: remoteText(playerState.lyric.line, 300),
+          next: remoteText(playerState.lyric.next, 300),
+          index: Math.max(0, Math.round(Number(playerState.lyric.index) || 0)),
+          total: Math.max(0, Math.round(Number(playerState.lyric.total) || 0)),
+        }
+      : null,
   };
 }
 
@@ -8376,7 +8794,12 @@ ipcMain.on('player-state', (_event, raw) => {
   playerState.at = Date.now();
   playerState.lyric =
     raw.lyric && typeof raw.lyric === 'object'
-      ? { line: cleanText(raw.lyric.line, 300), next: cleanText(raw.lyric.next, 300) }
+      ? {
+          line: cleanText(raw.lyric.line, 300),
+          next: cleanText(raw.lyric.next, 300),
+          index: Math.max(0, Math.min(100000, Math.round(Number(raw.lyric.index) || 0))),
+          total: Math.max(0, Math.min(100000, Math.round(Number(raw.lyric.total) || 0))),
+        }
       : null;
   playerState.upNext = (Array.isArray(raw.upNext) ? raw.upNext : []).slice(0, 10).map((entry) => ({
     title: cleanText(entry && entry.title, 200),
@@ -9350,6 +9773,7 @@ ipcMain.handle('plugin-lookup', async (_event, id, url) => {
  * asked for plain lyrics. No API key, no account, no user data. */
 
 const lyricsCache = new Map();
+const LYRICS_ALT_LIMIT = 12;
 
 function parseLrc(text) {
   const lines = [];
@@ -9421,55 +9845,237 @@ async function lrclibJson(url) {
   }
 }
 
+function lyricSummary(entry) {
+  if (!entry || typeof entry !== 'object') return null;
+  const id = Number(entry.id) || 0;
+  const synced = Boolean(entry.syncedLyrics);
+  const plain = Boolean(entry.plainLyrics);
+  if (!id && !synced && !plain) return null;
+  return {
+    id,
+    title: cleanText(entry.trackName || entry.name || '', 200),
+    artist: cleanText(entry.artistName || '', 200),
+    album: cleanText(entry.albumName || '', 200),
+    duration: Math.round(Number(entry.duration) || 0),
+    synced,
+    plain,
+    instrumental: Boolean(entry.instrumental),
+  };
+}
+
+// Several LRCLIB hits, deduplicated, synced versions first, then the closest
+// duration. Never more than LYRICS_ALT_LIMIT rows for the renderer.
+function lyricAlternatives(list, duration = 0) {
+  const seen = new Set();
+  const rows = [];
+  (Array.isArray(list) ? list : []).forEach((entry) => {
+    const summary = lyricSummary(entry);
+    if (!summary) return;
+    const key = summary.id ? `id:${summary.id}` : `${summary.title}|${summary.artist}|${summary.album}|${summary.duration}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    rows.push(summary);
+  });
+  const target = Number(duration) || 0;
+  rows.sort((a, b) => {
+    if (a.synced !== b.synced) return a.synced ? -1 : 1;
+    if (!target) return a.duration - b.duration;
+    return Math.abs(a.duration - target) - Math.abs(b.duration - target);
+  });
+  return rows.slice(0, LYRICS_ALT_LIMIT);
+}
+
+async function lrclibSearch(title, artist, album = '', duration = 0) {
+  const params = new URLSearchParams();
+  if (title) params.set('track_name', title);
+  if (artist) params.set('artist_name', artist);
+  if (album) params.set('album_name', album);
+  if (duration) params.set('duration', String(duration));
+  const list = await lrclibJson(`https://lrclib.net/api/search?${params}`);
+  return Array.isArray(list) ? list : [];
+}
+
 ipcMain.handle('lyrics-get', async (_event, query) => {
   const input = query && typeof query === 'object' ? query : {};
   const title = cleanText(input.title, 200).trim();
   const artist = cleanText(input.artist, 200)
     .split(/,|;| & | feat\.? | ft\.? /i)[0]
     .trim();
-  if (!title) return { lines: [], plain: '', error: 'Kein Titel.' };
+  const album = cleanText(input.album, 200).trim();
   const duration = Math.round(Number(input.duration) || 0);
-  const key = `${artist}|${title}`.toLowerCase();
-  if (!input.refresh && lyricsCache.has(key)) return lyricsCache.get(key);
+  const wantedId = Math.round(Number(input.id) || 0);
 
-  const pick = (entry) =>
-    entry && typeof entry === 'object'
-      ? { lines: parseLrc(entry.syncedLyrics), plain: cleanText(entry.plainLyrics || '', 20000), instrumental: Boolean(entry.instrumental) }
-      : null;
-  let result = null;
-  let unreachable = false;
-  try {
-    const params = new URLSearchParams({ track_name: title, artist_name: artist });
-    if (input.album) params.set('album_name', cleanText(input.album, 200));
-    if (duration) params.set('duration', String(duration));
-    result = pick(await lrclibJson(`https://lrclib.net/api/get?${params}`));
-    if (!result || (!result.lines.length && !result.plain)) {
-      const list = await lrclibJson(`https://lrclib.net/api/search?${new URLSearchParams({ track_name: title, artist_name: artist })}`);
-      const entries = Array.isArray(list) ? list : [];
-      const best = entries.find((entry) => entry && entry.syncedLyrics) || entries.find((entry) => entry && entry.plainLyrics);
-      if (best) result = pick(best);
+  // C5: manual search across LRCLIB (title/artist/album or a free-text query).
+  if (input.search === true) {
+    const q = cleanText(input.q, 200).trim();
+    let list = [];
+    let error = null;
+    try {
+      if (q) {
+        list = await lrclibJson(`https://lrclib.net/api/search?${new URLSearchParams({ q })}`);
+        list = Array.isArray(list) ? list : [];
+      } else {
+        if (!title) return { results: [], error: 'Kein Suchbegriff.' };
+        list = await lrclibSearch(title, artist, album, duration);
+      }
+    } catch {
+      error = 'Die Songtext-Suche ist gerade nicht erreichbar.';
     }
-  } catch {
-    unreachable = true;
+    const results = lyricAlternatives(list, duration);
+    return { results, error: error || (results.length ? null : 'Kein Songtext gefunden.') };
   }
+
+  if (!title && !wantedId) return { lines: [], plain: '', error: 'Kein Titel.' };
+  const key = `${artist}|${title}`.toLowerCase();
+  if (!input.refresh && !wantedId && lyricsCache.has(key)) return lyricsCache.get(key);
+
+  const pick = (entry) => {
+    if (!entry || typeof entry !== 'object') return null;
+    return {
+      lines: parseLrc(entry.syncedLyrics),
+      plain: cleanText(entry.plainLyrics || '', 20000),
+      instrumental: Boolean(entry.instrumental),
+      id: Number(entry.id) || 0,
+      title: cleanText(entry.trackName || title, 200),
+      artist: cleanText(entry.artistName || artist, 200),
+    };
+  };
+  const params = new URLSearchParams();
+  if (title) params.set('track_name', title);
+  if (artist) params.set('artist_name', artist);
+  if (album) params.set('album_name', album);
+  if (duration) params.set('duration', String(duration));
+
+  let result = null;
+  let alternatives = [];
+  let unreachable = false;
+
+  if (wantedId) {
+    // C5: the user picked another version from the list.
+    try {
+      result = pick(await lrclibJson(`https://lrclib.net/api/get/${wantedId}`));
+      if (!result || (!result.lines.length && !result.plain)) {
+        return { lines: [], plain: '', error: 'Diese Songtext-Version ist nicht mehr verfügbar.' };
+      }
+    } catch {
+      return { lines: [], plain: '', error: 'Diese Songtext-Version ist gerade nicht erreichbar.' };
+    }
+  } else {
+    try {
+      const exact = await lrclibJson(`https://lrclib.net/api/get?${params}`);
+      result = pick(exact);
+      // One search for the version list (also fills the gap when /get misses
+      // because the album or duration differs slightly).
+      let list = [];
+      try {
+        list = await lrclibSearch(title, artist, album, duration);
+      } catch {
+        list = [];
+      }
+      if (!result || (!result.lines.length && !result.plain)) {
+        const best =
+          list.find((entry) => entry && entry.syncedLyrics) || list.find((entry) => entry && entry.plainLyrics);
+        if (best) result = pick(best);
+      }
+      alternatives = lyricAlternatives(
+        list.filter((entry) => !result || Number(entry.id) !== Number(result.id)),
+        duration
+      );
+    } catch {
+      unreachable = true;
+    }
+  }
+
   // Fallback: another free, key-less lyrics database. Only plain lyrics
   // (no timestamps), and never for a title LRCLIB explicitly calls instrumental.
   if (!result || (!result.lines.length && !result.plain)) {
     if (!(result && result.instrumental)) {
       const plain = await lyricsOvh(title, artist);
-      if (plain) result = { lines: [], plain, instrumental: false, source: 'ovh' };
+      if (plain) result = { lines: [], plain, instrumental: false, source: 'ovh', id: 0, title, artist };
     }
   }
   if (unreachable && (!result || (!result.lines.length && !result.plain))) {
-    return { lines: [], plain: '', error: 'Die Songtext-Suche ist gerade nicht erreichbar.' };
+    return { lines: [], plain: '', alternatives, error: 'Die Songtext-Suche ist gerade nicht erreichbar.' };
   }
   const out =
     result && (result.lines.length || result.plain)
-      ? { lines: result.lines, plain: result.plain, source: result.source || 'lrclib', error: null }
-      : { lines: [], plain: '', source: '', error: result && result.instrumental ? 'Instrumental - kein Songtext.' : 'Kein Songtext gefunden.' };
-  lyricsCache.set(key, out);
-  if (lyricsCache.size > 200) lyricsCache.delete(lyricsCache.keys().next().value);
+      ? {
+          lines: result.lines,
+          plain: result.plain,
+          source: result.source || 'lrclib',
+          id: result.id || 0,
+          title: result.title || title,
+          artist: result.artist || artist,
+          album,
+          alternatives,
+          error: null,
+        }
+      : {
+          lines: [],
+          plain: '',
+          source: '',
+          id: 0,
+          alternatives,
+          error: result && result.instrumental ? 'Instrumental - kein Songtext.' : 'Kein Songtext gefunden.',
+        };
+  if (key && title) {
+    lyricsCache.set(key, out);
+    if (lyricsCache.size > 200) lyricsCache.delete(lyricsCache.keys().next().value);
+  }
   return out;
+});
+
+
+/* C4: the sync editor exports/imports LRC files. Only text, never a URL or
+ * anything else from the renderer; the user picks the file in a dialog. */
+function lyricsFileBase(title, artist) {
+  const base = [artist, title]
+    .map((value) => cleanText(value, 120).replace(/[\\/:*?"<>|]/g, '').trim())
+    .filter(Boolean)
+    .join(' - ');
+  return (base || 'Songtext').slice(0, 120);
+}
+
+ipcMain.handle('lyrics-save', async (_event, input) => {
+  const data = input && typeof input === 'object' ? input : {};
+  const text = typeof data.text === 'string' ? data.text : '';
+  if (!text.trim() || text.length > 400 * 1024) return { error: 'Kein Songtext zum Speichern.' };
+  const result = await dialog.showSaveDialog(mainWindow, {
+    title: mt('dialog.saveLyrics'),
+    defaultPath: path.join(app.getPath('documents'), `${lyricsFileBase(data.title, data.artist)}.lrc`),
+    filters: [
+      { name: 'LRC', extensions: ['lrc'] },
+      { name: mt('dialog.textFiles'), extensions: ['txt'] },
+    ],
+  });
+  if (result.canceled || !result.filePath) return { canceled: true };
+  try {
+    fs.writeFileSync(result.filePath, text.replace(/\r?\n/g, '\r\n'), 'utf8');
+    return { ok: true, path: result.filePath };
+  } catch (error) {
+    return { error: cleanText(error.message, 200) || 'Speichern fehlgeschlagen.' };
+  }
+});
+
+ipcMain.handle('lyrics-open', async () => {
+  const result = await dialog.showOpenDialog(mainWindow, {
+    title: mt('dialog.openLyrics'),
+    properties: ['openFile'],
+    filters: [
+      { name: 'LRC', extensions: ['lrc'] },
+      { name: mt('dialog.textFiles'), extensions: ['txt'] },
+    ],
+  });
+  if (result.canceled || !result.filePaths || !result.filePaths.length) return { canceled: true };
+  const file = result.filePaths[0];
+  try {
+    const stat = fs.statSync(file);
+    if (!stat.isFile() || stat.size > 1024 * 1024) return { error: 'Die Datei ist zu groß (max. 1 MB).' };
+    const text = fs.readFileSync(file, 'utf8');
+    return { ok: true, text, name: path.basename(file), path: file };
+  } catch (error) {
+    return { error: cleanText(error.message, 200) || 'Die Datei konnte nicht gelesen werden.' };
+  }
 });
 
 /* --- Artist pages (1.6): Deezer's public API ------------------------ */
@@ -10573,6 +11179,7 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
   quitting = true;
   presence.shutdown();
+  closeLyricsImageWatchers();
   if (tray && !tray.isDestroyed()) tray.destroy();
   if (miniWindow && !miniWindow.isDestroyed()) miniWindow.close();
 });

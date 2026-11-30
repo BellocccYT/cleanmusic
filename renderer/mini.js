@@ -15,6 +15,7 @@
       position: 'Position',
       volume: 'Lautstärke',
       alwaysOnTop: 'Immer im Vordergrund',
+      lyrics: 'Songtext',
     },
     en: {
       title: 'CleanMusic mini player',
@@ -27,6 +28,7 @@
       position: 'Position',
       volume: 'Volume',
       alwaysOnTop: 'Always on top',
+      lyrics: 'Lyrics',
     },
   };
   let lang = 'de';
@@ -48,6 +50,7 @@
     $('#seek').setAttribute('aria-label', t('position'));
     $('#volume').setAttribute('aria-label', t('volume'));
     $('#topmost-label').textContent = t('alwaysOnTop');
+    $('#lyrics').setAttribute('aria-label', t('lyrics'));
     if (!window.miniTrack) $('#title').textContent = t('nothing');
   }
   const format = (seconds) => {
@@ -87,12 +90,59 @@
   $('#volume').addEventListener('input', (event) => window.mini.command('volume', Number(event.target.value)));
   $('#topmost').addEventListener('change', (event) => window.mini.command('alwaysOnTop', event.target.checked));
 
+  // The current lyric line and the next one. Long lines scroll once instead
+  // of being cut off (no movement when the system asks for reduced motion).
+  let shownLyric = '';
+  let lastLyric = null;
+  function renderLyrics(lyric) {
+    lastLyric = lyric;
+    const line = lyric && typeof lyric === 'object' && lyric.line ? String(lyric.line) : '';
+    const next = lyric && typeof lyric === 'object' && lyric.next ? String(lyric.next) : '';
+    const box = $('#lyrics');
+    box.hidden = !line;
+    if (!line) {
+      shownLyric = '';
+      $('#lyric-text').textContent = '';
+      $('#lyric-next').textContent = '';
+      return;
+    }
+    const row = $('#lyric-line');
+    const text = $('#lyric-text');
+    if (line !== shownLyric) {
+      shownLyric = line;
+      text.textContent = line;
+      row.classList.remove('scroll');
+      row.style.removeProperty('--marquee-shift');
+      row.style.removeProperty('--marquee-dur');
+      // Hidden mini windows report 0 – measure again when they become visible.
+      if (row.clientWidth > 10) {
+        const overflow = text.scrollWidth - row.clientWidth;
+        if (overflow > 6) {
+          row.style.setProperty('--marquee-shift', `-${Math.ceil(overflow + 18)}px`);
+          row.style.setProperty('--marquee-dur', `${Math.max(6, Math.min(28, Math.round((overflow + 18) / 18)))}s`);
+          row.classList.add('scroll');
+        }
+      }
+    }
+    $('#lyric-next').textContent = next;
+  }
+  const remeasureLyric = () => {
+    if (!shownLyric) return;
+    shownLyric = '';
+    renderLyrics(lastLyric);
+  };
+  window.addEventListener('resize', remeasureLyric);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) remeasureLyric();
+  });
+
   window.mini.onState((state) => {
     applyLanguage(state.lang);
     const track = state.track;
     window.miniTrack = Boolean(track);
     $('#title').textContent = track ? track.title : t('nothing');
     $('#artist').textContent = track ? track.artist || 'CleanMusic' : 'CleanMusic';
+    renderLyrics(state.lyric);
     const cover = $('#cover');
     const art = track && track.artwork ? track.artwork : '';
     if (cover.dataset.src !== art) {

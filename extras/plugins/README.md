@@ -135,7 +135,10 @@ Der Server lauscht nur auf `127.0.0.1` und beantwortet nur Anfragen an
 
 Ein echter, musikreaktiver Visualizer für OBS: Die Balken, der Kreis oder die
 Welle folgen dem Spektrum, das CleanMusic gerade analysiert – nicht nur dem
-Play/Pause-Zustand. Die Farben kommen aus dem Cover.
+Play/Pause-Zustand. Die Farben kommen aus dem Cover. Unten links zeigt eine
+kleine Karte Cover, Stilname, aktuelle Songtext-Zeile, die nächste Zeile und
+den Fortschritt; **Titel und Künstler einblenden** ergänzt die Titelzeile.
+Die Karte folgt „Bei Pause ausblenden“ und „Bei Stille ausblenden“.
 
 1. Plugin wie oben hinzufügen und einschalten.
 2. In der Plugin-Karte auf **Visualizer-URL kopieren** klicken

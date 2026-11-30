@@ -16,6 +16,7 @@ const smoke = {
   music: [],
   updater: [],
   external: [],
+  photos: [],
   remote: { state: null },
 };
 
@@ -23,6 +24,52 @@ window.__SMOKE = smoke;
 
 function mediaPreview() {
   return `${base}/preview.wav`;
+}
+
+// F2: zwei Bilder aus einem SAF-Ordner, inklusive Cache-Pfad.
+function photoInfo(added) {
+  const tree = 'content://com.android.externalstorage.documents/tree/primary%3APictures';
+  const info = {
+    ok: true,
+    folder: tree,
+    name: 'Pictures',
+    folders: [
+      {
+        folder: tree,
+        name: 'Pictures',
+        count: 2,
+        expected: 2,
+        missing: false,
+        missingImages: 0,
+      },
+    ],
+    images: [
+      {
+        url: 'file:///data/user/0/de.cleanmusic.mobile/cache/lyrics-images/aa/1.jpg',
+        name: 'a.jpg',
+        folder: tree,
+        folderName: 'Pictures',
+        relative: 'a.jpg',
+      },
+      {
+        url: 'file:///data/user/0/de.cleanmusic.mobile/cache/lyrics-images/aa/2.jpg',
+        name: 'b.jpg',
+        folder: tree,
+        folderName: 'Pictures',
+        relative: 'b.jpg',
+      },
+    ],
+    missing: false,
+    missingImages: 0,
+    expectedImages: 2,
+    limit: 8,
+  };
+  if (added) {
+    info.added = tree;
+    info.addedName = 'Pictures';
+    info.addedCount = 2;
+  }
+  return info;
 }
 
 const httpMock = {
@@ -241,6 +288,28 @@ window.Capacitor = {
         return { started: true };
       },
     },
+    LyricsImages: {
+      async pick() {
+        smoke.photos.push({ method: 'pick' });
+        return photoInfo(true);
+      },
+      async get() {
+        smoke.photos.push({ method: 'get' });
+        return photoInfo(false);
+      },
+      async refresh() {
+        smoke.photos.push({ method: 'refresh' });
+        return photoInfo(false);
+      },
+      async remove() {
+        smoke.photos.push({ method: 'remove' });
+        return { ok: true, folder: '', name: '', folders: [], images: [], missing: false, limit: 8 };
+      },
+      async clear() {
+        smoke.photos.push({ method: 'clear' });
+        return { ok: true, folder: '', name: '', folders: [], images: [], missing: false, limit: 8 };
+      },
+    },
     MediaLibrary: {
       async requestPermission() {
         return { granted: true };
@@ -275,7 +344,12 @@ window.Capacitor = {
     RemoteServer: remoteMock,
   },
   convertFileSrc(uri) {
-    if (String(uri).startsWith('content://')) return mediaPreview();
+    const value = String(uri);
+    if (value.startsWith('content://')) return mediaPreview();
+    // Wie Capacitor: lokale Dateien laufen über den eigenen Server.
+    if (value.startsWith('file://')) {
+      return `http://localhost/_capacitor_file_/${encodeURIComponent(value.replace('file://', ''))}`;
+    }
     return uri;
   },
 };

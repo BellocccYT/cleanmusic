@@ -67,7 +67,7 @@ let player = {
   muted: false,
   at: Date.now(),
   live: false,
-  lyric: { line: 'Wir fahren durch die Nacht', next: 'und lassen alles hinter uns' },
+  lyric: { line: 'Wir fahren durch die Nacht', next: 'und lassen alles hinter uns', index: 7, total: 42 },
   upNext: [
     { title: 'Sterne über Berlin', artist: 'Mira Feld', by: '' },
     { title: 'Kein Zurück', artist: 'Jonas Hale', by: 'Mira' },
@@ -319,7 +319,7 @@ function loadLogic() {
       muted: 'yes',
       favorite: 'yes',
       lyricsOn: true,
-      lyric: { line: 'Zeile', next: 'Nächste' },
+      lyric: { line: 'Zeile', next: 'Nächste', index: 7.6, total: 999999 },
       upNext: Array.from({ length: 10 }, (_, index) => ({
         title: 'Titel ' + index,
         artist: 'Artist',
@@ -339,6 +339,8 @@ function loadLogic() {
     assert.equal(clean.upNext.length, 4);
     assert.equal(clean.upNext[0].cover, '');
     assert.equal(clean.lyric.line, 'Zeile');
+    assert.equal(clean.lyric.index, 8);
+    assert.equal(clean.lyric.total, 100000);
     assert.ok(!JSON.stringify(clean).includes('Users'));
     assert.ok(!JSON.stringify(clean).includes('http'));
     assert.equal(L.letterFor('Nachtfahrt'), 'N');
@@ -440,6 +442,9 @@ function loadLogic() {
     assert.equal(data.capabilities.like, false);
     assert.equal(data.favorite, null);
     assert.equal(data.lyric.line, 'Wir fahren durch die Nacht');
+    assert.equal(data.lyric.next, 'und lassen alles hinter uns');
+    assert.equal(data.lyric.index, 7);
+    assert.equal(data.lyric.total, 42);
     assert.equal(data.upNext.length, 4);
     assert.equal(data.upNext[0].title, 'Sterne über Berlin');
     assert.ok(data.position >= 30);

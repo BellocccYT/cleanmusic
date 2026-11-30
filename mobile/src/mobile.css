@@ -872,3 +872,26 @@ html[data-mobile] #view-local .page > .page-head p {
   font-size: 13px;
 }
 
+/* Eigene Bilder für die Songtexte: Auf Geräten ohne Ordnerwahl (TV, ältere
+ * WebView ohne SAF-Plugin) verschwinden die Einstellungen ganz. */
+html[data-mobile][data-lyrics-photos='0'] [data-ly-photo-pick],
+html[data-mobile][data-lyrics-photos='0'] [data-ly-photo-refresh],
+html[data-mobile][data-lyrics-photos='0'] [data-ly-photo-drop],
+html[data-mobile][data-lyrics-photos='0'] .ly-photo-status,
+html[data-mobile][data-lyrics-photos='0'] [data-ly-tool='photos'] {
+  display: none !important;
+}
+
+/* Zeilen ohne eigene Klasse über ihre Bedienelemente finden. Browser ohne
+ * :has() lassen nur diesen Block fallen. */
+html[data-mobile][data-lyrics-photos='0'] .setting-line:has([data-ly-photo-pick]),
+html[data-mobile][data-lyrics-photos='0'] .setting-line:has([data-ly-photo-interval]),
+html[data-mobile][data-lyrics-photos='0'] label:has(#opt-ly-photos),
+html[data-mobile][data-lyrics-photos='0'] label:has(#opt-ly-photo-random),
+html[data-mobile][data-lyrics-photos='0'] label:has(#opt-ly-photo-fade),
+html[data-mobile][data-lyrics-photos='0'] label:has(#opt-ly-photo-dim),
+html[data-mobile][data-lyrics-photos='0'] label:has(#opt-ly-photo-blur),
+html[data-mobile][data-lyrics-photos='0'] label:has(#opt-ly-photo-kenburns) {
+  display: none !important;
+}
+

@@ -232,12 +232,24 @@ async function main() {
       button.click();
       await new Promise((resolve) => setTimeout(resolve, 300));
       const panel = document.querySelector('#queue-panel');
-      const result = { open: !panel.hidden, rows: panel.querySelectorAll('.queue-row').length };
+      const now = panel.querySelector('.queue-now-card strong');
+      const result = {
+        open: !panel.hidden,
+        rows: panel.querySelectorAll('.queue-row').length,
+        now: now ? now.textContent.trim() : '',
+        empty: Boolean(panel.querySelector('.queue-empty'))
+      };
       button.click();
       return result;
     })()
   `);
-  ok('Handy: Warteschlange öffnet mit Titeln', queueUi.open && queueUi.rows >= 1, queueUi);
+  // Ein Suchtreffer spielt allein (2.0): die Warteschlange zeigt dann die
+  // Jetzt-läuft-Karte, aber keine kommenden Zeilen.
+  ok(
+    'Handy: Warteschlange öffnet mit Titeln',
+    queueUi.open && (queueUi.rows >= 1 || /Smoke/.test(queueUi.now)),
+    queueUi
+  );
 
   // Radio über den Radio-Bereich
   const radio = await phone.webContents.executeJavaScript(`
@@ -276,6 +288,57 @@ async function main() {
     })()
   `);
   ok('Lokale Musik: Mediathek liefert Dateien', Boolean(library && library.files > 0 && library.url), library);
+
+  // Eigene Bilder für die Songtexte: SAF-Ordnerwahl, persistente Liste und
+  // Cache-URLs (F2/F3). Der Plugin-Mock liefert zwei Bilder.
+  const photos = await phone.webContents.executeJavaScript(`
+    (async () => {
+      const caps = window.cm.capabilities || {};
+      const picked = await window.cm.lyricsImagesPick();
+      const got = await window.cm.lyricsImagesGet();
+      const refreshed = await window.cm.lyricsImagesRefresh();
+      const images = (picked && picked.images) || [];
+      return {
+        cap: caps.lyricsPhotos === true,
+        attr: document.documentElement.dataset.lyricsPhotos,
+        picked: images.length,
+        converted: images.length > 0 && images.every((image) => image.url.startsWith('http://localhost/_capacitor_file_/')),
+        folders: picked && picked.folders ? picked.folders.length : 0,
+        got: got && got.images ? got.images.length : 0,
+        refreshed: refreshed && refreshed.images ? refreshed.images.length : 0,
+        calls: window.__SMOKE.photos.map((call) => call.method)
+      };
+    })()
+  `);
+  ok(
+    'Songtext-Bilder: Fähigkeit und SAF-Ordnerwahl',
+    photos.cap && photos.attr === '1' && photos.picked === 2 && photos.converted && photos.folders === 1,
+    photos
+  );
+  ok(
+    'Songtext-Bilder: Liste und Aktualisieren liefern Cache-URLs',
+    photos.got === 2 && photos.refreshed === 2 && photos.calls.includes('get') && photos.calls.includes('refresh'),
+    photos
+  );
+
+  const photosUi = await phone.webContents.executeJavaScript(`
+    (async () => {
+      if (window.CleanMusic && typeof window.CleanMusic.openSettings === 'function') {
+        window.CleanMusic.openSettings('playback');
+      }
+      await new Promise((resolve) => setTimeout(resolve, 350));
+      const pick = document.querySelector('[data-ly-photo-pick]');
+      const before = Boolean(pick) && getComputedStyle(pick).display !== 'none';
+      document.documentElement.dataset.lyricsPhotos = '0';
+      const hidden = !pick || getComputedStyle(pick).display === 'none';
+      document.documentElement.dataset.lyricsPhotos = '1';
+      if (window.CleanMusic && typeof window.CleanMusic.showView === 'function') {
+        window.CleanMusic.showView('home');
+      }
+      return { before, hidden };
+    })()
+  `);
+  ok('Songtext-Bilder: Einstellungen verschwinden ohne Fähigkeit', photosUi.before && photosUi.hidden, photosUi);
 
   // Deep Link in die offizielle App
   const intent = await phone.webContents.executeJavaScript(`
@@ -345,6 +408,7 @@ async function main() {
     remote: window.CMTv ? { enabled: window.CMTv.state.remote.enabled, qr: Boolean(window.CMTv.state.remote.qr), error: window.CMTv.state.remote.error } : null,
     startError: window.__TV_START_ERROR || null,
     plugin: Boolean(window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.RemoteServer),
+    photos: Boolean(window.cm && window.cm.capabilities && window.cm.capabilities.lyricsPhotos),
     cmRemote: Boolean(window.cm && window.cm.tvRemote),
     nav: Array.from(document.querySelectorAll('.tv-nav-item')).map((item) => item.dataset.tvView),
     minFont: (() => {
@@ -358,6 +422,7 @@ async function main() {
   ok('TV: app.js nicht geladen', !tvInfo.appLoaded && !tvInfo.scripts.some((src) => /app\\.js/.test(src || '')), tvInfo.scripts);
   ok('TV: kein Cutter, keine Downloads, keine lokale Musik', !tvInfo.cutter && !tvInfo.downloads && !tvInfo.local, tvInfo);
   ok('TV: alle Hauptbereiche vorhanden', tvInfo.nav.join(',') === 'home,mixes,radio,charts,favorites,party,queue', tvInfo.nav);
+  ok('TV: keine eigenen Songtext-Bilder', tvInfo.photos === false, tvInfo.photos);
   ok('TV: Schrift mindestens 24 px', tvInfo.minFont >= 24, tvInfo.minFont);
   ok('TV: QR-Code für die Steuerung sichtbar', tvInfo.qr, tvInfo);
   ok('TV: Theme, Hintergrund, Plattenspieler erreichbar', tvInfo.look, tvInfo);

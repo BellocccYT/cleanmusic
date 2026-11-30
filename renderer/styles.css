@@ -6542,6 +6542,15 @@ html[data-layout='simple'] .advanced-only {
   gap: 8px 14px;
   align-items: center;
 }
+.ly-photo-status {
+  margin: -4px 0 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.ly-photo-status.is-empty {
+  opacity: 0.7;
+  font-style: italic;
+}
 #btn-lyrics:focus:not(:focus-visible),
 #fs-lyrics-btn:focus:not(:focus-visible) {
   outline: none;
@@ -8113,3 +8122,267 @@ html[data-nav='top'] { --topbar-h: 60px; }
 .cmd-item .hint { margin-left: auto; color: var(--muted-2); font-size: 10.5px; white-space: nowrap; }
 .cmd-empty { padding: 22px; text-align: center; color: var(--muted); font-size: 13px; }
 .cmd-foot { display: flex; gap: 16px; padding: 9px 14px; border-top: 1px solid var(--border-soft); color: var(--muted-2); font-size: 11px; }
+
+/* ------------------------------------------------------------------ *
+ * Songtext-Engine (2.7.0): Wort-Karaoke, Sync-Editor, Versionen
+ * ------------------------------------------------------------------ */
+.fs-lyrics p .ly-w {
+  opacity: 0.55;
+  transition: opacity 0.18s ease, color 0.18s ease, text-shadow 0.18s ease;
+}
+.fs-lyrics p .ly-w.sung {
+  opacity: 1;
+}
+.fs-lyrics p .ly-w.now {
+  opacity: 1;
+  color: rgb(var(--fs-a));
+  text-shadow: 0 0 14px rgba(var(--fs-a), 0.55);
+}
+.fs-lyrics p.on .ly-w {
+  opacity: 0.72;
+}
+.fs-lyrics p.on .ly-w.sung,
+.fs-lyrics p.on .ly-w.now {
+  opacity: 1;
+}
+.fs-lyrics p .ly-w.now {
+  background-image: linear-gradient(90deg, rgba(var(--fs-a), 0.28), rgba(var(--fs-a), 0.28));
+  background-size: calc(var(--kw, 0) * 100%) 100%;
+  background-repeat: no-repeat;
+  border-radius: 3px;
+}
+
+/* C4: sync editor */
+.ly-sync {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+  padding: 4px 2px 10px;
+}
+.ly-sync-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+.ly-sync-head small {
+  display: block;
+  max-width: 48ch;
+  margin-top: 3px;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 12px;
+  font-weight: 500;
+}
+.ly-sync-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ly-sync-actions button,
+.ly-sync-time,
+.ly-sync-nudge {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  color: rgba(255, 255, 255, 0.86);
+  background: rgba(255, 255, 255, 0.09);
+}
+.ly-sync-actions button:hover,
+.ly-sync-time:hover,
+.ly-sync-nudge:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+.ly-sync-actions button[disabled] {
+  opacity: 0.4;
+  pointer-events: none;
+}
+.ly-sync-now {
+  margin: 0;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 12px !important;
+  font-variant-numeric: tabular-nums;
+}
+.ly-sync-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 42vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.ly-sync-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 8px;
+  align-items: center;
+  padding: 4px 6px;
+  border-radius: 8px;
+}
+.ly-sync-row:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+.ly-sync-row.now {
+  background: rgba(var(--fs-a), 0.12);
+}
+.ly-sync-row.selected {
+  outline: 1px solid rgba(var(--fs-a), 0.55);
+}
+.ly-sync-time {
+  font-variant-numeric: tabular-nums;
+  color: rgb(var(--fs-a));
+}
+.ly-sync-text {
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.ly-sync-w {
+  cursor: pointer;
+  border-radius: 3px;
+  padding: 0 1px;
+}
+.ly-sync-w:hover {
+  background: rgba(var(--fs-a), 0.3);
+}
+.ly-sync-row .ly-sync-nudge {
+  padding: 2px 7px;
+  font-size: 11px;
+}
+
+/* C5: versions panel */
+#lyrics-versions {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(2, 5, 9, 0.62);
+  backdrop-filter: blur(6px);
+}
+#lyrics-versions[hidden] {
+  display: none;
+}
+.ly-version-card {
+  width: min(560px, 94vw);
+  max-height: min(78vh, 680px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+  border-radius: 16px;
+  background: rgba(14, 18, 24, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.5);
+  color: #fff;
+  text-align: left;
+}
+.ly-version-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+.ly-version-head small {
+  display: block;
+  margin-top: 3px;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 12px;
+}
+.ly-version-search {
+  display: flex;
+  gap: 8px;
+}
+.ly-version-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+}
+.ly-version-search button {
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: rgb(var(--fs-a, 236, 72, 153));
+  color: #06121a;
+  font-weight: 700;
+}
+.ly-version-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+}
+.ly-version-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 10px;
+  text-align: left;
+  color: #fff;
+}
+.ly-version-row:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+.ly-version-row.is-active {
+  background: rgba(var(--fs-a), 0.16);
+  outline: 1px solid rgba(var(--fs-a), 0.5);
+}
+.ly-version-row span {
+  min-width: 0;
+}
+.ly-version-row strong,
+.ly-version-row small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ly-version-row small {
+  margin-top: 2px;
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 12px;
+}
+.ly-version-meta {
+  flex: none;
+  text-align: right;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.7);
+}
+.ly-version-meta em {
+  display: block;
+  margin-top: 2px;
+  font-style: normal;
+  font-size: 10.5px;
+  color: rgba(255, 255, 255, 0.45);
+}
+@media (prefers-reduced-motion: reduce) {
+  .fs-lyrics p .ly-w {
+    transition: none;
+  }
+}
+/* C1: the word being sung, in every motion style. */
+.ls-w.ls-word-now {
+  text-decoration: underline;
+  text-decoration-thickness: 0.06em;
+  text-underline-offset: 0.12em;
+  text-shadow: 0 0 0.28em currentColor;
+}
+.ls-w.ls-word-now {
+  filter: brightness(1.18);
+}
+.fs-lyrics.ly-sync-on {
+  max-height: 58vh;
+  -webkit-mask-image: none;
+  mask-image: none;
+  padding: 2px 0 8px;
+}

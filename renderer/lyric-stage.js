@@ -55,6 +55,9 @@ window.CMLyricStage = (function () {
 
   let run = null;
   let offsetCache = { lines: null, style: '', offsets: [] };
+  // E1: the smoke window is invisible by design. Measuring mode lets the loop
+  // run there without changing the normal "nothing is drawn while hidden" rule.
+  let measuring = false;
 
   const lv = () => window.CMLyricVideo;
   const esc = (value) =>
@@ -78,9 +81,10 @@ window.CMLyricStage = (function () {
     return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   }
 
-  // Hidden fullscreen player or lyrics box: nothing to draw.
+  // Hidden fullscreen player or lyrics box: nothing to draw. The smoke test
+  // switches `measuring` on for its own invisible window.
   function stageVisible(stage) {
-    return !document.hidden && stage.isConnected && !stage.closest('[hidden]');
+    return (measuring || !document.hidden) && stage.isConnected && !stage.closest('[hidden]');
   }
 
   function setWatch(r, on) {
@@ -112,7 +116,16 @@ window.CMLyricStage = (function () {
 
   /**
    * opts: { style, lines, index, time: () => seconds, colors: ['#hex', '#hex'] | null,
-   *         artwork, title, size: 's'|'m'|'l'|'xl', heart: boolean (Kino heart, opt-in) }
+   *         artwork, title, artist, album, playlist, size: 's'|'m'|'l'|'xl',
+   *         heart: boolean (Kino heart, opt-in),
+   *         photos: [url | { url, relative, folderName, … }], photosOn: boolean,
+   *         photoMode: back|side|slot|frame|split|none|auto,
+   *         photoInterval: line|frame|seconds, photoRandom, photoFade, photoDim,
+   *         photoBlur, photoKenBurns, photoFocus, photoContext (own image folder,
+   *         2.6.3; placement and frames 2.7),
+   *         preview: boolean (menu preview, never reads the audio analysis),
+   *         intensity: 0.5…1.5, density: 0.6…1.6, tone: 'auto'|'light'|'dark',
+   *         effects: boolean (false hides decorative aria-hidden layers) }
    */
   function render(stage, opts) {
     const LV = lv();
@@ -132,6 +145,10 @@ window.CMLyricStage = (function () {
         chunks: [],
         chunkIndex: -1,
         lineKey: '',
+        photoKey: '',
+        photoSlot: -1,
+        stamps: [],
+        lastFrame: 0,
         dark: false,
         lastFlip: 0,
         portrait: null,
@@ -149,11 +166,27 @@ window.CMLyricStage = (function () {
     r.opts = opts;
     r.reduced = reducedMotion();
     r.scale = SIZE_SCALE[opts.size] || 1;
+    r.preview = opts.preview === true;
+    r.intensity = Math.max(0.5, Math.min(1.5, Number(opts.intensity) || 1));
+    r.density = Math.max(0.6, Math.min(1.6, Number(opts.density) || 1));
+    r.tone = ['light', 'dark'].includes(opts.tone) ? opts.tone : 'auto';
     stage.classList.toggle('ls-reduced', r.reduced);
+    stage.classList.toggle('ls-preview', r.preview);
+    stage.classList.toggle('ls-plain', opts.effects === false);
+    if (r.tone === 'auto') delete stage.dataset.tone;
+    else stage.dataset.tone = r.tone;
     ensureFonts(style);
+    // A new photo folder (or switching the photos on/off) rebuilds the frame,
+    // so diary/news pick the new slot picture straight away.
+    const photoKey = photosKey(r);
+    if (photoKey !== r.photoKey) {
+      r.photoKey = photoKey;
+      r.lineKey = '';
+    }
     if (style === 'lyricvideo') renderStacked(r);
     else prepareLine(r);
     renderCast(r);
+    renderPhotos(r);
     schedule(r);
   }
 
@@ -197,8 +230,18 @@ window.CMLyricStage = (function () {
   }
 
   function frame(r, now) {
+    // E1 (2.6.3): keep the last ~180 drawn frames for the performance report.
+    // A hidden window or reduced motion is not representative, so it does not
+    // count. Saver stays in: it has its own (lower) hint threshold.
+    if (!r.reduced && !r.preview && (!document.hidden || measuring)) {
+      r.lastFrame = now;
+      r.stamps.push(now);
+      if (r.stamps.length > 180) r.stamps.splice(0, r.stamps.length - 180);
+    }
     const viz = window.CMVisualizer;
-    const wantsAudio = !r.reduced;
+    // A menu preview never touches the real audio analysis: it keeps its own
+    // gentle pulse, so opening the picker cannot wake or redirect the player.
+    const wantsAudio = !r.reduced && !r.preview;
     setWatch(r, wantsAudio);
     let bands = null;
     if (viz && wantsAudio) {
@@ -209,18 +252,47 @@ window.CMLyricStage = (function () {
         bands = null;
       }
     }
-    if (!r.reduced && viz) {
+    if (r.preview) {
+      const time = currentTime(r);
+      r.beat = 0.25 + 0.75 * Math.pow(0.5 + 0.5 * Math.sin(time * 3.1), 3);
+      r.stage.style.setProperty('--ls-beat', (r.beat * r.intensity).toFixed(3));
+    } else if (!r.reduced && viz) {
       const level = viz.level ? viz.level() : 0;
       r.beat += (Math.min(1, level * 1.4) - r.beat) * 0.35;
-      r.stage.style.setProperty('--ls-beat', r.beat.toFixed(3));
+      r.stage.style.setProperty('--ls-beat', (r.beat * r.intensity).toFixed(3));
       if (r.style === 'lyricvideo') pulseStacked(r, now, viz);
     }
     if (r.style !== 'lyricvideo') {
       const index = lv().activeChunk(r.chunks, currentTime(r));
       if (index !== r.chunkIndex) showChunk(r, index);
     }
-    if (r.style === 'cinema' && !r.reduced) drawSpectrum(r, bands);
+    // Timed / per-frame photo changes happen without a new lyric line.
+    if (r.opts && r.opts.photosOn === true) {
+      const slot = photoSlot(r);
+      if (slot !== r.photoSlot) renderPhotos(r);
+    }
+    if (r.style === 'cinema' && !r.reduced && !r.preview) drawSpectrum(r, bands);
     if (r.style === 'glitch') updateGlitchHud(r);
+    paintStageWords(r);
+  }
+
+  // C1: mark the word that is being sung right now. Every style renders its
+  // words with the shared `.ls-w` class; showChunk()/renderStacked() write the
+  // time onto the node, this pass only moves the "now" class (no re-render).
+  function paintStageWords(r) {
+    const nodes = r.stage.querySelectorAll('.ls-w[data-lw-time]');
+    if (!nodes.length) return;
+    const now = currentTime(r);
+    let active = null;
+    let best = -Infinity;
+    nodes.forEach((node) => {
+      const time = Number(node.dataset.lwTime);
+      if (Number.isFinite(time) && time <= now + 0.01 && time >= best) {
+        best = time;
+        active = node;
+      }
+    });
+    nodes.forEach((node) => node.classList.toggle('ls-word-now', node === active));
   }
 
   function currentTime(r) {
@@ -365,6 +437,47 @@ window.CMLyricStage = (function () {
           <i class="lfi-seam"></i>
         </div>
         <div class="ls-frames"></div>`;
+    } else if (style === 'warp') {
+      const seed = seedOf(`warp:${(r.opts && r.opts.title) || ''}`);
+      const stars = lv()
+        .starField(seed, 64)
+        .map(
+          (s) =>
+            `<i class="lwp-star lwp-tone-${s.tone}" style="--x:${s.x}vmax;--y:${s.y}vmax;--s:${s.size}rem;--t:${s.dur}s;--dl:${s.delay}s"></i>`
+        )
+        .join('');
+      stage.innerHTML = `
+        <div class="lwp-sky" aria-hidden="true"></div>
+        <div class="lwp-nebula" aria-hidden="true"></div>
+        <div class="lwp-stars" aria-hidden="true">${stars}</div>
+        <div class="lwp-planet" aria-hidden="true"><i></i></div>
+        <div class="ls-frames"></div>`;
+    } else if (style === 'vinyl') {
+      const art = r.opts && r.opts.artwork ? `<img src="${esc(r.opts.artwork)}" alt="" loading="lazy" />` : '';
+      stage.innerHTML = `
+        <div class="lvn-room" aria-hidden="true"></div>
+        <div class="ls-frames"></div>
+        <div class="lvn-table" aria-hidden="true">
+          <div class="lvn-deck">
+            <i class="lvn-disc"><i class="lvn-grooves"></i><i class="lvn-label">${art}<i class="lvn-hole"></i></i><i class="lvn-sheen"></i></i>
+            <i class="lvn-strobe"></i>
+            <i class="lvn-arm"><i class="lvn-head"></i></i>
+          </div>
+        </div>`;
+    } else if (style === 'confetti') {
+      const seed = seedOf(`confetti:${(r.opts && r.opts.title) || ''}`);
+      const pieces = lv()
+        .confettiField(seed, 28)
+        .map(
+          (piece) =>
+            `<i class="lcf-piece lcf-tone-${piece.tone}${piece.tall ? ' lcf-tall' : ''}" style="--x:${piece.x}%;--dl:${piece.delay}s;--t:${piece.dur}s;--dr:${piece.drift}vw;--sp:${piece.spin}deg;--s:${piece.size}vmin"></i>`
+        )
+        .join('');
+      stage.innerHTML = `
+        <div class="lcf-sky" aria-hidden="true"></div>
+        <div class="lcf-glow" aria-hidden="true"></div>
+        <div class="lcf-pieces" aria-hidden="true">${pieces}</div>
+        <div class="ls-frames"></div>`;
     } else {
       // cards (and any future plain stage)
       stage.innerHTML = '<div class="ls-frames"></div>';
@@ -452,6 +565,244 @@ window.CMLyricStage = (function () {
     return true;
   }
 
+  /* --- Own photo folder (2.6.3, placement & frames 2.7) -------------------- */
+
+  // Frame kinds for photoMode 'frame'. The style decides when it fits, else a
+  // deterministic kind per title/line keeps a folder varied.
+  const PHOTO_FRAME_KINDS = ['polaroid', 'film', 'tape', 'rip', 'round'];
+  const PHOTO_STYLE_FRAMES = {
+    poster: 'polaroid',
+    collage: 'tape',
+    comic: 'rip',
+    story: 'round',
+    cinema: 'film',
+  };
+
+  // Backdrop, side panel, built-in slot, framed picture, split stage or none.
+  // core/lyricvideo.js owns the per-style defaults (and friendly aliases).
+  function photoMode(style, requested) {
+    const LV = lv();
+    return LV && LV.photoMode ? LV.photoMode(style, requested) : 'back';
+  }
+
+  // Photos may be plain URLs (2.6.3) or objects from the folder scanner:
+  // { url, relative, folderName, … }. Objects enable A5 grouping by
+  // artist/album/playlist without flattening the folder structure.
+  function photoItems(r) {
+    const raw = r && r.opts && Array.isArray(r.opts.photos) ? r.opts.photos : [];
+    const out = [];
+    for (const item of raw) {
+      if (typeof item === 'string') {
+        if (item) out.push({ url: item });
+        continue;
+      }
+      if (item && typeof item === 'object' && typeof item.url === 'string' && item.url) out.push(item);
+    }
+    return out;
+  }
+
+  function photosKey(r) {
+    if (!r || !r.opts || r.opts.photosOn !== true) return '';
+    const list = photoItems(r);
+    if (!list.length) return '';
+    let hash = 2166136261;
+    const value = list.map((item) => `${item.url}|${item.relative || item.group || ''}`).join('|');
+    for (let i = 0; i < value.length; i += 1) hash = Math.imul(hash ^ value.charCodeAt(i), 16777619);
+    return `${list.length}:${hash >>> 0}`;
+  }
+
+  function photoNumber(value, fallback, min, max) {
+    const n = Number(value);
+    return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : fallback;
+  }
+
+  function applyPhotoVars(r) {
+    const opts = r.opts || {};
+    const fade = photoNumber(opts.photoFade, 0.9, 0, 5);
+    const dim = photoNumber(opts.photoDim, 28, 0, 80);
+    const blur = photoNumber(opts.photoBlur, 0, 0, 12);
+    r.stage.style.setProperty('--ls-photo-fade', `${fade}s`);
+    r.stage.style.setProperty('--ls-photo-dim', String(dim / 100));
+    r.stage.style.setProperty('--ls-photo-blur', `${blur}px`);
+    r.stage.classList.toggle('ls-photo-static', opts.photoKenBurns === false);
+  }
+
+  // Interval: line (default), lyric frame/chunk, or a number of seconds. The
+  // returned slot is stable, so a redraw never shuffles the picture.
+  function photoSlot(r) {
+    const raw = String((r.opts && r.opts.photoInterval) == null ? 'line' : r.opts.photoInterval)
+      .trim()
+      .toLowerCase();
+    const line = Math.max(0, Number(r.opts && r.opts.index) || 0);
+    if (raw === 'frame' || raw === 'chunk') {
+      return line * 1000 + Math.max(0, Number(r.chunkIndex) || 0);
+    }
+    const seconds = Number(raw);
+    if (Number.isFinite(seconds) && seconds > 0) return Math.max(0, Math.floor(currentTime(r) / seconds));
+    return line;
+  }
+
+  function photoContext(r) {
+    const opts = r.opts || {};
+    if (opts.photoContext && typeof opts.photoContext === 'object') return opts.photoContext;
+    if (opts.artist || opts.album || opts.playlist) {
+      return { artist: opts.artist, album: opts.album, playlist: opts.playlist };
+    }
+    return null;
+  }
+
+  // The image for the current slot: stable per title/folder, moves on with
+  // the chosen interval; prefers photos from the matching context (A5).
+  function currentPhotoInfo(r) {
+    if (!r || !r.opts || r.opts.photosOn !== true) return null;
+    const items = photoItems(r);
+    if (!items.length) return null;
+    const url = lv().photoPick(items, photoSlot(r), String(r.opts.title || ''), 1, {
+      random: r.opts.photoRandom === true,
+      context: photoContext(r),
+    });
+    if (!url) return null;
+    const item = items.find((entry) => entry.url === url) || { url };
+    return { url, item };
+  }
+
+  function currentPhoto(r) {
+    const info = currentPhotoInfo(r);
+    return info ? info.url : '';
+  }
+
+  // Only diary/news use the built-in slot; an explicit back/none/frame choice
+  // must not leave a second picture in their paper layout.
+  function photoSlotActive(r) {
+    return Boolean(
+      r && r.opts && r.opts.photosOn === true && photoMode(r.style, r.opts.photoMode) === 'slot'
+    );
+  }
+
+  function photoFocus(r, item) {
+    const raw = String((item && item.focus) || (r.opts && r.opts.photoFocus) || 'center')
+      .trim()
+      .toLowerCase();
+    const spots = {
+      top: '50% 16%',
+      upper: '50% 24%',
+      center: '50% 50%',
+      middle: '50% 50%',
+      bottom: '50% 84%',
+      lower: '50% 76%',
+      left: '18% 50%',
+      right: '82% 50%',
+    };
+    return spots[raw] || '50% 50%';
+  }
+
+  function photoFrameKind(r, mode) {
+    if (mode !== 'frame') return '';
+    const requested = String((r.opts && r.opts.photoMode) || '')
+      .trim()
+      .toLowerCase();
+    if (PHOTO_FRAME_KINDS.includes(requested)) return requested;
+    if (PHOTO_STYLE_FRAMES[r.style]) return PHOTO_STYLE_FRAMES[r.style];
+    const seed = `${(r.opts && r.opts.title) || ''}|${(r.opts && r.opts.index) || 0}`;
+    return PHOTO_FRAME_KINDS[lv().hashText(seed) % PHOTO_FRAME_KINDS.length];
+  }
+
+  function photoLayer(r, active) {
+    let layer = r.stage.querySelector('.ls-photos');
+    if (!active) {
+      if (layer) layer.remove();
+      return null;
+    }
+    if (!layer) {
+      layer = document.createElement('div');
+      layer.className = 'ls-photos';
+      layer.setAttribute('aria-hidden', 'true');
+      r.stage.insertBefore(layer, r.stage.firstChild);
+    }
+    let windowEl = layer.querySelector('.ls-photo-window');
+    if (!windowEl) {
+      windowEl = document.createElement('div');
+      windowEl.className = 'ls-photo-window';
+      layer.appendChild(windowEl);
+    }
+    return layer;
+  }
+
+  function setPhotoCaption(layer, r, kind) {
+    let caption = layer.querySelector('.ls-photo-caption');
+    if (kind !== 'polaroid') {
+      if (caption) caption.remove();
+      return;
+    }
+    if (!caption) {
+      caption = document.createElement('span');
+      caption.className = 'ls-photo-caption';
+      layer.appendChild(caption);
+    }
+    const text = String((r.opts && (r.opts.artist || r.opts.title)) || '').trim();
+    caption.textContent = text.slice(0, 64);
+  }
+
+  function renderPhotos(r) {
+    if (!r || !r.stage) return;
+    applyPhotoVars(r);
+    const opts = r.opts || {};
+    const mode = photoMode(r.style, opts.photoMode);
+    const items = opts.photosOn === true ? photoItems(r) : [];
+    const has = items.length > 0;
+    const active = has && mode !== 'slot' && mode !== 'none';
+    const inSlot = has && mode === 'slot';
+    r.stage.classList.toggle('ls-has-photos', active);
+    r.stage.classList.toggle('ls-has-photos-slot', inSlot);
+    r.stage.dataset.photoMode = has ? mode : 'none';
+    r.photoSlot = photoSlot(r);
+    const layer = photoLayer(r, active);
+    if (!layer) return;
+    const kind = photoFrameKind(r, mode);
+    layer.className = `ls-photos ls-photos-${mode}${kind ? ` ls-photo-frame-${kind}` : ''}`;
+    setPhotoCaption(layer, r, kind);
+    const info = currentPhotoInfo(r);
+    if (!info) {
+      layer.remove();
+      return;
+    }
+    layer.style.setProperty('--ls-photo-focus', photoFocus(r, info.item));
+    if (layer.dataset.src === info.url) return;
+    layer.dataset.src = info.url;
+    const windowEl = layer.querySelector('.ls-photo-window');
+    if (!windowEl) return;
+    const old = windowEl.querySelector('img.is-on');
+    const img = document.createElement('img');
+    img.className = 'ls-photo';
+    img.alt = '';
+    img.draggable = false;
+    img.decoding = 'async';
+    img.src = info.url;
+    const show = () => {
+      img.classList.add('is-on');
+      if (old) old.classList.remove('is-on');
+    };
+    if (img.complete) show();
+    else img.addEventListener('load', show, { once: true });
+    img.addEventListener(
+      'error',
+      () => {
+        img.remove();
+        if (layer.dataset.src === info.url) delete layer.dataset.src;
+      },
+      { once: true }
+    );
+    windowEl.appendChild(img);
+    const fade = photoNumber(opts.photoFade, 0.9, 0, 5);
+    setTimeout(() => {
+      if (!layer.isConnected) return;
+      if (!img.classList.contains('is-on') && img.complete) img.classList.add('is-on');
+      layer.querySelectorAll('img').forEach((el) => {
+        if (el !== img && !el.classList.contains('is-on')) el.remove();
+      });
+    }, Math.max(1200, fade * 1000 + 300));
+  }
+
   // Minimal HUD timecode, only once a second (no flicker).
   function updateGlitchHud(r) {
     const el = r.stage.querySelector('.lg-time');
@@ -466,9 +817,58 @@ window.CMLyricStage = (function () {
 
   /* --- Frame styles (poster, brush, cinema) ------------------------------------ */
 
-  function offsetsFor(lines, style) {
-    if (offsetCache.lines !== lines || offsetCache.style !== style) {
-      offsetCache = { lines, style, offsets: lv().frameOffsets(lines, style) };
+  // B4: word density. 1 = the style's own chunking, < 1 merges neighbouring
+  // frames, > 1 splits a frame at word boundaries (times come from wordTimes).
+  function densityChunks(chunks, factor) {
+    const list = Array.isArray(chunks) ? chunks : [];
+    const density = Math.max(0.6, Math.min(1.6, Number(factor) || 1));
+    if (density === 1 || list.length < 2) return list;
+    if (density < 1) {
+      const size = Math.max(2, Math.ceil(1 / density));
+      const out = [];
+      for (let at = 0; at < list.length; at += size) {
+        const group = list.slice(at, at + size);
+        const words = group.flatMap((chunk) => chunk.words || []);
+        out.push({ start: group[0].start, end: group[group.length - 1].end, words });
+      }
+      return out;
+    }
+    const parts = Math.max(2, Math.round(density));
+    const out = [];
+    list.forEach((chunk) => {
+      const words = Array.isArray(chunk.words) ? chunk.words : [];
+      if (words.length < 2) {
+        out.push(chunk);
+        return;
+      }
+      const count = Math.min(parts, words.length);
+      for (let part = 0; part < count; part += 1) {
+        const from = Math.floor((part * words.length) / count);
+        const to = Math.floor(((part + 1) * words.length) / count);
+        const slice = words.slice(from, to);
+        if (!slice.length) continue;
+        const start = Math.max(chunk.start, Number(slice[0].time) || chunk.start);
+        const nextWord = part + 1 < count ? words[Math.floor(((part + 1) * words.length) / count)] : null;
+        const end = nextWord ? Math.max(start + 0.05, Number(nextWord.time) || chunk.end) : chunk.end;
+        out.push({ start, end, words: slice });
+      }
+    });
+    return out;
+  }
+
+  function offsetsFor(lines, style, density) {
+    const value = Math.max(0.6, Math.min(1.6, Number(density) || 1));
+    if (offsetCache.lines !== lines || offsetCache.style !== style || offsetCache.density !== value) {
+      const list = Array.isArray(lines) ? lines : [];
+      const offsets = [];
+      let total = 0;
+      list.forEach((line, index) => {
+        offsets.push(total);
+        const next = list[index + 1];
+        total += densityChunks(lv().chunkLine(line, next ? next.time : undefined, style), value).length;
+      });
+      offsets.push(total);
+      offsetCache = { lines, style, density: value, offsets };
     }
     return offsetCache.offsets;
   }
@@ -486,15 +886,15 @@ window.CMLyricStage = (function () {
   function prepareLine(r) {
     const LV = lv();
     const { line, next, intro } = lineAt(r);
-    const lineKey = `${r.opts.index}|${line.time}|${line.text}`;
+    const lineKey = `${r.opts.index}|${line.time}|${line.text}|${r.density}`;
     const colors = r.opts.colors;
     const colorKey = Array.isArray(colors) ? colors.join(',') : '';
     if (lineKey === r.lineKey && colorKey === r.colorKey) return;
     r.lineKey = lineKey;
     r.colorKey = colorKey;
     r.lineText = String(line.text || '');
-    r.chunks = LV.chunkLine(line, next ? next.time : undefined, r.style);
-    const offsets = offsetsFor(r.opts.lines, r.style);
+    r.chunks = densityChunks(LV.chunkLine(line, next ? next.time : undefined, r.style), r.density);
+    const offsets = offsetsFor(r.opts.lines, r.style, r.density);
     r.frameBase = intro ? 0 : offsets[Math.max(0, r.opts.index)] || 0;
     r.lineEnd = next ? Number(next.time) : Number(line.time) + 4;
     const { stage } = r;
@@ -643,6 +1043,21 @@ window.CMLyricStage = (function () {
       ['bg', 'fire0', 'fire1', 'fire2', 'ice0', 'ice1', 'ice2', 'fg', 'key', 'ink', 'ember', 'seam'].forEach((name) =>
         stage.style.setProperty(`--lfi-${name}`, c[name])
       );
+    } else if (r.style === 'warp') {
+      const c = LV.warpColors(colors);
+      ['bg', 'fog', 'star', 'beam', 'ring', 'fg', 'key'].forEach((name) => stage.style.setProperty(`--lwp-${name}`, c[name]));
+    } else if (r.style === 'vinyl') {
+      const c = LV.vinylColors(colors);
+      ['bg', 'disc', 'groove', 'label', 'labelText', 'arm', 'fg', 'key', 'ring'].forEach((name) =>
+        stage.style.setProperty(`--lvn-${name}`, c[name])
+      );
+    } else if (r.style === 'confetti') {
+      const c = LV.confettiColors(colors);
+      stage.style.setProperty('--lcf-bg', c.bg);
+      stage.style.setProperty('--lcf-bg-2', c.bg2);
+      stage.style.setProperty('--lcf-fg', c.fg);
+      stage.style.setProperty('--lcf-key', c.key);
+      c.pieces.forEach((piece, i) => stage.style.setProperty(`--lcf-p${i}`, piece));
     }
     r.chunkIndex = -1;
     showChunk(r, LV.activeChunk(r.chunks, currentTime(r)));
@@ -679,6 +1094,9 @@ window.CMLyricStage = (function () {
     else if (r.style === 'concert') el = concertEl(r, chunk, seed, delayOf);
     else if (r.style === 'swiss') el = swissEl(r, chunk, seed, delayOf);
     else if (r.style === 'inferno') el = infernoEl(r, chunk, seed, delayOf);
+    else if (r.style === 'warp') el = warpEl(r, chunk, seed, delayOf);
+    else if (r.style === 'vinyl') el = vinylEl(r, chunk, seed, delayOf);
+    else if (r.style === 'confetti') el = confettiEl(r, chunk, seed, delayOf);
     else el = tunnelEl(r, chunk, seed, delayOf);
     if (r.style === 'cinema' && !r.reduced) {
       host.querySelectorAll('.lc-frame:not(.lc-out)').forEach((old) => {
@@ -689,7 +1107,24 @@ window.CMLyricStage = (function () {
     } else {
       host.replaceChildren(el);
     }
+    markWordTimes(el, chunk);
     fitFrame(r, el);
+  }
+
+  // C1: attach each rendered word's timestamp. Words are matched by text first
+  // (some styles reorder them), the rest in DOM order.
+  function markWordTimes(el, chunk) {
+    const words = Array.isArray(chunk && chunk.words) ? chunk.words : [];
+    if (!words.length) return;
+    const pool = words.map((word) => ({ text: String(word.text || ''), time: Number(word.time) || 0, used: false }));
+    el.querySelectorAll('.ls-w').forEach((node) => {
+      const text = String(node.textContent || '').trim();
+      let hit = pool.find((word) => !word.used && word.text && (word.text === text || text.includes(word.text) || word.text.includes(text)));
+      if (!hit) hit = pool.find((word) => !word.used);
+      if (!hit) return;
+      hit.used = true;
+      node.dataset.lwTime = String(hit.time);
+    });
   }
 
   // Poster -----------------------------------------------------------------
@@ -1125,12 +1560,13 @@ window.CMLyricStage = (function () {
           )
           .join('')
       : '<div class="ldy-row"><span class="ls-w ldy-w" style="--d:0s">♪</span></div>';
-    const artwork = r.opts.artwork ? `<img src="${esc(r.opts.artwork)}" alt="" loading="lazy" />` : '';
+    const photo = photoSlotActive(r) ? currentPhoto(r) : '';
+    const artwork = photo || r.opts.artwork ? `<img src="${esc(photo || r.opts.artwork)}" alt="" loading="lazy" />` : '';
     const el = document.createElement('div');
     el.className = `ldy-frame ldy-align-${layout.align || 'left'}${layout.stack ? ' ldy-stack' : ''}`;
     el.style.setProperty('--ldy-tilt', `${layout.tilt}deg`);
     el.innerHTML = `
-      ${layout.polaroid ? `<div class="ldy-photo"><div class="ldy-photo-inner">${artwork}</div><i class="ldy-photo-tape"></i></div>` : ''}
+      ${layout.polaroid || photo ? `<div class="ldy-photo"><div class="ldy-photo-inner">${artwork}</div><i class="ldy-photo-tape"></i></div>` : ''}
       <svg class="ldy-doodle" viewBox="0 0 100 100" aria-hidden="true">${ICON_PATHS[layout.doodle] || ICON_PATHS.star}</svg>
       <div class="ldy-words">${rows}</div>
       <div class="ldy-note"><span>${esc(layout.motif.label)}</span><i></i></div>
@@ -1156,12 +1592,16 @@ window.CMLyricStage = (function () {
     const el = document.createElement('div');
     el.className = `lnw-frame${layout.stack ? ' lnw-stack' : ''}`;
     el.style.setProperty('--lnw-cols', String(layout.columns));
+    const photo = photoSlotActive(r) ? currentPhoto(r) : '';
+    const art = photo
+      ? `<img class="lnw-photo-img" src="${esc(photo)}" alt="" loading="lazy" />`
+      : iconSvg(layout.photoIcon, 'lnw-photo-icon');
     el.innerHTML = `
       <header class="lnw-head"><span class="lnw-kicker">${esc(layout.kicker)}</span><span class="lnw-edition">CLEANMUSIC · SONGTEXT</span></header>
       <div class="lnw-rule"></div>
       <div class="lnw-headline">${headline}</div>
       <div class="lnw-lower">
-        <div class="lnw-photo" aria-hidden="true"><div class="lnw-photo-art">${iconSvg(layout.photoIcon, 'lnw-photo-icon')}</div><span>${esc(layout.photoLabel)}</span></div>
+        <div class="lnw-photo" aria-hidden="true"><div class="lnw-photo-art">${art}</div><span>${esc(photo ? String(r.opts.title || '').slice(0, 32) : layout.photoLabel)}</span></div>
         <div class="lnw-cols" aria-hidden="true">${Array.from({ length: layout.columns }, () => `<span class="lnw-col">${'<i></i>'.repeat(72)}</span>`).join('')}</div>
       </div>
       <footer class="lnw-foot"><span>${esc(layout.motif.label)}</span><span>NR. ${String((Number(seed) >>> 0) % 900 + 100)}</span><span>SEITE 1</span></footer>`;
@@ -1406,6 +1846,101 @@ window.CMLyricStage = (function () {
     return el;
   }
 
+  // Warp (2.6.3) ---------------------------------------------------------------
+
+  function warpEl(r, chunk, seed, delayOf) {
+    const box = stageSize(r);
+    const layout = lv().warpFrame(chunk, seed, { portrait: Boolean(box && box.portrait) });
+    const words = chunk.words;
+    const rows = words.length
+      ? layout.rows
+          .map(
+            (row) =>
+              `<div class="lwp-row">${row
+                .map(
+                  (index) =>
+                    `<span class="ls-w lwp-w${index === layout.key ? ' lwp-key' : ''}" style="--d:${delayOf(words[index]).toFixed(2)}s">${esc(words[index].text)}</span>`
+                )
+                .join(' ')}</div>`
+          )
+          .join('')
+      : '<div class="lwp-row"><span class="ls-w lwp-w" style="--d:0s">♪</span></div>';
+    const el = document.createElement('div');
+    el.className = `lwp-frame${layout.stack ? ' lwp-stack' : ''}`;
+    el.style.setProperty('--lwp-tilt', `${layout.tilt}deg`);
+    el.style.setProperty('--lwp-roll', `${layout.roll}deg`);
+    el.style.setProperty('--lwp-speed', String(layout.speed));
+    el.innerHTML = `<div class="lwp-words">${rows}</div>`;
+    return el;
+  }
+
+  // Vinyl (2.6.3) --------------------------------------------------------------
+
+  function vinylEl(r, chunk, seed, delayOf) {
+    const box = stageSize(r);
+    const layout = lv().vinylFrame(chunk, seed, {
+      portrait: Boolean(box && box.portrait),
+      lineIndex: Math.max(0, Number(r.opts.index) || 0),
+    });
+    const words = chunk.words;
+    const rows = words.length
+      ? layout.rows
+          .map(
+            (row, rowIndex) =>
+              `<div class="lvn-row" style="--r:${rowIndex}">${row
+                .map(
+                  (index) =>
+                    `<span class="ls-w lvn-w${index === layout.key ? ' lvn-key' : ''}" style="--d:${delayOf(words[index]).toFixed(2)}s">${esc(words[index].text)}</span>`
+                )
+                .join(' ')}</div>`
+          )
+          .join('')
+      : '<div class="lvn-row"><span class="ls-w lvn-w" style="--d:0s">♪</span></div>';
+    const el = document.createElement('div');
+    el.className = `lvn-frame${layout.stack ? ' lvn-stack' : ''}`;
+    el.style.setProperty('--lvn-tilt', `${layout.tilt}deg`);
+    el.style.setProperty('--lvn-spin', `${Math.round((60 / layout.rpm) * 10) / 10}s`);
+    el.innerHTML = `
+      <div class="lvn-sleeve">
+        <header class="lvn-sleeve-head"><span>SEITE ${esc(layout.side)}</span><span>TRACK ${esc(layout.trackNo)}</span><span>${layout.rpm} RPM</span></header>
+        <div class="lvn-words">${rows}</div>
+        <footer class="lvn-foot"><i></i><span>${esc(String(r.opts.title || 'CleanMusic').slice(0, 48))}</span></footer>
+      </div>`;
+    return el;
+  }
+
+  // Confetti (2.6.3) -----------------------------------------------------------
+
+  function confettiEl(r, chunk, seed, delayOf) {
+    const box = stageSize(r);
+    const layout = lv().confettiFrame(chunk, seed, { portrait: Boolean(box && box.portrait) });
+    const words = chunk.words;
+    const rows = words.length
+      ? layout.rows
+          .map(
+            (row) =>
+              `<div class="lcf-row">${row
+                .map(
+                  (index) =>
+                    `<span class="ls-w lcf-w${index === layout.key ? ' lcf-key' : ''}" style="--d:${delayOf(words[index]).toFixed(2)}s">${esc(words[index].text)}</span>`
+                )
+                .join(' ')}</div>`
+          )
+          .join('')
+      : '<div class="lcf-row"><span class="ls-w lcf-w" style="--d:0s">♪</span></div>';
+    const keyWord = layout.key >= 0 && words[layout.key] ? words[layout.key] : null;
+    const burst =
+      layout.burst && keyWord
+        ? `<div class="lcf-burst" style="--bd:${delayOf(keyWord).toFixed(2)}s" aria-hidden="true">${'<i></i>'.repeat(10)}</div>`
+        : '';
+    const el = document.createElement('div');
+    el.className = `lcf-frame${layout.stack ? ' lcf-stack' : ''}`;
+    el.style.setProperty('--lcf-tilt', `${layout.tilt}deg`);
+    el.style.setProperty('--lcf-bounce', String(layout.bounce));
+    el.innerHTML = `${burst}<div class="lcf-words">${rows}</div>`;
+    return el;
+  }
+
   function drawSpectrum(r, bands) {
     const canvas = r.stage.querySelector('.lc-spectrum');
     if (!canvas) return;
@@ -1479,7 +2014,8 @@ window.CMLyricStage = (function () {
             dir === 2 ? '-30vh' : dir === 3 ? '30vh' : '0'
           };--lv-skew:${(seedOf(word.text) % 21) - 10}deg;--lv-blur:${saver ? '0px' : '12px'}`;
       const inner = word.style === 'vertical' ? Array.from(word.text).map((ch) => `<i>${esc(ch)}</i>`).join('') : esc(word.text);
-      return `<span class="${cls}" style="${vars}">${inner}</span>`;
+      const time = times[at] ? Number(times[at].time) || 0 : start;
+      return `<span class="${cls}" data-lw-time="${time.toFixed(2)}" style="${vars}">${inner}</span>`;
     };
 
     let body;
@@ -1652,6 +2188,15 @@ window.CMLyricStage = (function () {
     } else if (r.style === 'inferno') {
       const stacked = el.classList.contains('lfi-stack');
       fitGroup(r, el.querySelector('.lfi-words'), box.w * (box.portrait ? 0.88 : 0.8) * s, box.h * (stacked ? 0.64 : 0.42), box.h * (stacked ? 0.29 : 0.42) * s, '.lfi-w');
+    } else if (r.style === 'warp') {
+      const stacked = el.classList.contains('lwp-stack');
+      fitGroup(r, el.querySelector('.lwp-words'), box.w * 0.84 * s, box.h * (stacked ? 0.64 : 0.4), box.h * (stacked ? 0.24 : 0.4) * s, '.lwp-w');
+    } else if (r.style === 'vinyl') {
+      const stacked = el.classList.contains('lvn-stack');
+      fitGroup(r, el.querySelector('.lvn-words'), box.w * (box.portrait ? 0.82 : 0.5) * s, box.h * (stacked ? (box.portrait ? 0.38 : 0.5) : 0.34), box.h * (stacked ? 0.16 : 0.26) * s, '.lvn-w');
+    } else if (r.style === 'confetti') {
+      const stacked = el.classList.contains('lcf-stack');
+      fitGroup(r, el.querySelector('.lcf-words'), box.w * 0.86 * s, box.h * (stacked ? 0.6 : 0.4), box.h * (stacked ? 0.24 : 0.38) * s, '.lcf-w');
     }
   }
 
@@ -1683,11 +2228,39 @@ window.CMLyricStage = (function () {
       words: stage.querySelectorAll('.ls-w, .lv-word').length,
       frames: stage.querySelectorAll('.ls-frames > :not(.lc-out)').length,
       cast: stage.querySelectorAll('.ls-cast-char').length,
+      photos: stage.querySelectorAll('.ls-photos img').length,
+      photoSlot: stage.querySelectorAll('.ldy-photo img, .lnw-photo-img').length,
       font: (() => {
         const word = stage.querySelector('.ls-w, .lv-word');
         return word ? parseFloat(getComputedStyle(word).fontSize) || 0 : 0;
       })(),
       watching: run.watching,
+      perf: frameStats(),
+    };
+  }
+
+  // E1 (2.6.3): measured frame rate of the running stage over the last 5 s.
+  // Ring buffer (≤180 frames) resets whenever render() builds a new style, so
+  // every entry describes the style that is on stage right now. (Not named
+  // `perf`: that is already the performance-profile helper above.)
+  function frameStats() {
+    if (!run) return { style: '', fps: 0, p95: 0, frames: 0, at: Date.now() };
+    const last = run.stamps.length ? run.stamps[run.stamps.length - 1] : 0;
+    const recent = last ? run.stamps.filter((stamp) => last - stamp <= 5000) : [];
+    const intervals = [];
+    for (let i = 1; i < recent.length; i += 1) intervals.push(recent[i] - recent[i - 1]);
+    intervals.sort((a, b) => a - b);
+    const span = recent.length > 1 ? last - recent[0] : 0;
+    const fps = span > 0 ? ((recent.length - 1) * 1000) / span : 0;
+    const p95 = intervals.length
+      ? intervals[Math.min(intervals.length - 1, Math.ceil(intervals.length * 0.95) - 1)]
+      : 0;
+    return {
+      style: run.style,
+      fps: Math.round(fps * 10) / 10,
+      p95: Math.round(p95 * 100) / 100,
+      frames: recent.length,
+      at: Date.now(),
     };
   }
 
@@ -1696,6 +2269,10 @@ window.CMLyricStage = (function () {
     stop,
     setScene,
     snapshot,
+    perf: frameStats,
+    setMeasuring: (on) => {
+      measuring = Boolean(on);
+    },
     refit: () => refit(run),
     STYLES: (window.CMLyricVideo && window.CMLyricVideo.STYLES) || ['lyricvideo', 'poster', 'brush', 'cinema'],
   };

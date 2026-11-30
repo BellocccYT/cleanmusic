@@ -40,6 +40,7 @@
     group: 'cleanmusic.group.v1', // { name, members: { key: weekCard } } – see core/group.js
     supporter: 'cleanmusic.supporter.v1', // { unlocked, how: code|free|legacy, at, trialUntil, trialReset, trialNotice } – see core/supporter.js
     kofiHint: 'cleanmusic.kofihint.v1', // { at, off } Ko-fi hint after 10 h of listening – see core/supporter.js
+    perfHint: 'cleanmusic.perfhint.v1', // { off: [style] } motion styles whose performance hint was dismissed
     social: 'cleanmusic.social.v1', // { enabled, showActivity, seenReactions } – see core/social.js (Weg B)
     room: 'cleanmusic.room.v1', // { code, room, at } – the listening room you are in (S3), to share its code again
     schemaSnapshot: 'cleanmusic.schema.snapshot.v1', // local pre-migration snapshot (no file access)
@@ -47,6 +48,9 @@
     searches: 'cleanmusic.searches.v1', // [string] – recent search terms for the command palette
     session: 'cleanmusic.session.v1', // { items, index, pos, at } – last queue for "continue" on the home page
     later: 'cleanmusic.later.v1', // [entry] – "Später hören" quick list
+    lyricsOffset: 'cleanmusic.lyricsoffset.v1', // { "artist|title": seconds } – per-title offset (C3)
+    lyricsCache: 'cleanmusic.lyricscache.v1', // { key: { lines, plain, source, at } } – offline lyrics (C7)
+    lyricPicker: 'cleanmusic.lyricpicker.v1', // { favorites, recent, options } – effect menu (B3/B4/B6)
   };
 
   window.CMPersist = {

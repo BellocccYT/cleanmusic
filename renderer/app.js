@@ -278,6 +278,54 @@
 
   const supportsWebview = bridge.isElectron === true;
 
+  /* --- Lyric effect menu: favourites, recents, per-style options ---------- */
+  const LYRIC_PICKER_MAX_FAVORITES = 40;
+  const LYRIC_PICKER_MAX_RECENT = 8;
+  const LYRIC_STYLE_DEFAULTS = {
+    intensity: 1, // beat/zoom strength, 0.5 … 1.5
+    density: 1, // words per frame, 0.6 … 1.6 (1 = style default)
+    colorMode: 'cover', // cover | fixed
+    accent: '#ff3d81', // used when colorMode is fixed
+    tone: 'auto', // auto | light | dark
+    effects: true, // backgrounds, grain, confetti and other decoration
+  };
+  const LYRIC_STYLE_LIMITS = { intensity: [0.5, 1.5], density: [0.6, 1.6] };
+
+  function normalizeLyricPicker(raw) {
+    const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    const strings = (value, max) =>
+      (Array.isArray(value) ? value : [])
+        .filter((id) => typeof id === 'string' && id)
+        .filter((id, index, list) => list.indexOf(id) === index)
+        .slice(0, max);
+    const options = {};
+    Object.entries(source.options && typeof source.options === 'object' ? source.options : {}).forEach(([id, value]) => {
+      if (!id || !value || typeof value !== 'object' || Array.isArray(value)) return;
+      options[id] = Object.assign({}, LYRIC_STYLE_DEFAULTS, value);
+    });
+    return {
+      favorites: strings(source.favorites, LYRIC_PICKER_MAX_FAVORITES),
+      recent: strings(source.recent, LYRIC_PICKER_MAX_RECENT),
+      options,
+    };
+  }
+
+  function loadLyricPicker() {
+    return normalizeLyricPicker(readJSON(STORAGE.lyricPicker, null));
+  }
+
+  function saveLyricPicker() {
+    writeJSON(STORAGE.lyricPicker, state.lyricPicker);
+  }
+
+  function lyricPickerData() {
+    if (!state.lyricPicker || typeof state.lyricPicker !== 'object') state.lyricPicker = normalizeLyricPicker(null);
+    if (!Array.isArray(state.lyricPicker.favorites)) state.lyricPicker.favorites = [];
+    if (!Array.isArray(state.lyricPicker.recent)) state.lyricPicker.recent = [];
+    if (!state.lyricPicker.options || typeof state.lyricPicker.options !== 'object') state.lyricPicker.options = {};
+    return state.lyricPicker;
+  }
+
   const state = {
     view: 'home',
     currentService: null,
@@ -336,9 +384,11 @@
     matches: readJSON(STORAGE.matches, {}) || {},
     playback: CMPlayback.normalize(readJSON(STORAGE.playback, {})),
     settings: CMState.normalizeSettings(readJSON(STORAGE.settings, {})),
+    lyricsOffsets: CMLyrics.offsetMap(readJSON(STORAGE.lyricsOffset, {})),
     resume: window.CMResume ? window.CMResume.prune(readJSON(STORAGE.resume, [])) : [],
     searches: (readJSON(STORAGE.searches, []) || []).filter((item) => typeof item === 'string').slice(0, 8),
     session: loadSession(),
+    lyricPicker: loadLyricPicker(),
   };
 
   // 0.5.0 settings → plugin settings.
@@ -377,8 +427,26 @@
     const el = $('#toast');
     if (!el) return;
     clearTimeout(toastTimer);
+    const actions = Array.isArray(options.actions)
+      ? options.actions.filter((item) => item && item.label && typeof item.onClick === 'function')
+      : [];
     const action = options.action && typeof options.onAction === 'function' ? options.action : '';
-    if (action) {
+    if (actions.length) {
+      // More than one choice (2.6.3 performance hint): stays until a click when
+      // duration is 0, so nobody loses the way to the saver profile.
+      el.innerHTML = `<span class="toast-text">${esc(message)}</span>${actions
+        .map((item, index) => `<button type="button" class="toast-action" data-toast-action="${index}">${esc(item.label)}</button>`)
+        .join('')}`;
+      el.querySelectorAll('[data-toast-action]').forEach((button) => {
+        button.addEventListener('click', () => {
+          const item = actions[Number(button.dataset.toastAction)];
+          el.classList.remove('show');
+          clearTimeout(toastTimer);
+          if (item) item.onClick();
+        });
+      });
+      if (options.duration !== 0) toastTimer = setTimeout(() => el.classList.remove('show'), options.duration || 6500);
+    } else if (action) {
       el.innerHTML = `<span class="toast-text">${esc(message)}</span><button type="button" class="toast-action">${esc(
         action
       )}</button>`;
@@ -7060,6 +7128,14 @@
    * ---------------------------------------------------------------- */
 
   const WHATS_NEW = {
+    '2.6.3': [
+      'Drei neue Motion-Songtexte: Weltraum (Sternenströme, Planet am Horizont, Wörter schießen aus der Tiefe), Platte (drehende Vinyl-Scheibe mit Tonarm, der Text als Track-Liste auf dem Cover) und Party (Konfetti rieselt, die Wörter hüpfen mit federndem Schwung).',
+      'Eigene Bilder hinter dem Songtext: bis zu acht Ordner – auch mit Unterordnern –, Bildwechsel pro Zeile, Frame oder alle 5/10/30 Sekunden, Zufall, Überblenden, Abdunkeln, Unschärfe und langsamer Zoom. Die Bilder bleiben lokal, Pfade stehen nicht im Backup. Auch in der Web-App und auf Android.',
+      'Effekt-Menü mit Leben: Karten zeigen beim Überfahren eine laufende Vorschau, ein Stern merkt Favoriten, dazu „Zuletzt verwendet“, „Überrasch mich“ und Tastatur (F/R). Pro Stil lassen sich Intensität, Wortdichte, Farben, Helligkeit und Effekte einstellen.',
+      'Songtext überall: Mini-Player mit aktueller und nächster Zeile, Handy-Fernbedienung mit Songtext-Knopf, Xeneon Edge mit nächster Zeile und Position, OBS-Overlay mit Cover, Stilname und Fortschritt.',
+      'Karaoke und Sync: Wörter leuchten einzeln mit, ein Zeitversatz lässt sich pro Titel merken, der Sync-Editor setzt Zeilen und Wörter per Antippen (±0,1 s, Rückgängig) und öffnet oder speichert LRC-Dateien. Dazu andere Songtext-Versionen und ein Offline-Cache.',
+      'Läuft ein Stil auf dem Rechner zu langsam, misst CleanMusic die Bildrate und bietet einmalig den Sparmodus an.',
+    ],
     '2.6.2': [
       'Der Hintergrund „Feuer & Eis“ zeigt jetzt die gelieferte Grafik: Flammen links, Blitze rechts, die weiße Kollision in der Mitte – weich abgedunkelt und leicht unscharf, damit Text und Listen ruhig bleiben.',
       'Seitenleiste aufgeräumt: einheitliche Icons für Home, Suche, Radio und Einstellungen, engere Abstände und die Erstellen-Aktionen (Ordner, Playlist, Smart-Playlist, Übertragen) klar vom Rest abgesetzt.',
@@ -7366,6 +7442,14 @@
   // part of the app (2.0.0). Older entries fall back to German – they describe
   // versions that only ever existed in German.
   const WHATS_NEW_EN = {
+    '2.6.3': [
+      'Three new motion lyric styles: Space (streams of stars, a planet on the horizon, words shooting out of the depth), Vinyl (a spinning record with a tonearm, the words as a track listing on the sleeve) and Party (falling confetti, words bouncing in with a spring).',
+      'Your own pictures behind the lyrics: up to eight folders – subfolders included –, picture changes per line, frame or every 5/10/30 seconds, shuffle, crossfade, dimming, blur and a slow zoom. The pictures stay local, their paths are not part of the backup. Also in the web app and on Android.',
+      'A living effect menu: cards show a running preview on hover, a star saves favourites, plus “Recently used”, “Surprise me” and keyboard shortcuts (F/R). Intensity, word density, colours, brightness and effects can be set per style.',
+      'Lyrics everywhere: mini player with the current and next line, phone remote with a lyrics button, Xeneon Edge with next line and position, OBS overlay with cover, style name and progress.',
+      'Karaoke and sync: words light up one by one, a time offset can be remembered per track, the sync editor stamps lines and words by tapping (±0.1 s, undo) and opens or saves LRC files. Plus alternative lyric versions and an offline cache.',
+      'If a style runs too slowly on your machine, CleanMusic measures the frame rate and offers saver mode once.',
+    ],
     '2.6.2': [
       'The “Fire & Ice” background now uses the supplied artwork: flames on the left, lightning on the right, the white collision in the middle – softly dimmed and slightly blurred so text and lists stay calm.',
       'Sidebar tidied up: matching icons for Home, Search, Radio and Settings, tighter spacing, and the create actions (folder, playlist, smart playlist, transfer) clearly set apart.',
@@ -8022,7 +8106,34 @@
     error: null,
     index: -1,
     shownSynced: null,
+    // C5: other LRCLIB versions; C7: where the shown text came from.
+    alternatives: [],
+    selectedId: 0,
+    fromCache: false,
+    cacheAt: 0,
+    // C4: sync editor (only in memory until "save"/"export").
+    sync: { active: false, undo: [], dirty: false, selected: -1 },
+    // C1: word timings for the list view, built with the lines.
+    wordTimes: [],
   };
+  // C7: last lyrics survive a restart / offline session.
+  let lyricsCacheStore = CMLyrics.offsetMap(readJSON(STORAGE.lyricsCache, {}));
+
+  function saveLyricsCache() {
+    writeJSON(STORAGE.lyricsCache, lyricsCacheStore);
+  }
+
+  function lyricsCacheShow(key) {
+    const entry = CMLyrics.cacheGet(lyricsCacheStore, key);
+    if (!entry) return null;
+    return entry;
+  }
+
+  function lyricsCacheRemember(key, payload) {
+    if (!key) return;
+    lyricsCacheStore = CMLyrics.cachePut(lyricsCacheStore, key, Object.assign({ at: Date.now() }, payload));
+    saveLyricsCache();
+  }
   // Plugin-API v3, "stage": figures from a plugin (only in memory, never saved).
   let stageScene = null;
 
@@ -8030,6 +8141,341 @@
     stageScene = scene && Array.isArray(scene.characters) && scene.characters.length ? scene : null;
     if (window.CMLyricStage && window.CMLyricStage.setScene) window.CMLyricStage.setScene(stageScene);
   }
+
+  // Own photo folders (2.6.3, multiple folders 2.7): the main process lists the
+  // images, the renderer only keeps the file URLs. The folder paths live in
+  // cleanmusic-config.json – local only, never in a backup.
+  const lyricsPhotos = {
+    folder: '',
+    name: '',
+    images: [],
+    folders: [],
+    missing: false,
+    missingImages: 0,
+    expectedImages: 0,
+    limit: 8,
+  };
+
+  function lyricsPhotoUrls() {
+    return lyricsPhotos.images.map((image) => image && image.url).filter(Boolean);
+  }
+
+  function lyricsPhotosActive() {
+    return state.settings.lyricsImages === true && lyricsPhotos.images.length > 0;
+  }
+
+  function lyricsPhotoNumber(key, min, max, fallback) {
+    const value = Number(state.settings[key]);
+    if (!Number.isFinite(value)) return fallback;
+    return Math.min(max, Math.max(min, value));
+  }
+
+  function lyricsPhotoFadeFromInput(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return 0.9;
+    return Math.round(Math.min(3, Math.max(0, number)) * 10) / 10;
+  }
+
+  function lyricsPhotoFade() {
+    return Math.round(lyricsPhotoNumber('lyricsPhotoFade', 0, 3, 0.9) * 10) / 10;
+  }
+
+  function lyricsPhotoDim() {
+    return Math.round(lyricsPhotoNumber('lyricsPhotoDim', 0, 80, 28));
+  }
+
+  function lyricsPhotoBlur() {
+    return Math.round(lyricsPhotoNumber('lyricsPhotoBlur', 0, 8, 0));
+  }
+
+  function lyricsPhotoIntervalOf(value) {
+    const raw = String(value || 'line');
+    return ['line', 'frame', '5', '10', '30'].includes(raw) ? raw : 'line';
+  }
+
+  function lyricsPhotoInterval() {
+    return lyricsPhotoIntervalOf(state.settings.lyricsPhotoInterval);
+  }
+
+  function lyricsPhotoText() {
+    const folders = lyricsPhotos.folders || [];
+    if (!folders.length) return t('lyrics.photosNone');
+    const parts = [
+      folders.length === 1
+        ? t('lyrics.photosCount', { count: lyricsPhotos.images.length, folder: folders[0].name || '' })
+        : t('lyrics.photosCountMany', {
+            count: lyricsPhotos.images.length,
+            folders: t('lyrics.photosFolders', { count: folders.length }),
+          }),
+    ];
+    if (lyricsPhotos.missingImages > 0) {
+      parts.push(
+        t('lyrics.photosMissingFiles', {
+          count: lyricsPhotos.missingImages,
+          total: lyricsPhotos.expectedImages || lyricsPhotos.images.length,
+        })
+      );
+    }
+    return parts.join(' · ');
+  }
+
+  function applyLyricsImages(info, options) {
+    const quiet = Boolean(options && options.quiet);
+    const images = info && Array.isArray(info.images) ? info.images : [];
+    lyricsPhotos.folder = String((info && info.folder) || '');
+    lyricsPhotos.name = String((info && info.name) || '');
+    lyricsPhotos.images = images.filter((image) => image && typeof image.url === 'string' && image.url);
+    lyricsPhotos.missing = Boolean(info && info.missing);
+    lyricsPhotos.missingImages = Math.max(0, Number(info && info.missingImages) || 0);
+    lyricsPhotos.expectedImages = Math.max(0, Number(info && info.expectedImages) || 0);
+    lyricsPhotos.limit = Math.max(1, Number(info && info.limit) || 8);
+    const folders = info && Array.isArray(info.folders) ? info.folders : [];
+    lyricsPhotos.folders = folders
+      .filter((entry) => entry && typeof entry.folder === 'string' && entry.folder)
+      .map((entry) => ({
+        folder: entry.folder,
+        name: String(entry.name || ''),
+        count: Math.max(0, Number(entry.count) || 0),
+        expected: Math.max(0, Number(entry.expected) || 0),
+        missing: Boolean(entry.missing),
+        missingImages: Math.max(0, Number(entry.missingImages) || 0),
+      }));
+    // Older main process (2.6.3): a single folder without the list.
+    if (!lyricsPhotos.folders.length && lyricsPhotos.folder) {
+      lyricsPhotos.folders = [
+        {
+          folder: lyricsPhotos.folder,
+          name: lyricsPhotos.name,
+          count: lyricsPhotos.images.length,
+          expected: lyricsPhotos.images.length,
+          missing: lyricsPhotos.missing,
+          missingImages: 0,
+        },
+      ];
+    }
+    if (!lyricsPhotos.images.length && state.settings.lyricsImages === true) {
+      state.settings.lyricsImages = false;
+      saveSettings();
+      if (!quiet) toast(t(lyricsPhotos.missing ? 'lyrics.photosMissing' : 'lyrics.photosEmpty'));
+    }
+    renderLyrics();
+    if (state.view === 'settings') renderSettings();
+  }
+
+  function enableLyricsImages() {
+    if (state.settings.lyricsImages !== true) {
+      state.settings.lyricsImages = true;
+      saveSettings();
+      renderLyrics();
+      if (state.view === 'settings') renderSettings();
+    }
+  }
+
+  async function acceptLyricsImages(info, options) {
+    if (!info || info.canceled) return null;
+    if (info.error) {
+      toast(info.error);
+      return null;
+    }
+    if (info.duplicate) {
+      applyLyricsImages(info, { quiet: true });
+      if (info.images && info.images.length) enableLyricsImages();
+      toast(t('lyrics.photosDuplicate'));
+      return info;
+    }
+    if (!info.images || !info.images.length) {
+      toast(t('lyrics.photosEmpty'));
+      return null;
+    }
+    applyLyricsImages(info);
+    enableLyricsImages();
+    const count = Number(info.addedCount) || info.images.length;
+    const folder = info.addedName || info.name || '';
+    if (!(options && options.quiet)) toast(t('lyrics.photosFound', { count, folder }));
+    return info;
+  }
+
+  async function pickLyricsImages() {
+    if (!bridge.lyricsImagesPick) {
+      toast(t('lyrics.photosUnavailable'));
+      return null;
+    }
+    let info = null;
+    try {
+      info = await bridge.lyricsImagesPick();
+    } catch (error) {
+      toast(error && error.message ? error.message : t('lyrics.photosUnavailable'));
+      return null;
+    }
+    return acceptLyricsImages(info);
+  }
+
+  async function addLyricsImages(folder) {
+    if (!bridge.lyricsImagesAdd) {
+      toast(t('lyrics.photosUnavailable'));
+      return null;
+    }
+    let info = null;
+    try {
+      info = await bridge.lyricsImagesAdd(folder);
+    } catch (error) {
+      toast(error && error.message ? error.message : t('lyrics.photosUnavailable'));
+      return null;
+    }
+    return acceptLyricsImages(info);
+  }
+
+  async function removeLyricsImages(folder) {
+    if (!bridge.lyricsImagesRemove || !folder) return;
+    let info = null;
+    try {
+      info = await bridge.lyricsImagesRemove(folder);
+    } catch (error) {
+      toast(error && error.message ? error.message : t('lyrics.photosUnavailable'));
+      return;
+    }
+    if (!info || info.error) {
+      if (info && info.error) toast(info.error);
+      return;
+    }
+    applyLyricsImages(info, { quiet: true });
+  }
+
+  async function refreshLyricsImages() {
+    if (!bridge.lyricsImagesRefresh) {
+      toast(t('lyrics.photosUnavailable'));
+      return;
+    }
+    let info = null;
+    try {
+      info = await bridge.lyricsImagesRefresh();
+    } catch (error) {
+      toast(error && error.message ? error.message : t('lyrics.photosUnavailable'));
+      return;
+    }
+    if (!info || info.error) {
+      if (info && info.error) toast(info.error);
+      return;
+    }
+    applyLyricsImages(info, { quiet: true });
+    toast(t('lyrics.photosRefreshed', { count: info.images.length }));
+  }
+
+  function wireLyricsImageDrop() {
+    const hasFiles = (event) => Boolean(event.dataTransfer && Array.from(event.dataTransfer.types || []).includes('Files'));
+    document.addEventListener('dragover', (event) => {
+      const zone = event.target && event.target.closest ? event.target.closest('[data-ly-photo-drop]') : null;
+      if (!zone || !hasFiles(event)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
+    });
+    document.addEventListener('drop', (event) => {
+      const zone = event.target && event.target.closest ? event.target.closest('[data-ly-photo-drop]') : null;
+      if (!zone || !hasFiles(event)) return;
+      event.preventDefault();
+      const file = event.dataTransfer.files && event.dataTransfer.files[0];
+      const folder = file && bridge.pathForFile ? bridge.pathForFile(file) : '';
+      if (!folder) {
+        toast(t('lyrics.photosDropFailed'));
+        return;
+      }
+      addLyricsImages(folder);
+    });
+  }
+
+  async function toggleLyricsImages() {
+    if (state.settings.lyricsImages === true) {
+      state.settings.lyricsImages = false;
+      saveSettings();
+      renderLyrics();
+      if (state.view === 'settings') renderSettings();
+      return;
+    }
+    if (!lyricsPhotos.images.length) {
+      const info = await pickLyricsImages();
+      if (!info) return;
+    }
+    state.settings.lyricsImages = true;
+    saveSettings();
+    renderLyrics();
+    if (state.view === 'settings') renderSettings();
+  }
+
+  // E1 (2.6.3): gentle hint when a motion style runs below its target frame
+  // rate for 8 s in a row. One hint per style and session; the second button
+  // remembers the style for good (cleanmusic.perfhint.v1). Measured by the
+  // stage itself (CMLyricStage.perf), no timer: updateLyricLine already ticks.
+  const PERF_HINT_SECONDS = 8;
+  const perfHint = { warned: new Set(), off: new Set(), loaded: false, style: '', since: 0 };
+
+  function loadPerfHint() {
+    if (perfHint.loaded) return;
+    perfHint.loaded = true;
+    const data = readJSON(STORAGE.perfHint, null);
+    const off = data && Array.isArray(data.off) ? data.off : [];
+    off.forEach((id) => {
+      if (typeof id === 'string' && MOTION_EFFECTS.includes(id)) perfHint.off.add(id);
+    });
+  }
+
+  function dismissPerfHint(style) {
+    loadPerfHint();
+    perfHint.off.add(style);
+    writeJSON(STORAGE.perfHint, { off: Array.from(perfHint.off).slice(0, 30) });
+  }
+
+  function perfHintThreshold() {
+    // The saver profile draws fewer frames on purpose; warn later than there.
+    return performanceProfile().id === 'saver' ? 12 : 20;
+  }
+
+  function showPerfHint(style, fps) {
+    perfHint.warned.add(style);
+    toast(t('lyrics.perfHint', { style: lyricEffectLabel(style), fps: Math.max(1, Math.round(fps)) }), {
+      duration: 0,
+      actions: [
+        { label: t('lyrics.perfSaver'), onClick: () => setPerformance('saver') },
+        { label: t('lyrics.perfDismiss'), onClick: () => dismissPerfHint(style) },
+      ],
+    });
+  }
+
+  function checkPerfHint() {
+    if (!state.fullscreen || !lyricsStageOn() || document.hidden) {
+      perfHint.style = '';
+      perfHint.since = 0;
+      return;
+    }
+    // Reduced motion only fades; its frame rate says nothing about the style.
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const stage = window.CMLyricStage;
+    const perf = stage && typeof stage.perf === 'function' ? stage.perf() : null;
+    if (!perf || perf.style !== lyricsEffect() || perf.frames < 4 || !(perf.fps > 0)) {
+      perfHint.style = '';
+      perfHint.since = 0;
+      return;
+    }
+    loadPerfHint();
+    const style = perf.style;
+    if (perfHint.off.has(style) || perfHint.warned.has(style)) return;
+    const now = Date.now();
+    if (perfHint.style !== style) {
+      perfHint.style = style;
+      perfHint.since = now;
+      return;
+    }
+    if (perf.fps >= perfHintThreshold()) {
+      perfHint.since = now;
+      return;
+    }
+    if (!perfHint.since) {
+      perfHint.since = now;
+      return;
+    }
+    if (now - perfHint.since < PERF_HINT_SECONDS * 1000) return;
+    showPerfHint(style, perf.fps);
+  }
+
   let lyricsHold = false; // smoke test only: keep injected lines
 
   function lyricsOn() {
@@ -8051,14 +8497,39 @@
           loading: false,
           error: null,
           index: -1,
+          alternatives: [],
+          selectedId: 0,
+          fromCache: false,
+          cacheAt: 0,
+          wordTimes: [],
         });
+        stopLyricsSync(false);
         renderLyrics();
       }
       return;
     }
     const key = matchKey(item);
     if (!key || (!refresh && key === lyricsState.key)) return;
-    Object.assign(lyricsState, { key, lines: [], plain: '', source: '', loading: true, error: null, index: -1 });
+    if (lyricsState.sync.active) {
+      lyricsState.sync.active = false;
+      lyricsState.sync.undo = [];
+      lyricsState.sync.dirty = false;
+    }
+    const cached = refresh ? null : lyricsCacheShow(key);
+    Object.assign(lyricsState, {
+      key,
+      lines: cached && Array.isArray(cached.lines) ? cached.lines : [],
+      plain: cached ? cached.plain : '',
+      source: cached ? cached.source : '',
+      loading: true,
+      error: null,
+      index: -1,
+      alternatives: [],
+      selectedId: cached ? cached.id || 0 : 0,
+      fromCache: Boolean(cached),
+      cacheAt: cached ? cached.at || 0 : 0,
+      wordTimes: [],
+    });
     renderLyrics();
     let result;
     try {
@@ -8073,21 +8544,129 @@
       result = { error: error.message };
     }
     if (lyricsState.key !== key) return;
+    const lines = Array.isArray(result.lines) ? result.lines : [];
+    const plain = result.plain || '';
+    const usable = Boolean(lines.length || plain);
+    // C7: offline or unreachable – keep the cached text instead of an error.
+    const unreachable = Boolean(
+      result.error && /erreichbar|Verbindung|Zeit|network|fetch|offline/i.test(String(result.error))
+    );
+    if (!usable && cached && (unreachable || !result.error)) {
+      Object.assign(lyricsState, {
+        lines: cached.lines || [],
+        plain: cached.plain || '',
+        source: cached.source || 'lrclib',
+        loading: false,
+        error: null,
+        index: -1,
+        alternatives: [],
+        selectedId: cached.id || 0,
+        fromCache: true,
+        wordTimes: [],
+      });
+      renderLyrics();
+      pushPlayerState();
+      return;
+    }
     Object.assign(lyricsState, {
-      lines: Array.isArray(result.lines) ? result.lines : [],
-      plain: result.plain || '',
+      lines,
+      plain,
       source: result.source || '',
       loading: false,
       error: result.error || null,
       index: -1,
+      alternatives: Array.isArray(result.alternatives) ? result.alternatives : [],
+      selectedId: result.id || 0,
+      fromCache: false,
+      cacheAt: 0,
+      wordTimes: [],
     });
+    if (usable) {
+      lyricsCacheRemember(key, {
+        lines,
+        plain,
+        source: result.source || 'lrclib',
+        id: result.id || 0,
+        edited: false,
+      });
+    }
     renderLyrics();
     pushPlayerState();
   }
 
+  // C5: load one of the other LRCLIB versions the user picked.
+  async function chooseLyricsVersion(id) {
+    const item = currentItem();
+    const versionId = Math.round(Number(id) || 0);
+    if (!item || !versionId || !bridge.lyricsGet) return false;
+    const key = matchKey(item);
+    const wanted = (lyricsState.alternatives || []).find((row) => Number(row.id) === versionId);
+    let result;
+    try {
+      result = await bridge.lyricsGet({
+        id: versionId,
+        title: item.title || '',
+        artist: item.artist || '',
+        album: item.album || '',
+        refresh: true,
+      });
+    } catch (error) {
+      result = { error: error.message };
+    }
+    if (lyricsState.key !== key) return false;
+    if (!result || (!Array.isArray(result.lines) && !result.plain)) {
+      toast((result && result.error) || t('lyrics.none'));
+      return false;
+    }
+    Object.assign(lyricsState, {
+      lines: Array.isArray(result.lines) ? result.lines : [],
+      plain: result.plain || '',
+      source: result.source || 'lrclib',
+      loading: false,
+      error: null,
+      index: -1,
+      selectedId: versionId,
+      fromCache: false,
+      cacheAt: 0,
+      wordTimes: [],
+    });
+    lyricsCacheRemember(key, {
+      lines: lyricsState.lines,
+      plain: lyricsState.plain,
+      source: lyricsState.source,
+      id: versionId,
+      edited: false,
+    });
+    renderLyrics();
+    pushPlayerState();
+    if (wanted) toast(t('lyrics.versionLoaded', { title: wanted.title || item.title || '', artist: wanted.artist || '' }));
+    closeLyricsVersions();
+    return true;
+  }
+
+
   // A 30-second preview is a cut from the middle of the song – the line times do not fit.
   function lyricsSynced() {
     return state.nowMode !== 'preview';
+  }
+
+  // C1: one line as word spans so the running list can highlight word by word
+  // (enhanced LRC marks, otherwise a syllable fallback).
+  function lyricLineWords(index) {
+    if (lyricsState.wordTimes[index]) return lyricsState.wordTimes[index];
+    const line = lyricsState.lines[index];
+    const next = lyricsState.lines[index + 1];
+    const words = CMLyrics.wordTimeline(line, next ? next.time : undefined);
+    lyricsState.wordTimes[index] = words;
+    return words;
+  }
+
+  function lyricLineHtml(line, index) {
+    const words = lyricLineWords(index);
+    if (!words.length) return esc((line && line.text) || '') || '♪';
+    return words
+      .map((word, at) => `<span class="ly-w" data-w="${at}">${esc(word.text) || '♪'}</span>`)
+      .join(' ');
   }
 
   function renderLyrics() {
@@ -8099,10 +8678,15 @@
     if (barButton) barButton.classList.toggle('active', lyricsOn());
     if (!host) return;
     host.hidden = !lyricsOn();
+    host.classList.toggle('ly-sync-on', lyricsState.sync.active);
     applyLyricsStyle(host);
     renderLyricsTools();
     if (host.hidden) return;
-    if (lyricsState.loading) {
+    if (lyricsState.sync.active) {
+      renderLyricsSync(host);
+      return;
+    }
+    if (lyricsState.loading && !lyricsState.lines.length && !lyricsState.plain) {
       host.innerHTML = `<p class="lyrics-note">${t('lyrics.searching')}</p>`;
       return;
     }
@@ -8118,13 +8702,17 @@
         source: 'LRCLIB',
       })}</p>`;
       lyricsState.index = -2;
+      lyricsState.wordTimes = [];
       updateLyricLine(true);
       return;
     }
     if (lyricsState.lines.length) {
+      lyricsState.wordTimes = [];
       host.innerHTML =
-        lyricsState.lines.map((line, index) => `<p data-ly="${index}">${esc(line.text) || '♪'}</p>`).join('') +
-        `<p class="lyrics-note">${t('lyrics.tapHint', { source: 'LRCLIB' })}</p>`;
+        lyricsState.lines.map((line, index) => `<p data-ly="${index}">${lyricLineHtml(line, index)}</p>`).join('') +
+        `<p class="lyrics-note">${t('lyrics.tapHint', { source: 'LRCLIB' })}${
+          lyricsState.fromCache ? ` · ${t('lyrics.fromCache')}` : ''
+        }</p>`;
       lyricsState.index = -1;
       updateLyricLine(true);
       return;
@@ -8137,15 +8725,58 @@
           .join('') +
         `<p class="lyrics-note">${t('lyrics.sourceNote', {
           source: lyricsState.source === 'ovh' ? 'lyrics.ovh' : 'LRCLIB',
-        })}</p>`;
+        })}${lyricsState.fromCache ? ` · ${t('lyrics.fromCache')}` : ''}</p>`;
       return;
     }
     host.innerHTML = `<p class="lyrics-note">${esc(lyricsState.error || t('lyrics.none'))}</p>`;
   }
 
-  function lyricsOffset() {
-    return Math.max(-10, Math.min(10, Number(state.settings.lyricsOffset) || 0));
+
+  // C3: a global offset plus an optional offset just for this title.
+  function lyricsTrackKey() {
+    const item = currentItem();
+    if (!item || item.kind === 'radio') return '';
+    return matchKey(item);
   }
+
+  function lyricsTrackOffset() {
+    return CMLyrics.trackOffset(state.lyricsOffsets, lyricsTrackKey());
+  }
+
+  function lyricsOffset() {
+    return CMLyrics.totalOffset(state.settings.lyricsOffset, lyricsTrackOffset());
+  }
+
+  function setLyricsOffsetValue(value) {
+    const total = CMLyrics.clampOffset(value);
+    const key = lyricsTrackKey();
+    if (state.settings.lyricsOffsetPerTrack === true && key) {
+      const global = Number(state.settings.lyricsOffset) || 0;
+      state.lyricsOffsets = CMLyrics.setTrackOffset(state.lyricsOffsets, key, total - global);
+      writeJSON(STORAGE.lyricsOffset, state.lyricsOffsets);
+    } else {
+      state.settings.lyricsOffset = CMLyrics.clampOffset(total - lyricsTrackOffset());
+      saveSettings();
+    }
+    const label = $('#ly-offset-value');
+    if (label) label.textContent = offsetLabel();
+    renderLyricsTools();
+    if (state.view === 'settings') renderSettings();
+    updateLyricLine(true);
+    return total;
+  }
+
+  function clearLyricsTrackOffset() {
+    const key = lyricsTrackKey();
+    if (!key) return false;
+    state.lyricsOffsets = CMLyrics.setTrackOffset(state.lyricsOffsets, key, 0);
+    writeJSON(STORAGE.lyricsOffset, state.lyricsOffsets);
+    renderLyricsTools();
+    if (state.view === 'settings') renderSettings();
+    updateLyricLine(true);
+    return true;
+  }
+
 
   function updateLyricLine(force = false) {
     if (!lyricsOn() || !lyricsState.lines.length) return;
@@ -8157,16 +8788,59 @@
       return;
     }
     if (!lyricsSynced()) return;
+    if (lyricsState.sync.active) {
+      updateLyricsSyncPlayhead();
+      return;
+    }
     const time = (audio.currentTime || 0) + lyricsOffset();
     let index = -1;
     for (let at = 0; at < lyricsState.lines.length; at += 1) {
       if (lyricsState.lines[at].time <= time + 0.2) index = at;
       else break;
     }
-    if (index === lyricsState.index && !force) return;
+    if (index === lyricsState.index && !force) {
+      paintKaraoke(index, time);
+      return;
+    }
     lyricsState.index = index;
     showLyricLine(index, force);
+    paintKaraoke(index, time);
     pushPlayerState();
+  }
+
+  // C4: keep the "now" row and playhead time fresh while the song runs.
+  function updateLyricsSyncPlayhead() {
+    const host = $('#fs-lyrics');
+    if (!host || host.hidden) return;
+    const time = syncPlayhead();
+    let index = -1;
+    for (let at = 0; at < lyricsState.lines.length; at += 1) {
+      if (lyricsState.lines[at].time <= time + 0.2) index = at;
+      else break;
+    }
+    lyricsState.index = index;
+    host.querySelectorAll('[data-sync-row]').forEach((row) => {
+      row.classList.toggle('now', Number(row.dataset.syncRow) === index);
+    });
+    const label = host.querySelector('.ly-sync-now');
+    if (label) label.textContent = t('lyrics.syncNow', { time: syncTimeLabel(time) });
+  }
+
+  // C1: highlight the words already sung and the word in progress. Only the
+  // running list uses spans; the motion stage draws its own words.
+  function paintKaraoke(index, time) {
+    const host = $('#fs-lyrics');
+    if (!host || host.hidden || index < 0 || BIG_EFFECTS.includes(lyricsEffect())) return;
+    const line = host.querySelector(`p[data-ly="${index}"]`);
+    if (!line) return;
+    const words = lyricLineWords(index);
+    if (!words.length) return;
+    const stateNow = CMLyrics.karaokeAt(words, time);
+    line.querySelectorAll('.ly-w').forEach((span, at) => {
+      span.classList.toggle('sung', at < stateNow.sung);
+      span.classList.toggle('now', at === stateNow.index);
+      if (at === stateNow.index) span.style.setProperty('--kw', stateNow.fraction.toFixed(3));
+    });
   }
 
   function showLyricLine(index, force) {
@@ -8183,6 +8857,10 @@
         const at = Number(line.dataset.ly);
         line.classList.toggle('on', at === index);
         line.classList.toggle('past', at < index);
+        line.querySelectorAll('.ly-w').forEach((word) => {
+          word.classList.toggle('sung', at < index);
+          if (at !== index) word.classList.remove('now');
+        });
       });
       const line = host.querySelector(`[data-ly="${index}"]`);
       if (line && state.settings.lyricsScroll !== false) {
@@ -8225,11 +8903,14 @@
     ['concert', 'Bühne'],
     ['swiss', 'Raster'],
     ['inferno', 'Inferno'],
+    ['warp', 'Weltraum'],
+    ['vinyl', 'Platte'],
+    ['confetti', 'Party'],
   ];
   // Effects that show one big line instead of the scrolling list.
-  const BIG_EFFECTS = ['kinetic', 'wave', 'typer', 'zoom', 'lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno'];
+  const BIG_EFFECTS = ['kinetic', 'wave', 'typer', 'zoom', 'lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti'];
   // Motion styles (lyric-stage.js): fill the whole fullscreen player.
-  const MOTION_EFFECTS = ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno'];
+  const MOTION_EFFECTS = ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti'];
 
   function lyricsEffect() {
     return LYRIC_EFFECTS.some(([id]) => id === state.settings.lyricsEffect) ? state.settings.lyricsEffect : 'pop';
@@ -8239,7 +8920,137 @@
 
   let lyPickerOpen = false;
   let lyPickerCat = 'all';
+  let lyricPreview = null; // { id, host, stage, index, timer }
+  let lyPickerObserver = null;
   const LYRIC_THUMB_DIR = 'assets/lyric-styles/';
+
+  function lyricPickerKnown(id) {
+    return LYRIC_EFFECTS.some(([effect]) => effect === id);
+  }
+
+  function isLyricFavorite(id) {
+    return lyricPickerData().favorites.includes(id);
+  }
+
+  function toggleLyricFavorite(id) {
+    if (!MOTION_EFFECTS.includes(id)) return false;
+    const data = lyricPickerData();
+    const at = data.favorites.indexOf(id);
+    if (at >= 0) data.favorites.splice(at, 1);
+    else data.favorites.unshift(id);
+    data.favorites = data.favorites.slice(0, LYRIC_PICKER_MAX_FAVORITES);
+    saveLyricPicker();
+    return at < 0;
+  }
+
+  function noteLyricRecent(id) {
+    if (!lyricPickerKnown(id)) return;
+    const data = lyricPickerData();
+    data.recent = [id, ...data.recent.filter((recent) => recent !== id)].slice(0, LYRIC_PICKER_MAX_RECENT);
+    saveLyricPicker();
+  }
+
+  function clampLyricStyle(value, key) {
+    const [min, max] = LYRIC_STYLE_LIMITS[key] || [0, 10];
+    const number = Number(value);
+    return Math.max(min, Math.min(max, Number.isFinite(number) ? number : LYRIC_STYLE_DEFAULTS[key]));
+  }
+
+  function lyricStyleOptions(style) {
+    const stored = lyricPickerData().options[style];
+    const out = Object.assign({}, LYRIC_STYLE_DEFAULTS, stored && typeof stored === 'object' ? stored : {});
+    out.intensity = clampLyricStyle(out.intensity, 'intensity');
+    out.density = clampLyricStyle(out.density, 'density');
+    out.colorMode = out.colorMode === 'fixed' ? 'fixed' : 'cover';
+    out.accent = /^#[0-9a-f]{6}$/i.test(String(out.accent || '')) ? String(out.accent) : LYRIC_STYLE_DEFAULTS.accent;
+    out.tone = ['light', 'dark'].includes(out.tone) ? out.tone : 'auto';
+    out.effects = out.effects !== false;
+    return out;
+  }
+
+  function lyricStyleIsDefault(style) {
+    const current = lyricStyleOptions(style);
+    return Object.keys(LYRIC_STYLE_DEFAULTS).every((key) => current[key] === LYRIC_STYLE_DEFAULTS[key]);
+  }
+
+  function lyricStyleColors(style) {
+    const options = lyricStyleOptions(style);
+    if (options.colorMode === 'fixed') return [options.accent, options.accent];
+    return state.coverColors || null;
+  }
+
+  function setLyricStyleOption(style, patch, options = {}) {
+    const data = lyricPickerData();
+    data.options[style] = Object.assign({}, lyricStyleOptions(style), patch || {});
+    saveLyricPicker();
+    if (options.render === false) return;
+    renderLyrics();
+    if (state.view === 'settings') renderSettings();
+  }
+
+  function resetLyricStyleOptions(style) {
+    const data = lyricPickerData();
+    delete data.options[style];
+    saveLyricPicker();
+    renderLyrics();
+    if (state.view === 'settings') renderSettings();
+  }
+
+  function lyricStyleOptionsHtml() {
+    const style = lyricsEffect();
+    if (!MOTION_EFFECTS.includes(style)) return '';
+    const options = lyricStyleOptions(style);
+    const percent = (value) => `${Math.round(value * 100)} %`;
+    const tone = (id, label) =>
+      `<button type="button" class="radio-tag ${options.tone === id ? 'active' : ''}" data-ly-style-tone="${id}">${esc(label)}</button>`;
+    return `<div class="ly-style-options" data-ly-style="${style}">
+      <div class="ly-style-head">
+        <div><strong>${t('lyrics.styleOptions.title', { name: esc(lyricEffectLabel(style)) })}</strong>
+        <small>${t('lyrics.styleOptions.help')}</small></div>
+        <button type="button" class="btn ghost small" data-ly-style-reset ${lyricStyleIsDefault(style) ? 'disabled' : ''}>${t(
+          'lyrics.styleOptions.reset'
+        )}</button>
+      </div>
+      <label class="toggle-row">
+        <span><strong>${t('lyrics.styleOptions.intensity')}</strong><small>${t('lyrics.styleOptions.intensityHelp')}</small></span>
+        <span class="ly-style-range"><input type="range" data-ly-style-range="intensity" min="50" max="150" step="5" value="${Math.round(
+          options.intensity * 100
+        )}" /><output data-ly-style-value="intensity">${percent(options.intensity)}</output></span>
+      </label>
+      <label class="toggle-row">
+        <span><strong>${t('lyrics.styleOptions.density')}</strong><small>${t('lyrics.styleOptions.densityHelp')}</small></span>
+        <span class="ly-style-range"><input type="range" data-ly-style-range="density" min="60" max="160" step="5" value="${Math.round(
+          options.density * 100
+        )}" /><output data-ly-style-value="density">${percent(options.density)}</output></span>
+      </label>
+      <div class="setting-line">
+        <strong>${t('lyrics.styleOptions.colors')}</strong>
+        <div class="radio-tags">
+          <button type="button" class="radio-tag ${options.colorMode === 'cover' ? 'active' : ''}" data-ly-style-color="cover">${t(
+            'lyrics.styleOptions.cover'
+          )}</button>
+          <button type="button" class="radio-tag ${options.colorMode === 'fixed' ? 'active' : ''}" data-ly-style-color="fixed">${t(
+            'lyrics.styleOptions.fixed'
+          )}</button>
+        </div>
+      </div>
+      <label class="toggle-row">
+        <span><strong>${t('lyrics.styleOptions.accent')}</strong></span>
+        <input type="color" id="opt-ly-style-accent" value="${options.accent}" ${options.colorMode === 'fixed' ? '' : 'disabled'} />
+      </label>
+      <div class="setting-line">
+        <strong>${t('lyrics.styleOptions.tone')}</strong>
+        <div class="radio-tags">${tone('auto', t('lyrics.styleOptions.toneAuto'))}${tone('light', t('lyrics.styleOptions.toneLight'))}${tone(
+          'dark',
+          t('lyrics.styleOptions.toneDark')
+        )}</div>
+      </div>
+      <label class="toggle-row">
+        <span><strong>${t('lyrics.styleOptions.effects')}</strong><small>${t('lyrics.styleOptions.effectsHelp')}</small></span>
+        <input type="checkbox" id="opt-ly-style-effects" ${options.effects ? 'checked' : ''} />
+      </label>
+    </div>`;
+  }
 
   // Effect names are German in LYRIC_EFFECTS; only the differing ones have an
   // English label here (the rest are the same word in both languages).
@@ -8272,6 +9083,9 @@
     concert: 'Stage',
     swiss: 'Grid',
     inferno: 'Inferno',
+    warp: 'Space',
+    vinyl: 'Vinyl',
+    confetti: 'Party',
   };
 
   function lyricEffectLabel(id) {
@@ -8313,17 +9127,49 @@
   function lyricPickerHtml() {
     const current = lyricsEffect();
     const groups = lyricPickerGroups();
-    const known = ['all', 'basic', ...groups.map((group) => group.id)];
+    const favoriteIds = MOTION_EFFECTS.filter((id) => isLyricFavorite(id));
+    const recentIds = lyricPickerData().recent.filter((id) => lyricPickerKnown(id));
+    const known = ['all', 'basic', 'fav', ...groups.map((group) => group.id)];
     if (!known.includes(lyPickerCat)) lyPickerCat = 'all';
     const card = (id) => {
       const active = id === current;
-      return `<button type="button" class="ly-pick${active ? ' is-active' : ''}" data-ly-pick="${id}" aria-pressed="${active}">
-        <span class="ly-pick-art"><img src="${lyricThumb(id)}" alt="" loading="lazy" /></span>
-        <span class="ly-pick-name">${esc(lyricEffectLabel(id))}</span>
-        ${lyricLockBadge(id)}
-      </button>`;
+      const favorite = isLyricFavorite(id);
+      return `<div class="ly-pick-wrap${favorite ? ' is-fav' : ''}" data-ly-card="${id}">
+        <button type="button" class="ly-pick${active ? ' is-active' : ''}" data-ly-pick="${id}" aria-pressed="${active}">
+          <span class="ly-pick-art"><img src="${lyricThumb(id)}" alt="" loading="lazy" /><span class="ly-pick-live" aria-hidden="true"></span></span>
+          <span class="ly-pick-name">${esc(lyricEffectLabel(id))}</span>
+          ${lyricLockBadge(id)}
+        </button>
+        <button type="button" class="ly-pick-fav${favorite ? ' is-on' : ''}" data-ly-fav="${id}" aria-pressed="${favorite}" aria-label="${esc(
+          favorite ? t('lyrics.pickerFavRemove') : t('lyrics.pickerFavAdd')
+        )}" title="${esc(favorite ? t('lyrics.pickerFavRemove') : t('lyrics.pickerFavAdd'))}">★</button>
+      </div>`;
+    };
+    const recentChip = (id) => {
+      const thumb = lyricThumb(id);
+      return `<button type="button" class="ly-pick-recent-chip${id === current ? ' is-active' : ''}" data-ly-pick="${id}" title="${esc(
+        lyricEffectLabel(id)
+      )}">${
+        thumb ? `<span class="ly-pick-recent-art" style="background-image:url('${thumb}')"></span>` : ''
+      }<span>${esc(lyricEffectLabel(id))}</span></button>`;
     };
     const shown = (id) => lyPickerCat === 'all' || lyPickerCat === id;
+    const recent = recentIds.length
+      ? `<div class="ly-picker-recent" data-ly-group="recent"${shown('recent') ? '' : ' hidden'}>
+        <h3>${t('lyrics.pickerRecent')}</h3>
+        <div class="ly-picker-recent-row">${recentIds.map(recentChip).join('')}</div>
+      </div>`
+      : '';
+    const favorites = `<section class="ly-picker-favorites" data-ly-group="fav" data-ly-empty="${
+      favoriteIds.length ? '0' : '1'
+    }"${shown('fav') && (favoriteIds.length || lyPickerCat === 'fav') ? '' : ' hidden'}>
+      <h3>${t('lyrics.pickerFavorites')}</h3>
+      ${
+        favoriteIds.length
+          ? `<div class="ly-picker-grid">${favoriteIds.map(card).join('')}</div>`
+          : `<p class="ly-picker-empty">${t('lyrics.pickerNoFavorites')}</p>`
+      }
+    </section>`;
     const motion = groups
       .map(
         (group) => `<section class="ly-picker-group" data-ly-group="${group.id}"${shown(group.id) ? '' : ' hidden'}>
@@ -8336,12 +9182,16 @@
     const tab = (id, label, count) => {
       const active = lyPickerCat === id;
       const mark =
-        id !== 'all' &&
-        (id === 'basic' ? !MOTION_EFFECTS.includes(current) : groups.some((group) => group.id === id && group.styles.includes(current)));
+        id === 'basic'
+          ? !MOTION_EFFECTS.includes(current)
+          : id === 'fav'
+            ? isLyricFavorite(current)
+            : id !== 'all' && groups.some((group) => group.id === id && group.styles.includes(current));
       return `<button type="button" class="ly-picker-tab${active ? ' is-active' : ''}${mark ? ' has-current' : ''}" data-ly-cat="${id}" aria-pressed="${active}">${esc(label)}<span>${count}</span></button>`;
     };
     const tabs =
       tab('all', t('lyrics.pickerAll'), MOTION_EFFECTS.length + basicCount) +
+      tab('fav', t('lyrics.pickerFavorites'), favoriteIds.length) +
       groups.map((group) => tab(group.id, group.label, group.styles.length)).join('') +
       tab('basic', t('lyrics.pickerBasic'), basicCount);
     const basic = LYRIC_EFFECTS.filter(([id]) => !MOTION_EFFECTS.includes(id))
@@ -8352,11 +9202,18 @@
       .join('');
     return `<div class="ly-picker-card" role="dialog" aria-modal="true" aria-labelledby="ly-picker-title">
       <header class="ly-picker-head">
-        <div><strong id="ly-picker-title">${t('lyrics.pickerTitle')}</strong><small>${t('lyrics.pickerHint')}</small></div>
-        <button type="button" class="ly-picker-close" data-ly-picker-close aria-label="${t('lyrics.pickerClose')}">×</button>
+        <div><strong id="ly-picker-title">${t('lyrics.pickerTitle')}</strong><small>${t('lyrics.pickerHint')}<br /><span class="ly-picker-keys">${t(
+          'lyrics.pickerKeys'
+        )}</span></small></div>
+        <div class="ly-picker-actions">
+          <button type="button" class="ly-picker-random" data-ly-random title="${t('lyrics.pickerRandom')}">✦ ${t(
+            'lyrics.pickerRandom'
+          )}</button>
+          <button type="button" class="ly-picker-close" data-ly-picker-close aria-label="${t('lyrics.pickerClose')}">×</button>
+        </div>
       </header>
       <div class="ly-picker-tabs" role="group" aria-label="${t('lyrics.pickerCategories')}">${tabs}</div>
-      <div class="ly-picker-groups">${motion}</div>
+      <div class="ly-picker-groups">${recent}${favorites}${motion}</div>
       <div class="ly-picker-basic" data-ly-group="basic"${shown('basic') ? '' : ' hidden'}><span>${t(
         'lyrics.pickerBasic'
       )}</span><div>${basic}</div></div>
@@ -8366,6 +9223,7 @@
   function setLyricPickerCat(cat) {
     const picker = $('#ly-picker');
     if (!picker) return;
+    stopLyricPreview();
     lyPickerCat = cat;
     picker.querySelectorAll('[data-ly-cat]').forEach((button) => {
       const active = button.dataset.lyCat === cat;
@@ -8373,7 +9231,10 @@
       button.setAttribute('aria-pressed', String(active));
     });
     picker.querySelectorAll('[data-ly-group]').forEach((group) => {
-      group.hidden = !(cat === 'all' || group.dataset.lyGroup === cat);
+      const id = group.dataset.lyGroup;
+      if (id === 'recent') group.hidden = cat !== 'all';
+      else if (id === 'fav') group.hidden = cat === 'all' ? group.dataset.lyEmpty === '1' : cat !== 'fav';
+      else group.hidden = !(cat === 'all' || id === cat);
     });
     const card = picker.querySelector('.ly-picker-card');
     if (card) card.scrollTop = 0;
@@ -8382,6 +9243,7 @@
   function openLyricPicker() {
     const picker = $('#ly-picker');
     if (!picker) return;
+    stopLyricPreview();
     lyPickerOpen = true;
     picker.innerHTML = lyricPickerHtml();
     picker.hidden = false;
@@ -8391,19 +9253,44 @@
       fullscreen.classList.add('picker-open');
       fsActivity();
     }
+    watchLyricPickerCards();
     const active = picker.querySelector('.ly-pick.is-active, .ly-pick-text.is-active');
     (active || picker.querySelector('.ly-picker-close')).focus({ preventScroll: true });
+  }
+
+  function refreshLyricPicker() {
+    if (!lyPickerOpen) return;
+    const picker = $('#ly-picker');
+    if (!picker) return;
+    stopLyricPreview();
+    const scroll = picker.querySelector('.ly-picker-card')?.scrollTop || 0;
+    const focused = document.activeElement;
+    const favId = focused && focused.closest ? focused.closest('[data-ly-fav]')?.dataset.lyFav : '';
+    picker.innerHTML = lyricPickerHtml();
+    const card = picker.querySelector('.ly-picker-card');
+    if (card) card.scrollTop = scroll;
+    watchLyricPickerCards();
+    if (favId) {
+      const again = picker.querySelector(`[data-ly-fav="${favId}"]`);
+      if (again) again.focus({ preventScroll: true });
+    }
   }
 
   function closeLyricPicker() {
     const picker = $('#ly-picker');
     if (!picker || !lyPickerOpen) return;
+    stopLyricPreview();
+    if (lyPickerObserver) lyPickerObserver.disconnect();
+    lyPickerObserver = null;
     lyPickerOpen = false;
     picker.hidden = true;
     picker.innerHTML = '';
     document.body.classList.remove('ly-picker-open');
     const fullscreen = $('#fullscreen');
     if (fullscreen) fullscreen.classList.remove('picker-open');
+    // The live preview owns the single motion stage; closing the menu puts the
+    // real fullscreen lyrics back (same line, same style).
+    if (state.fullscreen && lyricsOn()) renderLyrics();
     const back = document.querySelector('#fs-lyrics-tools [data-ly-tool="effect"], [data-ly-open-picker]');
     if (back) back.focus({ preventScroll: true });
   }
@@ -8412,8 +9299,160 @@
     if (!LYRIC_EFFECTS.some(([effect]) => effect === id)) return;
     const ok = await guardExtra('lyricsEffect', id, t('lyrics.effectName', { name: lyricEffectLabel(id) }));
     if (!ok) return;
+    noteLyricRecent(id);
     setLyricsOption({ lyricsEffect: id });
     closeLyricPicker();
+  }
+
+  function surpriseLyricEffect() {
+    const current = lyricsEffect();
+    const open = MOTION_EFFECTS.filter((id) => id !== current && !extraLocked('lyricsEffect', id));
+    const pool = open.length ? open : MOTION_EFFECTS.filter((id) => id !== current);
+    if (!pool.length) return;
+    chooseLyricEffect(pool[Math.floor(Math.random() * pool.length)]);
+  }
+
+  function lyricPickerCardList() {
+    const picker = $('#ly-picker');
+    if (!picker) return [];
+    return Array.from(picker.querySelectorAll('.ly-pick')).filter((card) => card.offsetParent !== null);
+  }
+
+  function moveLyricPickerFocus(key) {
+    const cards = lyricPickerCardList();
+    if (!cards.length) return;
+    const focused = document.activeElement;
+    const current = focused && focused.closest ? focused.closest('.ly-pick-wrap')?.querySelector('.ly-pick') : null;
+    let index = Math.max(0, cards.indexOf(current));
+    if (!current) index = key === 'ArrowUp' || key === 'ArrowLeft' ? cards.length - 1 : 0;
+    else if (key === 'ArrowRight') index = Math.min(cards.length - 1, index + 1);
+    else if (key === 'ArrowLeft') index = Math.max(0, index - 1);
+    else if (key === 'Home') index = 0;
+    else if (key === 'End') index = cards.length - 1;
+    else if (key === 'ArrowDown' || key === 'ArrowUp') {
+      const first = cards[0];
+      const top = first.offsetTop;
+      const columns = Math.max(1, cards.filter((card) => card.offsetTop === top).length);
+      index =
+        key === 'ArrowDown'
+          ? Math.min(cards.length - 1, index + columns)
+          : Math.max(0, index - columns);
+    }
+    cards[index].focus({ preventScroll: false });
+  }
+
+  /* --- Live preview on hover/focus (B3) ---------------------------------- */
+
+  function lyricPreviewLines() {
+    return [
+      { time: 0, text: t('lyrics.pickerDemo1') },
+      { time: 3.2, text: t('lyrics.pickerDemo2') },
+      { time: 6.4, text: t('lyrics.pickerDemo3') },
+    ];
+  }
+
+  function stopLyricPreview() {
+    if (lyricPreview) {
+      clearTimeout(lyricPreview.timer);
+      if (lyricPreview.stage) {
+        try {
+          window.CMLyricStage?.stop();
+        } catch {
+          /* the stage is optional */
+        }
+      }
+      if (lyricPreview.host) {
+        lyricPreview.host.classList.remove('is-on');
+        lyricPreview.host.innerHTML = '';
+      }
+    }
+    lyricPreview = null;
+    const picker = $('#ly-picker');
+    if (picker) picker.querySelectorAll('.ly-pick.is-live').forEach((card) => card.classList.remove('is-live'));
+  }
+
+  function startLyricPreview(id, card) {
+    if (!lyPickerOpen || !MOTION_EFFECTS.includes(id) || !window.CMLyricStage) return;
+    const smoke = Boolean(state.info && state.info.smoke);
+    if (!smoke && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (document.hidden && !smoke) return;
+    if (lyricPreview && lyricPreview.id === id && lyricPreview.stage) return;
+    stopLyricPreview();
+    const live = card.querySelector('.ly-pick-live');
+    if (!live) return;
+    card.classList.add('is-live');
+    live.classList.add('is-on');
+    const stage = document.createElement('div');
+    stage.className = 'ly-kinetic';
+    live.innerHTML = '';
+    live.appendChild(stage);
+    const lines = lyricPreviewLines();
+    const started = performance.now();
+    const options = lyricStyleOptions(id);
+    let index = 0;
+    const draw = () => {
+      if (!lyricPreview || lyricPreview.stage !== stage) return;
+      const current = lyricPreview;
+      window.CMLyricStage.render(stage, {
+        style: id,
+        lines,
+        index,
+        time: () => ((performance.now() - started) / 1000) % 8.8,
+        colors: lyricStyleColors(id),
+        artwork: '',
+        title: 'CleanMusic',
+        size: 'm',
+        heart: false,
+        photos: [],
+        photosOn: false,
+        preview: true,
+        intensity: options.intensity,
+        density: options.density,
+        tone: options.tone,
+        effects: options.effects,
+      });
+      if (id === 'lyricvideo') {
+        current.timer = setTimeout(() => {
+          if (!lyricPreview || lyricPreview !== current) return;
+          index = (index + 1) % lines.length;
+          draw();
+        }, 2800);
+      }
+    };
+    lyricPreview = { id, card, host: live, stage, timer: 0 };
+    try {
+      draw();
+    } catch {
+      stopLyricPreview();
+    }
+  }
+
+  function scheduleLyricPreview(id, card) {
+    if (!lyPickerOpen || !MOTION_EFFECTS.includes(id)) return;
+    if (lyricPreview && lyricPreview.id === id) return;
+    stopLyricPreview();
+    const timer = setTimeout(() => {
+      if (lyricPreview && lyricPreview.timer === timer) startLyricPreview(id, card);
+    }, 140);
+    lyricPreview = { id, card, host: null, stage: null, timer };
+  }
+
+  function watchLyricPickerCards() {
+    if (lyPickerObserver) lyPickerObserver.disconnect();
+    lyPickerObserver = null;
+    const picker = $('#ly-picker');
+    if (!picker || !window.IntersectionObserver) return;
+    const card = picker.querySelector('.ly-picker-card');
+    lyPickerObserver = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting || !lyricPreview || lyricPreview.card !== entry.target) return;
+          stopLyricPreview();
+        });
+      },
+      { root: card || null, rootMargin: '40px' }
+    );
+    picker.querySelectorAll('.ly-pick-wrap').forEach((wrap) => lyPickerObserver.observe(wrap));
   }
 
   function wireLyricPicker() {
@@ -8426,6 +9465,21 @@
       if (event.target.closest('[data-ly-picker-close]')) {
         event.preventDefault();
         closeLyricPicker();
+        return;
+      }
+      const random = event.target.closest('[data-ly-random]');
+      if (random) {
+        event.preventDefault();
+        event.stopPropagation();
+        surpriseLyricEffect();
+        return;
+      }
+      const favorite = event.target.closest('[data-ly-fav]');
+      if (favorite) {
+        event.preventDefault();
+        event.stopPropagation();
+        toggleLyricFavorite(favorite.dataset.lyFav);
+        refreshLyricPicker();
         return;
       }
       const cat = event.target.closest('[data-ly-cat]');
@@ -8447,6 +9501,32 @@
         closeLyricPicker();
       }
     });
+    // B3: a tiny running stage replaces the still image while hovering or
+    // focusing a card. One preview at a time, stopped when it scrolls away.
+    document.addEventListener('mouseover', (event) => {
+      if (!lyPickerOpen) return;
+      const card = event.target.closest('.ly-pick');
+      if (!card || !$('#ly-picker')?.contains(card)) return;
+      if (event.relatedTarget && card.contains(event.relatedTarget)) return;
+      scheduleLyricPreview(card.dataset.lyPick, card);
+    });
+    document.addEventListener('mouseout', (event) => {
+      if (!lyPickerOpen) return;
+      const card = event.target.closest('.ly-pick');
+      if (!card) return;
+      if (event.relatedTarget && card.contains(event.relatedTarget)) return;
+      stopLyricPreview();
+    });
+    document.addEventListener('focusin', (event) => {
+      if (!lyPickerOpen) return;
+      const card = event.target.closest('.ly-pick');
+      if (card && $('#ly-picker')?.contains(card)) scheduleLyricPreview(card.dataset.lyPick, card);
+    });
+    document.addEventListener('focusout', (event) => {
+      if (!lyPickerOpen) return;
+      const card = event.target.closest('.ly-pick');
+      if (card && (!event.relatedTarget || !card.contains(event.relatedTarget))) stopLyricPreview();
+    });
     document.addEventListener(
       'keydown',
       (event) => {
@@ -8455,6 +9535,28 @@
           event.preventDefault();
           event.stopPropagation();
           closeLyricPicker();
+          return;
+        }
+        if (['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) {
+          event.preventDefault();
+          event.stopPropagation();
+          moveLyricPickerFocus(event.key);
+          return;
+        }
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
+        if (event.key === 'r' || event.key === 'R') {
+          event.preventDefault();
+          event.stopPropagation();
+          surpriseLyricEffect();
+          return;
+        }
+        if (event.key === 'f' || event.key === 'F') {
+          const card = document.activeElement?.closest?.('.ly-pick-wrap')?.querySelector('.ly-pick');
+          if (!card) return;
+          event.preventDefault();
+          event.stopPropagation();
+          toggleLyricFavorite(card.dataset.lyPick);
+          refreshLyricPicker();
         }
       },
       true
@@ -8478,13 +9580,19 @@
     const text = String((line && line.text) || '♪');
     const typer = effect === 'typer';
     const units = typer ? Array.from(text) : text.split(/\s+/).filter(Boolean);
-    const span = Math.min(lineDuration(index) * (typer ? 0.8 : 0.7), typer ? 3.5 : 2.6) * 1000;
-    const step = units.length > 1 ? span / units.length : 0;
+    // C1: use the real word marks when the line has them; the syllable
+    // fallback comes from CMLyrics as well.
+    const times = typer ? [] : CMLyrics.wordTimeline(line, next ? next.time : undefined);
+    const lineStart = Number((line && line.time) || 0);
+    const durationMs = lineDuration(index) * 1000;
+    const fallbackSpan = Math.min(durationMs * 0.7, 2600);
+    const step = units.length > 1 ? fallbackSpan / units.length : 0;
     stage.className = `ly-kinetic ly-k-${effect}`;
     stage.innerHTML = `
       <p class="ly-k-line">${units
         .map((unit, at) => {
-          const delay = Math.round(at * step);
+          const marked = times[at] ? Math.max(0, times[at].time - lineStart) * 1000 : at * step;
+          const delay = Math.round(Math.min(fallbackSpan, marked));
           const timing = effect === 'wave' ? `animation-delay:${delay}ms, ${delay + 550 + at * 90}ms` : `animation-delay:${delay}ms`;
           const cls = !typer && unit.replace(/[^\p{L}]/gu, '').length > 6 ? 'hl' : '';
           return `<span class="${cls}" style="${timing};--tilt:${(at % 2 ? 1 : -1) * (2 + (at % 3))}deg">${unit === ' ' ? '&nbsp;' : esc(unit)}</span>`;
@@ -8499,23 +9607,43 @@
     const stage = host.querySelector('.ly-kinetic');
     if (!stage || !window.CMLyricStage) return;
     const item = currentItem();
+    const style = lyricsEffect();
+    const options = lyricStyleOptions(style);
     window.CMLyricStage.render(stage, {
-      style: lyricsEffect(),
+      style,
       lines: lyricsState.lines,
       index,
       time: () => (audio.currentTime || 0) + lyricsOffset(),
-      colors: state.coverColors || null,
+      colors: lyricStyleColors(style),
       artwork: item && item.artwork ? item.artwork : '',
       title: item ? item.title || '' : '',
       size: state.settings.lyricsSize,
       scene: stageScene,
       heart: state.settings.lyricsHeart === true,
+      photos: lyricsPhotoUrls(),
+      photosOn: lyricsPhotosActive(),
+      // 2.7 photo contract – consumed by lyric-stage.js (stage chat).
+      photoInterval: lyricsPhotoInterval(),
+      photoRandom: state.settings.lyricsPhotoRandom === true,
+      photoFade: lyricsPhotoFade(),
+      photoDim: lyricsPhotoDim(),
+      photoBlur: lyricsPhotoBlur(),
+      photoKenBurns: state.settings.lyricsPhotoKenBurns !== false,
+      intensity: options.intensity,
+      density: options.density,
+      tone: options.tone,
+      effects: options.effects,
     });
   }
 
   function lyricsStageOn() {
     return (
-      lyricsOn() && lyricsSynced() && !lyricsState.loading && lyricsState.lines.length > 0 && MOTION_EFFECTS.includes(lyricsEffect())
+      lyricsOn() &&
+      !lyricsState.sync.active &&
+      lyricsSynced() &&
+      !lyricsState.loading &&
+      lyricsState.lines.length > 0 &&
+      MOTION_EFFECTS.includes(lyricsEffect())
     );
   }
 
@@ -8523,8 +9651,14 @@
     const size = LYRIC_SIZES.includes(state.settings.lyricsSize) ? state.settings.lyricsSize : 'm';
     host.dataset.size = size;
     host.dataset.align = state.settings.lyricsAlign === 'center' ? 'center' : 'left';
-    host.dataset.effect = lyricsSynced() ? (BIG_EFFECTS.includes(lyricsEffect()) ? 'kinetic' : lyricsEffect()) : 'none';
-    host.dataset.fx = lyricsSynced() ? lyricsEffect() : 'none';
+    host.dataset.effect = lyricsState.sync.active
+      ? 'none'
+      : lyricsSynced()
+        ? BIG_EFFECTS.includes(lyricsEffect())
+          ? 'kinetic'
+          : lyricsEffect()
+        : 'none';
+    host.dataset.fx = lyricsState.sync.active || !lyricsSynced() ? 'none' : lyricsEffect();
     host.classList.toggle('dim-past', state.settings.lyricsDim !== false);
     const fullscreen = $('#fullscreen');
     if (fullscreen) {
@@ -8568,6 +9702,22 @@
             )}">${t('lyrics.heart', { state: state.settings.lyricsHeart === true ? t('lyrics.on') : t('lyrics.off') })}</button>`
           : ''
       }
+      <button data-ly-tool="photos" class="${lyricsPhotosActive() ? 'on' : ''}" title="${t('lyrics.photosTitle')}">${t(
+        'lyrics.photos',
+        { state: lyricsPhotosActive() ? t('lyrics.on') : t('lyrics.off') }
+      )}</button>
+      ${
+        lyricsState.lines.length && lyricsSynced()
+          ? `<button data-ly-tool="sync" class="${lyricsState.sync.active ? 'on' : ''}" title="${t(
+              'lyrics.syncTitle'
+            )}">${t('lyrics.sync')}</button>`
+          : ''
+      }
+      ${
+        lyricsSynced()
+          ? `<button data-ly-tool="versions" title="${t('lyrics.versionsTitle')}">${t('lyrics.versions')}</button>`
+          : ''
+      }
       <button data-ly-tool="refresh" title="${t('lyrics.refreshTitle')}">${t('lyrics.refresh')}</button>`;
   }
 
@@ -8591,16 +9741,25 @@
         setLyricsOption({ lyricsAlign: state.settings.lyricsAlign === 'center' ? 'left' : 'center' });
         return;
       case 'earlier':
-        setLyricsOption({ lyricsOffset: Math.round((lyricsOffset() + 0.5) * 10) / 10 });
+        setLyricsOffsetValue(lyricsOffset() + 0.5);
         return;
       case 'later':
-        setLyricsOption({ lyricsOffset: Math.round((lyricsOffset() - 0.5) * 10) / 10 });
+        setLyricsOffsetValue(lyricsOffset() - 0.5);
+        return;
+      case 'sync':
+        toggleLyricsSync();
+        return;
+      case 'versions':
+        openLyricsVersions();
         return;
       case 'focus':
         setLyricsOption({ lyricsFocus: !state.settings.lyricsFocus });
         return;
       case 'heart':
         setLyricsOption({ lyricsHeart: state.settings.lyricsHeart !== true });
+        return;
+      case 'photos':
+        toggleLyricsImages();
         return;
       case 'effect':
         openLyricPicker();
@@ -8638,6 +9797,82 @@
                 <span class="ly-effect-change">${t('common.change')}</span>
               </button>
             </div>
+            ${lyricStyleOptionsHtml()}
+            <div class="setting-line">
+              <strong>${t('lyrics.settings.photos')}</strong>
+              <button type="button" class="btn ghost small" data-ly-photo-pick ${lyricsPhotos.folders.length >= lyricsPhotos.limit ? 'disabled' : ''}>${t(
+                'lyrics.settings.photoPick'
+              )}</button>
+              <button type="button" class="btn ghost small" data-ly-photo-refresh>${t('lyrics.settings.photoRefresh')}</button>
+            </div>
+            <div data-ly-photo-drop>
+              <p class="ly-photo-status${lyricsPhotos.images.length ? '' : ' is-empty'}">${esc(lyricsPhotoText())}</p>
+              <p class="ly-photo-status is-empty">${t('lyrics.settings.photoDrop')}</p>
+              ${(lyricsPhotos.folders || [])
+                .map(
+                  (entry) => `<div class="setting-line">
+                    <span>${esc(entry.name || entry.folder)}${
+                      entry.missing ? ` · ${t('lyrics.photosFolderMissing')}` : ''
+                    }${entry.missingImages > 0 ? ` · ${t('lyrics.photosMissingShort', { count: entry.missingImages })}` : ''}</span>
+                    <small>${t('lyrics.photosFolderCount', { count: entry.count })}</small>
+                    <button type="button" class="btn ghost small" data-ly-photo-remove="${esc(entry.folder)}">${t(
+                      'lyrics.settings.photoRemove'
+                    )}</button>
+                  </div>`
+                )
+                .join('')}
+            </div>
+            <label class="toggle-row">
+              <span><strong>${t('lyrics.settings.photosTitle')}</strong><small>${t('lyrics.settings.photosHelp')}</small></span>
+              <input type="checkbox" id="opt-ly-photos" ${state.settings.lyricsImages === true ? 'checked' : ''} ${
+                lyricsPhotos.images.length ? '' : 'disabled'
+              } />
+            </label>
+            <div class="setting-line">
+              <strong>${t('lyrics.settings.photoInterval')}</strong>
+              <div class="radio-tags">${[
+                ['line', t('lyrics.settings.photoEveryLine')],
+                ['frame', t('lyrics.settings.photoEveryFrame')],
+                ['5', '5 s'],
+                ['10', '10 s'],
+                ['30', '30 s'],
+              ]
+                .map(
+                  ([id, label]) =>
+                    `<button class="radio-tag ${lyricsPhotoInterval() === id ? 'active' : ''}" data-ly-photo-interval="${id}">${label}</button>`
+                )
+                .join('')}</div>
+            </div>
+            <label class="toggle-row">
+              <span><strong>${t('lyrics.settings.photoRandom')}</strong></span>
+              <input type="checkbox" id="opt-ly-photo-random" ${state.settings.lyricsPhotoRandom === true ? 'checked' : ''} />
+            </label>
+            <label class="toggle-row">
+              <span>
+                <strong>${t('lyrics.settings.photoFade')}</strong>
+                <small id="ly-photo-fade-value">${lyricsPhotoFade().toFixed(1).replace('.', CMI18n.locale() === 'en' ? '.' : ',')} s</small>
+              </span>
+              <input type="range" id="opt-ly-photo-fade" min="0" max="3" step="0.1" value="${lyricsPhotoFade()}" />
+            </label>
+            <label class="toggle-row">
+              <span>
+                <strong>${t('lyrics.settings.photoDim')}</strong>
+                <small id="ly-photo-dim-value">${lyricsPhotoDim()} %</small>
+              </span>
+              <input type="range" id="opt-ly-photo-dim" min="0" max="80" step="1" value="${lyricsPhotoDim()}" />
+            </label>
+            <label class="toggle-row">
+              <span>
+                <strong>${t('lyrics.settings.photoBlur')}</strong>
+                <small id="ly-photo-blur-value">${lyricsPhotoBlur()} px</small>
+              </span>
+              <input type="range" id="opt-ly-photo-blur" min="0" max="8" step="1" value="${lyricsPhotoBlur()}" />
+            </label>
+            <label class="toggle-row">
+              <span><strong>${t('lyrics.settings.photoKenBurns')}</strong></span>
+              <input type="checkbox" id="opt-ly-photo-kenburns" ${state.settings.lyricsPhotoKenBurns !== false ? 'checked' : ''} />
+            </label>
+            <p class="ly-photo-status is-empty">${t('lyrics.settings.photosPrivacy')}</p>
             <div class="setting-line">
               <strong>${t('lyrics.settings.align')}</strong>
               <div class="radio-tags">
@@ -8652,6 +9887,17 @@
               </span>
               <input type="range" id="opt-ly-offset" min="-5" max="5" step="0.1" value="${lyricsOffset()}" />
             </label>
+            <label class="toggle-row">
+              <span><strong>${t('lyrics.settings.trackOffsetTitle')}</strong><small>${t('lyrics.settings.trackOffsetHelp')}</small></span>
+              <input type="checkbox" id="opt-ly-offset-track" ${state.settings.lyricsOffsetPerTrack === true ? 'checked' : ''} />
+            </label>
+            ${
+              lyricsTrackOffset()
+                ? `<div class="setting-line"><button type="button" class="btn ghost small" data-ly-offset-clear>${t(
+                    'lyrics.settings.trackOffsetClear'
+                  )}</button></div>`
+                : ''
+            }
             <label class="toggle-row">
               <span><strong>${t('lyrics.settings.scrollTitle')}</strong><small>${t('lyrics.settings.scrollHelp')}</small></span>
               <input type="checkbox" id="opt-ly-scroll" ${state.settings.lyricsScroll !== false ? 'checked' : ''} />
@@ -8675,6 +9921,36 @@
     const fullscreen = $('#fullscreen');
     if (fullscreen) {
       fullscreen.addEventListener('click', (event) => {
+        // C4: sync editor controls (checked before the generic line seek).
+        const syncButton = event.target.closest('[data-sync-action]');
+        if (syncButton) {
+          event.preventDefault();
+          event.stopPropagation();
+          syncAction(syncButton.dataset.syncAction);
+          return;
+        }
+        const word = event.target.closest('[data-sync-word]');
+        if (word) {
+          event.preventDefault();
+          event.stopPropagation();
+          const [lineIndex, wordIndex] = String(word.dataset.syncWord).split(':').map(Number);
+          syncSetWord(lineIndex, wordIndex, syncPlayhead());
+          return;
+        }
+        const set = event.target.closest('[data-sync-set]');
+        if (set) {
+          event.preventDefault();
+          event.stopPropagation();
+          syncSetLine(Number(set.dataset.syncSet), syncPlayhead());
+          return;
+        }
+        const nudge = event.target.closest('[data-sync-nudge]');
+        if (nudge) {
+          event.preventDefault();
+          event.stopPropagation();
+          syncNudge(Number(nudge.dataset.syncNudge), Number(nudge.dataset.dir));
+          return;
+        }
         const tool = event.target.closest('[data-ly-tool]');
         if (!tool) return;
         event.stopPropagation();
@@ -8684,12 +9960,52 @@
     // 2.3.1: tap a synced line → the song jumps there (like Spotify).
     const host = $('#fs-lyrics');
     if (host) host.addEventListener('click', (event) => {
+      if (lyricsState.sync.active) return; // sync editor writes times instead
       const line = event.target.closest('p[data-ly]');
       if (!line || !host.contains(line)) return;
       const selection = window.getSelection && window.getSelection();
       if (selection && String(selection).trim()) return; // selecting text, not seeking
       seekToLyric(Number(line.dataset.ly));
     });
+
+    // C5: versions panel lives outside the fullscreen player.
+    document.addEventListener('click', (event) => {
+      if (event.target.closest('[data-ly-version-close]')) {
+        event.preventDefault();
+        closeLyricsVersions();
+        return;
+      }
+      const row = event.target.closest('[data-ly-version]');
+      if (row) {
+        event.preventDefault();
+        chooseLyricsVersion(Number(row.dataset.lyVersion));
+      }
+    });
+    document.addEventListener('submit', (event) => {
+      if (!event.target.matches('[data-ly-version-search]')) return;
+      event.preventDefault();
+      const field = $('#ly-version-query');
+      searchLyricsVersions(field ? field.value : '');
+    });
+    document.addEventListener(
+      'keydown',
+      (event) => {
+        if (event.key !== 'Escape') return;
+        if (lyricsState.sync.active && !$('#fullscreen').hidden) {
+          event.preventDefault();
+          event.stopPropagation();
+          toggleLyricsSync(false);
+          return;
+        }
+        const panel = $('#lyrics-versions');
+        if (panel && !panel.hidden) {
+          event.preventDefault();
+          event.stopPropagation();
+          closeLyricsVersions();
+        }
+      },
+      true
+    );
   }
 
   function seekToLyric(index) {
@@ -8706,11 +10022,379 @@
     return true;
   }
 
+  /* --- C4: sync editor -------------------------------------------------- *
+   * A line is tapped while the song plays; the timestamp is written to the
+   * in-memory lines. Export/import goes through main.js (LRC file). */
+
+  let lyricsVersionResults = [];
+  let lyricsVersionQuery = '';
+  let lyricsVersionLoading = false;
+  let lyricsVersionSearched = false;
+
+  function syncTimeLabel(seconds) {
+    return CMLyrics.timeTag(seconds, 2);
+  }
+
+  function syncSnapshot() {
+    const stack = lyricsState.sync.undo;
+    stack.push(JSON.stringify(lyricsState.lines));
+    if (stack.length > 30) stack.shift();
+    lyricsState.sync.dirty = true;
+  }
+
+  function syncPlayhead() {
+    return Math.max(0, (audio.currentTime || 0) + lyricsOffset());
+  }
+
+  function renderLyricsSync(host) {
+    const lines = lyricsState.lines;
+    const active = lyricsState.index;
+    const rows = lines
+      .map((line, index) => {
+        const words = lyricLineWords(index);
+        const text = words.length
+          ? words
+              .map((word, at) => `<span class="ly-sync-w" data-sync-word="${index}:${at}">${esc(word.text)}</span>`)
+              .join(' ')
+          : esc(line.text) || '♪';
+        return `<div class="ly-sync-row${index === active ? ' now' : ''}${index === lyricsState.sync.selected ? ' selected' : ''}" data-sync-row="${index}">
+          <button type="button" class="ly-sync-time" data-sync-set="${index}" title="${t('lyrics.syncSetTitle')}">${syncTimeLabel(
+            line.time
+          )}</button>
+          <span class="ly-sync-text" data-sync-set="${index}">${text}</span>
+          <button type="button" class="ly-sync-nudge" data-sync-nudge="${index}" data-dir="-1" title="${t('lyrics.syncMinus')}">−0,1</button>
+          <button type="button" class="ly-sync-nudge" data-sync-nudge="${index}" data-dir="1" title="${t('lyrics.syncPlus')}">+0,1</button>
+        </div>`;
+      })
+      .join('');
+    host.innerHTML = `<div class="ly-sync">
+      <div class="ly-sync-head">
+        <div><strong>${t('lyrics.syncTitle')}</strong><small>${t('lyrics.syncHelp')}</small></div>
+        <div class="ly-sync-actions">
+          <button type="button" data-sync-action="play">${audio.paused ? t('lyrics.syncPlay') : t('lyrics.syncPause')}</button>
+          <button type="button" data-sync-action="undo" ${lyricsState.sync.undo.length ? '' : 'disabled'}>${t('lyrics.syncUndo')}</button>
+          <button type="button" data-sync-action="export">${t('lyrics.syncExport')}</button>
+          <button type="button" data-sync-action="import">${t('lyrics.syncImport')}</button>
+          <button type="button" data-sync-action="close">${t('lyrics.syncClose')}</button>
+        </div>
+      </div>
+      <p class="ly-sync-now">${t('lyrics.syncNow', { time: syncTimeLabel(syncPlayhead()) })}</p>
+      <div class="ly-sync-rows">${rows}</div>
+    </div>`;
+    const row = host.querySelector(`[data-sync-row="${lyricsState.sync.selected}"]`);
+    if (row) row.scrollIntoView({ block: 'nearest' });
+  }
+
+  function toggleLyricsSync(force) {
+    const want = typeof force === 'boolean' ? force : !lyricsState.sync.active;
+    if (want && (!lyricsState.lines.length || !lyricsSynced())) {
+      toast(t('lyrics.syncUnavailable'));
+      return false;
+    }
+    lyricsState.sync.active = want;
+    if (want) {
+      lyricsState.sync.undo = [];
+      lyricsState.sync.dirty = false;
+      lyricsState.sync.selected = Math.max(0, lyricsState.index);
+    } else if (lyricsState.sync.dirty) {
+      lyricsCacheRemember(lyricsState.key, {
+        lines: lyricsState.lines,
+        plain: lyricsState.plain,
+        source: lyricsState.source || 'lrclib',
+        id: lyricsState.selectedId,
+        edited: true,
+      });
+    }
+    renderLyrics();
+    fsActivity();
+    return true;
+  }
+
+  function stopLyricsSync(keepLines = true) {
+    if (!lyricsState.sync.active) return;
+    lyricsState.sync.active = false;
+    if (!keepLines) {
+      lyricsState.sync.undo = [];
+      lyricsState.sync.dirty = false;
+    }
+    renderLyrics();
+  }
+
+  function syncSetLine(index, time) {
+    if (!Number.isInteger(index) || index < 0 || index >= lyricsState.lines.length) return;
+    syncSnapshot();
+    lyricsState.lines = CMLyrics.withLineTime(lyricsState.lines, index, Math.max(0, Number(time) || 0));
+    lyricsState.sync.selected = index;
+    lyricsState.wordTimes = [];
+    lyricsState.index = -1;
+    renderLyrics();
+    fsActivity();
+  }
+
+  function syncSetWord(lineIndex, wordIndex, time) {
+    const line = lyricsState.lines[lineIndex];
+    if (!line) return;
+    if (!Array.isArray(line.words) || !line.words[wordIndex]) {
+      // A fallback line has no real word marks – set the whole line instead.
+      syncSetLine(lineIndex, time);
+      return;
+    }
+    syncSnapshot();
+    const words = line.words.map((word, at) =>
+      at === wordIndex ? Object.assign({}, word, { time: Math.max(0, Number(time) || 0) }) : Object.assign({}, word)
+    );
+    lyricsState.lines = lyricsState.lines.map((row, at) => (at === lineIndex ? Object.assign({}, row, { words }) : row));
+    lyricsState.sync.selected = lineIndex;
+    lyricsState.wordTimes = [];
+    lyricsState.index = -1;
+    renderLyrics();
+    fsActivity();
+  }
+
+  function syncNudge(index, direction) {
+    syncSnapshot();
+    lyricsState.lines = CMLyrics.shiftLineTime(lyricsState.lines, index, Number(direction) * 0.1);
+    lyricsState.sync.selected = index;
+    lyricsState.wordTimes = [];
+    lyricsState.index = -1;
+    renderLyrics();
+    fsActivity();
+  }
+
+  function syncUndo() {
+    const previous = lyricsState.sync.undo.pop();
+    if (!previous) return;
+    try {
+      lyricsState.lines = JSON.parse(previous);
+    } catch {
+      return;
+    }
+    lyricsState.wordTimes = [];
+    lyricsState.index = -1;
+    renderLyrics();
+  }
+
+  function lyricsMetaForFile() {
+    const item = currentItem() || {};
+    return {
+      title: item.title || '',
+      artist: item.artist || '',
+      album: item.album || '',
+      by: 'CleanMusic',
+    };
+  }
+
+  async function syncExport() {
+    if (!bridge.lyricsSave) {
+      toast(t('lyrics.syncDesktopOnly'));
+      return;
+    }
+    const text = CMLyrics.toLrc(lyricsState.lines, lyricsMetaForFile());
+    if (!text.trim()) return;
+    let result;
+    try {
+      result = await bridge.lyricsSave(Object.assign({ text }, lyricsMetaForFile()));
+    } catch (error) {
+      result = { error: error && error.message };
+    }
+    if (result && result.ok) {
+      lyricsCacheRemember(lyricsState.key, {
+        lines: lyricsState.lines,
+        plain: lyricsState.plain,
+        source: lyricsState.source || 'lrclib',
+        id: lyricsState.selectedId,
+        edited: true,
+      });
+      lyricsState.sync.dirty = false;
+      toast(t('lyrics.syncSaved', { name: result.path ? String(result.path).split(/[\\/]/).pop() : '.lrc' }));
+    } else if (result && result.error) {
+      toast(result.error);
+    }
+  }
+
+  async function syncImport() {
+    if (!bridge.lyricsOpen) {
+      toast(t('lyrics.syncDesktopOnly'));
+      return;
+    }
+    let result;
+    try {
+      result = await bridge.lyricsOpen();
+    } catch (error) {
+      result = { error: error && error.message };
+    }
+    if (!result || result.canceled) return;
+    if (result.error) {
+      toast(result.error);
+      return;
+    }
+    const lines = CMLyrics.parseLrc(result.text);
+    if (!lines.length) {
+      toast(t('lyrics.syncImportEmpty'));
+      return;
+    }
+    const ok = await askConfirm({
+      title: t('lyrics.syncImportTitle'),
+      text: t('lyrics.syncImportAsk', { count: lines.length }),
+      confirm: t('lyrics.syncApply'),
+    });
+    if (!ok) return;
+    syncSnapshot();
+    lyricsState.lines = lines;
+    lyricsState.plain = '';
+    lyricsState.source = 'lrc';
+    lyricsState.error = null;
+    lyricsState.wordTimes = [];
+    lyricsState.index = -1;
+    lyricsState.sync.dirty = true;
+    lyricsState.sync.selected = 0;
+    renderLyrics();
+    toast(t('lyrics.syncImported', { name: result.name || '' }));
+  }
+
+  function syncAction(action) {
+    switch (action) {
+      case 'play':
+        $('#btn-play').click();
+        renderLyrics();
+        return;
+      case 'undo':
+        syncUndo();
+        return;
+      case 'export':
+        syncExport();
+        return;
+      case 'import':
+        syncImport();
+        return;
+      case 'close':
+        toggleLyricsSync(false);
+        return;
+      default:
+    }
+  }
+
+  /* --- C5: other versions ----------------------------------------------- */
+
+  function lyricsVersionsElement() {
+    let panel = $('#lyrics-versions');
+    if (!panel) {
+      panel = document.createElement('div');
+      panel.id = 'lyrics-versions';
+      panel.hidden = true;
+      panel.addEventListener('click', (event) => {
+        if (event.target.id === 'lyrics-versions') closeLyricsVersions();
+      });
+      document.body.appendChild(panel);
+    }
+    return panel;
+  }
+
+  function lyricsVersionRow(row, source = 'list') {
+    const flags = [
+      row.synced ? t('lyrics.versionSynced') : '',
+      row.plain && !row.synced ? t('lyrics.versionPlain') : '',
+      row.instrumental ? t('lyrics.versionInstrumental') : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    return `<button type="button" class="ly-version-row${Number(row.id) === Number(lyricsState.selectedId) ? ' is-active' : ''}"
+      data-ly-version="${Number(row.id) || 0}" data-ly-version-src="${source}" ${
+        Number(row.id) ? '' : 'disabled'
+      }>
+      <span><strong>${esc(row.title || '')}</strong><small>${esc(row.artist || '')}${
+        row.album ? ` · ${esc(row.album)}` : ''
+      }</small></span>
+      <span class="ly-version-meta">${row.duration ? syncTimeLabel(row.duration) : '–'}<em>${flags}</em></span>
+    </button>`;
+  }
+
+  function renderLyricsVersions() {
+    const panel = lyricsVersionsElement();
+    if (panel.hidden) return;
+    const results = lyricsVersionSearched ? lyricsVersionResults : lyricsState.alternatives;
+    const rows = results.length
+      ? results.map((row) => lyricsVersionRow(row, lyricsVersionSearched ? 'search' : 'list')).join('')
+      : `<p class="lyrics-note">${t('lyrics.versionNone')}</p>`;
+    panel.innerHTML = `<div class="ly-version-card" role="dialog" aria-modal="true" aria-labelledby="ly-version-title">
+      <header class="ly-version-head">
+        <div><strong id="ly-version-title">${t('lyrics.versionsTitle')}</strong><small>${t('lyrics.versionsHelp')}</small></div>
+        <button type="button" class="ly-picker-close" data-ly-version-close aria-label="${t('lyrics.pickerClose')}">×</button>
+      </header>
+      <form class="ly-version-search" data-ly-version-search>
+        <input type="search" id="ly-version-query" value="${esc(lyricsVersionQuery)}" placeholder="${t(
+          'lyrics.versionSearchPlaceholder'
+        )}" autocomplete="off" />
+        <button type="submit" ${lyricsVersionLoading ? 'disabled' : ''}>${t('lyrics.versionSearch')}</button>
+      </form>
+      <div class="ly-version-list">${rows}</div>
+    </div>`;
+  }
+
+  function openLyricsVersions() {
+    const panel = lyricsVersionsElement();
+    lyricsVersionResults = [];
+    lyricsVersionQuery = '';
+    lyricsVersionSearched = false;
+    panel.hidden = false;
+    document.body.classList.add('ly-versions-open');
+    renderLyricsVersions();
+    const input = $('#ly-version-query');
+    if (input) input.focus({ preventScroll: true });
+  }
+
+  function closeLyricsVersions() {
+    const panel = $('#lyrics-versions');
+    if (!panel || panel.hidden) return;
+    panel.hidden = true;
+    panel.innerHTML = '';
+    lyricsVersionResults = [];
+    lyricsVersionLoading = false;
+    document.body.classList.remove('ly-versions-open');
+    const back = document.querySelector('#fs-lyrics-tools [data-ly-tool="versions"]');
+    if (back) back.focus({ preventScroll: true });
+  }
+
+  async function searchLyricsVersions(query) {
+    if (!bridge.lyricsGet) return;
+    const item = currentItem();
+    const text = String(query || '').trim();
+    lyricsVersionQuery = text;
+    lyricsVersionSearched = true;
+    lyricsVersionLoading = true;
+    renderLyricsVersions();
+    let result;
+    try {
+      result = await bridge.lyricsGet({
+        search: true,
+        q: text,
+        title: item ? item.title || '' : '',
+        artist: item ? item.artist || '' : '',
+        album: item ? item.album || '' : '',
+        duration: Math.round((item && item.duration) || 0),
+      });
+    } catch (error) {
+      result = { error: error && error.message };
+    }
+    lyricsVersionLoading = false;
+    lyricsVersionResults = Array.isArray(result && result.results) ? result.results : [];
+    if (result && result.error && !lyricsVersionResults.length) toast(result.error);
+    renderLyricsVersions();
+  }
+
+
   function currentLyric() {
     if (!lyricsOn() || !lyricsState.lines.length || lyricsState.index < 0 || !lyricsSynced()) return null;
     const line = lyricsState.lines[lyricsState.index];
     const next = lyricsState.lines[lyricsState.index + 1];
-    return { line: line ? line.text : '', next: next ? next.text : '' };
+    // Overlays (mini player, phone remote, OBS, Xeneon Edge) show the same
+    // line; index/total let them place it in the song without guessing.
+    return {
+      line: line ? line.text : '',
+      next: next ? next.text : '',
+      index: lyricsState.index + 1,
+      total: lyricsState.lines.length,
+    };
   }
 
   function toggleLyrics(force) {
@@ -16683,6 +18367,11 @@
       audio.addEventListener(name, () => {
         updateMediaSession();
         updateMediaPosition(true);
+        // E1 (2.6.3): a pause breaks the "8 s in a row" performance check.
+        if (name !== 'play') {
+          perfHint.style = '';
+          perfHint.since = 0;
+        }
       })
     );
     ['loadedmetadata', 'seeked', 'durationchange'].forEach((name) =>
@@ -16691,6 +18380,7 @@
     audio.addEventListener('timeupdate', () => {
       updateMediaPosition();
       updateLyricLine();
+      checkPerfHint();
       maybeTransition();
       cutTick();
     });
@@ -16703,6 +18393,8 @@
    * appearance/playback settings. Import merges – nothing is deleted.
    * ---------------------------------------------------------------- */
 
+  // Photo folders are deliberately not here: their paths live only in the
+  // local cleanmusic-config.json and must never travel in a backup.
   const BACKUP_SETTINGS = [
     'theme',
     'coverAccent',
@@ -20054,6 +21746,44 @@ ${updatePanel()}
         setLyricsOption({ lyricsSize: lySize.dataset.lySize });
         return;
       }
+      const styleColor = event.target.closest('[data-ly-style-color]');
+      if (styleColor) {
+        setLyricStyleOption(lyricsEffect(), { colorMode: styleColor.dataset.lyStyleColor });
+        return;
+      }
+      const styleTone = event.target.closest('[data-ly-style-tone]');
+      if (styleTone) {
+        setLyricStyleOption(lyricsEffect(), { tone: styleTone.dataset.lyStyleTone });
+        return;
+      }
+      const styleReset = event.target.closest('[data-ly-style-reset]');
+      if (styleReset) {
+        resetLyricStyleOptions(lyricsEffect());
+        return;
+      }
+      const lyPhotoPick = event.target.closest('[data-ly-photo-pick]');
+      if (lyPhotoPick) {
+        pickLyricsImages();
+        return;
+      }
+      const lyPhotoRefresh = event.target.closest('[data-ly-photo-refresh]');
+      if (lyPhotoRefresh) {
+        refreshLyricsImages();
+        return;
+      }
+      const lyPhotoRemove = event.target.closest('[data-ly-photo-remove]');
+      if (lyPhotoRemove) {
+        removeLyricsImages(lyPhotoRemove.dataset.lyPhotoRemove);
+        return;
+      }
+      const lyPhotoInterval = event.target.closest('[data-ly-photo-interval]');
+      if (lyPhotoInterval) {
+        state.settings.lyricsPhotoInterval = lyricsPhotoIntervalOf(lyPhotoInterval.dataset.lyPhotoInterval);
+        saveSettings();
+        renderLyrics();
+        renderSettings();
+        return;
+      }
       const lyEffect = event.target.closest('[data-ly-effect]');
       if (lyEffect) {
         const id = lyEffect.dataset.lyEffect;
@@ -20246,6 +21976,47 @@ ${updatePanel()}
         renderPluginList();
         return;
       }
+      if (['opt-ly-photo-fade', 'opt-ly-photo-dim', 'opt-ly-photo-blur'].includes(event.target.id)) {
+        const key = {
+          'opt-ly-photo-fade': 'lyricsPhotoFade',
+          'opt-ly-photo-dim': 'lyricsPhotoDim',
+          'opt-ly-photo-blur': 'lyricsPhotoBlur',
+        }[event.target.id];
+        const value = event.target.id === 'opt-ly-photo-fade' ? lyricsPhotoFadeFromInput(event.target.value) : Math.round(Number(event.target.value) || 0);
+        state.settings[key] = value;
+        saveSettings();
+        const label = {
+          'opt-ly-photo-fade': ['ly-photo-fade-value', `${value.toFixed(1).replace('.', CMI18n.locale() === 'en' ? '.' : ',')} s`],
+          'opt-ly-photo-dim': ['ly-photo-dim-value', `${value} %`],
+          'opt-ly-photo-blur': ['ly-photo-blur-value', `${value} px`],
+        }[event.target.id];
+        if (label) {
+          const output = $('#' + label[0]);
+          if (output) output.textContent = label[1];
+        }
+        renderLyrics();
+        return;
+      }
+      const styleRange = event.target.closest('[data-ly-style-range]');
+      if (styleRange) {
+        const key = styleRange.dataset.lyStyleRange;
+        if (!['intensity', 'density'].includes(key)) return;
+        const value = Number(styleRange.value) / 100;
+        setLyricStyleOption(lyricsEffect(), { [key]: value }, { render: false });
+        const output = $(`[data-ly-style-value="${key}"]`);
+        if (output) output.textContent = `${Math.round(Number(styleRange.value))} %`;
+        const reset = $('[data-ly-style-reset]');
+        if (reset) reset.disabled = false;
+        renderLyrics();
+        return;
+      }
+      if (event.target.id === 'opt-ly-style-accent') {
+        setLyricStyleOption(lyricsEffect(), { accent: event.target.value }, { render: false });
+        const reset = $('[data-ly-style-reset]');
+        if (reset) reset.disabled = false;
+        renderLyrics();
+        return;
+      }
       if (event.target.id === 'opt-bass') setTone(Number(event.target.value), undefined);
       else if (event.target.id === 'opt-treble') setTone(undefined, Number(event.target.value));
       const band = event.target.closest('[data-eq-band]');
@@ -20272,6 +22043,10 @@ ${updatePanel()}
     );
 
     $('#view-settings').addEventListener('change', async (event) => {
+      if (event.target.id === 'opt-ly-style-effects') {
+        setLyricStyleOption(lyricsEffect(), { effects: event.target.checked });
+        return;
+      }
       if (event.target.id === 'opt-language') {
         state.settings.language = CMI18n.normalize(event.target.value);
         saveSettings();
@@ -20434,17 +22209,44 @@ ${updatePanel()}
       }
 
       if (event.target.id === 'opt-ly-offset') {
-        state.settings.lyricsOffset = Math.round(Number(event.target.value) * 10) / 10 || 0;
+        setLyricsOffsetValue(Number(event.target.value));
+        return;
+      }
+
+      if (event.target.closest('[data-ly-offset-clear]')) {
+        clearLyricsTrackOffset();
+        return;
+      }
+
+      if (event.target.id === 'opt-ly-offset-track') {
+        state.settings.lyricsOffsetPerTrack = event.target.checked;
         saveSettings();
-        const label = $('#ly-offset-value');
-        if (label) label.textContent = offsetLabel();
+        renderLyrics();
+        if (state.view === 'settings') renderSettings();
+        return;
+      }
+
+      if (
+        ['opt-ly-scroll', 'opt-ly-dim', 'opt-ly-focus', 'opt-ly-heart', 'opt-ly-photo-random', 'opt-ly-photo-kenburns'].includes(
+          event.target.id
+        )
+      ) {
+        const key = {
+          'opt-ly-scroll': 'lyricsScroll',
+          'opt-ly-dim': 'lyricsDim',
+          'opt-ly-focus': 'lyricsFocus',
+          'opt-ly-heart': 'lyricsHeart',
+          'opt-ly-photo-random': 'lyricsPhotoRandom',
+          'opt-ly-photo-kenburns': 'lyricsPhotoKenBurns',
+        }[event.target.id];
+        state.settings[key] = event.target.checked;
+        saveSettings();
         renderLyrics();
         return;
       }
 
-      if (['opt-ly-scroll', 'opt-ly-dim', 'opt-ly-focus', 'opt-ly-heart'].includes(event.target.id)) {
-        const key = { 'opt-ly-scroll': 'lyricsScroll', 'opt-ly-dim': 'lyricsDim', 'opt-ly-focus': 'lyricsFocus', 'opt-ly-heart': 'lyricsHeart' }[event.target.id];
-        state.settings[key] = event.target.checked;
+      if (event.target.id === 'opt-ly-photos') {
+        state.settings.lyricsImages = event.target.checked;
         saveSettings();
         renderLyrics();
         return;
@@ -20993,6 +22795,7 @@ ${updatePanel()}
     wireCutterExtras();
     wireDownloadsView();
     wireLyricsTools();
+    wireLyricsImageDrop();
     wireLyricPicker();
     wireVinyl();
     wireReview();
@@ -21099,6 +22902,30 @@ ${updatePanel()}
       }
       renderSettings();
     });
+
+    if (bridge.lyricsImagesGet) {
+      bridge
+        .lyricsImagesGet()
+        .then((info) => {
+          if (info) applyLyricsImages(info, { quiet: info.missing !== true });
+        })
+        .catch(() => {});
+    }
+    if (bridge.onLyricsImagesChanged) {
+      bridge.onLyricsImagesChanged((info) => {
+        if (!info) return;
+        const before = lyricsPhotos.missingImages;
+        applyLyricsImages(info, { quiet: true });
+        if (lyricsPhotos.missingImages > before) {
+          toast(
+            t('lyrics.photosMissingFiles', {
+              count: lyricsPhotos.missingImages,
+              total: lyricsPhotos.expectedImages || lyricsPhotos.images.length,
+            })
+          );
+        }
+      });
+    }
 
     if (bridge.cuttingDefaultFolder) {
       bridge
@@ -21706,6 +23533,9 @@ ${updatePanel()}
           index: -1,
         });
         if (!state.fullscreen) openFullscreen();
+        // E1: the smoke window stays invisible; measuring mode keeps the frame
+        // loop running so the report is a real measurement, not four zeros.
+        if (window.CMLyricStage && window.CMLyricStage.setMeasuring) window.CMLyricStage.setMeasuring(true);
         if (document.fonts && document.fonts.ready) await document.fonts.ready;
         await wait(450); // the player fades in with scale(1.03) for 0.35 s
         // A hidden smoke window may get no frames at all: then the entrance
@@ -21728,6 +23558,7 @@ ${updatePanel()}
             { src: 'assets/icon.png', name: 'Rechts', anchor: 'right', motion: 'sway', scale: 1 },
           ],
         });
+        out.fps = {};
         for (const style of MOTION_EFFECTS) {
           state.settings.lyricsEffect = style;
           renderLyrics();
@@ -21756,6 +23587,29 @@ ${updatePanel()}
             // The biggest word is huge compared with the screen (not the old 900 × 320 box).
             big,
             spectrum: Boolean(stage && stage.querySelector('.lc-spectrum')),
+          };
+          // E1 (2.6.3): let the loop draw for half a second, then read its own
+          // frame counter (snapshot().perf). Measuring mode is on for the smoke
+          // window; without it a hidden window would report four zeros.
+          const sample = await new Promise((resolve) => {
+            const started = performance.now();
+            let ticks = 0;
+            const tick = () => {
+              ticks += 1;
+              if (performance.now() - started < 450) requestAnimationFrame(tick);
+            };
+            requestAnimationFrame(tick);
+            setTimeout(() => {
+              const perf = (window.CMLyricStage.snapshot() || {}).perf || {};
+              resolve({ ticks, perf });
+            }, 510);
+          });
+          out.fps[style] = {
+            raf: sample.ticks,
+            fps: sample.perf.fps || 0,
+            p95: sample.perf.p95 || 0,
+            frames: sample.perf.frames || 0,
+            at: sample.perf.at || 0,
           };
         }
         const castStage = root.querySelector('#fs-lyrics .ly-kinetic');
@@ -21794,6 +23648,7 @@ ${updatePanel()}
         out.plainEffectStage = root.classList.contains('lyrics-stage');
         return out;
       } finally {
+        if (window.CMLyricStage && window.CMLyricStage.setMeasuring) window.CMLyricStage.setMeasuring(false);
         root.style.animation = '';
         applyStageScene(null);
         lyricsHold = saved.hold;
@@ -21852,7 +23707,7 @@ ${updatePanel()}
         picker.querySelector('[data-ly-cat="all"]').click();
         const all = visible().length;
         const categories = { groups, night: night.length, nightHasCinema: night.includes('cinema'), basicHidden, basicOnly, all };
-        const card = picker.querySelector('[data-ly-pick="poster"]');
+        const card = picker.querySelector('.ly-pick[data-ly-pick="poster"]');
         if (card) card.click();
         await wait(550);
         return {
@@ -21870,6 +23725,227 @@ ${updatePanel()}
         lyricsHold = saved.hold;
         state.settings.lyrics = saved.lyrics;
         state.settings.lyricsEffect = saved.effect;
+        state.nowMode = saved.mode;
+        Object.assign(lyricsState, saved.data);
+        renderLyrics();
+        if (!saved.open) closeFullscreen();
+      }
+    },
+    // B3/B4/B6: live preview, per-style options and favourites in the picker.
+    lyricsPickerExtrasTest: async () => {
+      const saved = {
+        lyrics: state.settings.lyrics,
+        effect: state.settings.lyricsEffect,
+        mode: state.nowMode,
+        data: Object.assign({}, lyricsState),
+        hold: lyricsHold,
+        open: state.fullscreen,
+        picker: JSON.parse(JSON.stringify(state.lyricPicker)),
+      };
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      try {
+        lyricsHold = true;
+        state.settings.lyrics = true;
+        state.settings.lyricsEffect = 'lyricvideo';
+        state.nowMode = 'plugin';
+        Object.assign(lyricsState, {
+          key: 'smoke|picker-extras',
+          lines: [{ time: 0, text: 'Think my paradise' }, { time: 3, text: 'Be my own housewife' }],
+          plain: '',
+          loading: false,
+          error: null,
+          index: -1,
+        });
+        if (!state.fullscreen) openFullscreen();
+        renderLyrics();
+        await wait(180);
+        openLyricPicker();
+        await wait(220);
+        let picker = $('#ly-picker');
+        picker.querySelector('[data-ly-fav="poster"]').click();
+        await wait(90);
+        const favOn = picker.querySelector('[data-ly-fav="poster"]').classList.contains('is-on');
+        picker.querySelector('[data-ly-cat="fav"]').click();
+        const favVisible = Array.from(picker.querySelectorAll('.ly-pick')).some(
+          (card) => card.offsetParent !== null && card.dataset.lyPick === 'poster'
+        );
+        picker.querySelector('[data-ly-cat="all"]').click();
+        const first = picker.querySelector('.ly-pick');
+        const firstId = first ? first.dataset.lyPick : '';
+        if (first) first.focus();
+        if (first) first.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+        const moved = document.activeElement && document.activeElement.closest
+          ? document.activeElement.closest('.ly-pick')?.dataset.lyPick || ''
+          : '';
+        const poster = picker.querySelector('.ly-pick[data-ly-pick="poster"]');
+        poster.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }));
+        await wait(500);
+        const live = poster.querySelector('.ly-pick-live .ly-kinetic');
+        const preview = live
+          ? {
+              stage: live.classList.contains('ls-stage'),
+              frames: live.querySelectorAll('.ls-frames > *').length,
+              words: live.querySelectorAll('.ls-w').length,
+            }
+          : null;
+        poster.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }));
+        const stopped = !poster.querySelector('.ly-pick-live .ly-kinetic');
+        setLyricStyleOption(
+          'poster',
+          { intensity: 1.3, density: 0.8, tone: 'dark', effects: false, colorMode: 'fixed', accent: '#123456' },
+          { render: false }
+        );
+        const activeBefore = state.settings.lyricsEffect;
+        state.settings.lyricsEffect = 'poster';
+        renderLyrics();
+        await wait(120);
+        const stage = $('#fs-lyrics .ly-kinetic');
+        const styleOptions = lyricStyleOptions('poster');
+        const optionStage = {
+          tone: stage ? stage.dataset.tone || '' : '',
+          plain: Boolean(stage && stage.classList.contains('ls-plain')),
+          intensity: styleOptions.intensity,
+          density: styleOptions.density,
+          fixed: styleOptions.colorMode,
+          accent: styleOptions.accent,
+        };
+        resetLyricStyleOptions('poster');
+        state.settings.lyricsEffect = activeBefore;
+        await wait(60);
+        if (!$('#ly-picker').hidden) closeLyricPicker();
+        openLyricPicker();
+        await wait(90);
+        picker = $('#ly-picker');
+        const before = state.settings.lyricsEffect;
+        picker.querySelector('[data-ly-random]').click();
+        await wait(280);
+        const random = {
+          changed: state.settings.lyricsEffect !== before,
+          closed: $('#ly-picker').hidden,
+          effect: state.settings.lyricsEffect,
+        };
+        return { favOn, favVisible, first: firstId, moved, preview, stopped, optionStage, random };
+      } finally {
+        closeLyricPicker();
+        lyricsHold = saved.hold;
+        state.settings.lyrics = saved.lyrics;
+        state.settings.lyricsEffect = saved.effect;
+        state.nowMode = saved.mode;
+        Object.assign(lyricsState, saved.data);
+        state.lyricPicker = saved.picker;
+        saveLyricPicker();
+        renderLyrics();
+        if (!saved.open) closeFullscreen();
+      }
+    },
+    // 2.6.3: own photo folder – background layer for most styles, photo slot for diary/news.
+    lyricsPhotosTest: async (folder) => {
+      const saved = {
+        lyrics: state.settings.lyrics,
+        effect: state.settings.lyricsEffect,
+        images: state.settings.lyricsImages,
+        mode: state.nowMode,
+        data: Object.assign({}, lyricsState),
+        hold: lyricsHold,
+        open: state.fullscreen,
+        photos: {
+          folder: lyricsPhotos.folder,
+          name: lyricsPhotos.name,
+          images: lyricsPhotos.images.slice(),
+          folders: lyricsPhotos.folders.slice(),
+          missing: lyricsPhotos.missing,
+          missingImages: lyricsPhotos.missingImages,
+          expectedImages: lyricsPhotos.expectedImages,
+          limit: lyricsPhotos.limit,
+        },
+      };
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const root = $('#fullscreen');
+      lyricsHold = true;
+      try {
+        if (!bridge.lyricsImagesPick) return { skipped: true };
+        const info = await bridge.lyricsImagesPick(folder);
+        applyLyricsImages(info, { quiet: true });
+        if (!info || info.canceled || info.error || !info.images || !info.images.length) {
+          return { picked: false, info: info || null };
+        }
+        state.settings.lyrics = true;
+        state.settings.lyricsImages = true;
+        state.settings.lyricsEffect = 'warp';
+        state.nowMode = 'plugin';
+        Object.assign(lyricsState, {
+          key: 'smoke|photos',
+          lines: [
+            { time: 0, text: 'Dance with me tonight' },
+            { time: 3, text: 'Under the neon sky' },
+          ],
+          plain: '',
+          loading: false,
+          error: null,
+          index: -1,
+        });
+        if (!state.fullscreen) openFullscreen();
+        renderLyrics();
+        showLyricLine(0, true);
+        await wait(150);
+        if (document.fonts && document.fonts.ready) await document.fonts.ready;
+        window.CMLyricStage.refit();
+        const stage = root.querySelector('#fs-lyrics .ly-kinetic');
+        const layer = stage ? stage.querySelector('.ls-photos') : null;
+        const imgs = layer ? Array.from(layer.querySelectorAll('img.ls-photo')) : [];
+        await Promise.all(
+          imgs.map((img) => Promise.race([img.decode ? img.decode().catch(() => {}) : Promise.resolve(), wait(2000)]))
+        );
+        const shown = imgs.filter((img) => img.classList.contains('is-on') && img.complete && img.naturalWidth > 0).length;
+        const frames = stage ? stage.querySelector('.ls-frames') : null;
+        const behindFrames = Boolean(
+          layer && frames && layer.compareDocumentPosition(frames) & Node.DOCUMENT_POSITION_FOLLOWING
+        );
+        const onStage = Boolean(stage && stage.classList.contains('ls-has-photos'));
+        const imageSrc = imgs.length && imgs[imgs.length - 1] ? imgs[imgs.length - 1].getAttribute('src') : '';
+        // Diary uses the photo in its paper slot and keeps no backdrop layer.
+        state.settings.lyricsEffect = 'diary';
+        renderLyrics();
+        showLyricLine(0, true);
+        await wait(150);
+        window.CMLyricStage.refit();
+        const diaryStage = root.querySelector('#fs-lyrics .ly-kinetic');
+        const diarySlot = diaryStage ? diaryStage.querySelector('.ldy-photo img') : null;
+        const diarySource = diarySlot ? diarySlot.getAttribute('src') : '';
+        const diaryBackdrop = Boolean(diaryStage && diaryStage.querySelector('.ls-photos'));
+        return {
+          picked: true,
+          count: lyricsPhotos.images.length,
+          urls: lyricsPhotoUrls().length,
+          folder: lyricsPhotos.name,
+          shown,
+          onStage,
+          behindFrames,
+          imageSrc,
+          diary: Boolean(diarySlot) && !diaryBackdrop,
+          diaryMatches: Boolean(diarySource) && lyricsPhotoUrls().includes(diarySource),
+        };
+      } finally {
+        // The smoke folder is temporary – do not leave it in the profile.
+        if (folder && bridge.lyricsImagesRemove) {
+          try {
+            await bridge.lyricsImagesRemove(folder);
+          } catch {
+            /* best effort */
+          }
+        }
+        lyricsPhotos.folder = saved.photos.folder;
+        lyricsPhotos.name = saved.photos.name;
+        lyricsPhotos.images = saved.photos.images;
+        lyricsPhotos.folders = saved.photos.folders;
+        lyricsPhotos.missing = saved.photos.missing;
+        lyricsPhotos.missingImages = saved.photos.missingImages;
+        lyricsPhotos.expectedImages = saved.photos.expectedImages;
+        lyricsPhotos.limit = saved.photos.limit;
+        lyricsHold = saved.hold;
+        state.settings.lyrics = saved.lyrics;
+        state.settings.lyricsEffect = saved.effect;
+        state.settings.lyricsImages = saved.images;
         state.nowMode = saved.mode;
         Object.assign(lyricsState, saved.data);
         renderLyrics();
@@ -21922,9 +23998,106 @@ ${updatePanel()}
         renderLyrics();
       }
     },
-    // 2.3.1: tapping a synced line seeks there (offset respected, nothing past the end).
-    lyricsSeekTest: async (url) => {
+    // C1/C3/C4/C5/C7: karaoke spans, per-title offset, sync editor, versions
+    // panel and the offline cache – all without network access.
+    lyricsEngineTest: () => {
       const saved = {
+        lyrics: state.settings.lyrics,
+        effect: state.settings.lyricsEffect,
+        offset: state.settings.lyricsOffset,
+        perTrack: state.settings.lyricsOffsetPerTrack,
+        offsets: Object.assign({}, state.lyricsOffsets),
+        cache: lyricsCacheStore,
+        data: Object.assign({}, lyricsState, {
+          sync: Object.assign({}, lyricsState.sync),
+          wordTimes: [],
+        }),
+      };
+      const out = {};
+      lyricsHold = true;
+      try {
+        state.settings.lyrics = true;
+        state.settings.lyricsEffect = 'pop';
+        state.settings.lyricsOffset = 0;
+        state.settings.lyricsOffsetPerTrack = false;
+        state.lyricsOffsets = {};
+        Object.assign(lyricsState, {
+          key: 'smoke|engine',
+          lines: [
+            { time: 0, text: 'One two', words: [{ time: 0, text: 'One' }, { time: 0.8, text: 'Two' }] },
+            { time: 2, text: 'Three four' },
+          ],
+          plain: '',
+          source: 'lrclib',
+          loading: false,
+          error: null,
+          index: -1,
+          alternatives: [{ id: 42, title: 'Other', artist: 'Artist', duration: 200, synced: true, plain: true }],
+          sync: { active: false, undo: [], dirty: false, selected: -1 },
+          wordTimes: [],
+        });
+        const host = $('#fs-lyrics');
+        renderLyrics();
+        const first = host.querySelector('p[data-ly="0"]');
+        out.words = first ? first.querySelectorAll('.ly-w').length : 0;
+        paintKaraoke(0, 0.9);
+        out.sung = Boolean(host.querySelector('p[data-ly="0"] .ly-w.sung'));
+        out.now = Boolean(host.querySelector('p[data-ly="0"] .ly-w.now'));
+
+        // C3: per-title offset adds to the global one.
+        state.settings.lyricsOffset = 0.5;
+        state.settings.lyricsOffsetPerTrack = true;
+        const trackKey = lyricsTrackKey();
+        state.lyricsOffsets = CMLyrics.setTrackOffset({}, trackKey, 1);
+        out.offsetKey = Boolean(trackKey);
+        out.offset = lyricsOffset();
+
+        // C4: sync editor rows, set, nudge, undo and export text.
+        toggleLyricsSync(true);
+        out.syncRows = host.querySelectorAll('[data-sync-row]').length;
+        syncSetLine(0, 1.5);
+        syncNudge(0, 1);
+        out.syncTime = lyricsState.lines[0].time;
+        out.syncLrc = CMLyrics.toLrc(lyricsState.lines, { title: 'Test' }).includes('[00:01.60]');
+        syncUndo();
+        out.syncUndo = lyricsState.lines[0].time !== 1.6;
+        toggleLyricsSync(false);
+
+        // C5: the versions button opens the panel.
+        renderLyricsTools();
+        out.versionsButton = Boolean($('#fs-lyrics-tools [data-ly-tool="versions"]'));
+        openLyricsVersions();
+        out.versionsOpen = !$('#lyrics-versions').hidden;
+        out.versionRows = $('#lyrics-versions') ? $('#lyrics-versions').querySelectorAll('[data-ly-version]').length : 0;
+        closeLyricsVersions();
+
+        // C7: cache round-trip through the renderer store.
+        lyricsCacheRemember('smoke|engine', {
+          lines: [{ time: 0, text: 'Cached' }],
+          source: 'lrclib',
+          id: 0,
+          edited: false,
+        });
+        const cached = lyricsCacheShow('smoke|engine');
+        out.cache = Boolean(cached && cached.lines && cached.lines[0] && cached.lines[0].text === 'Cached');
+        lyricsCacheStore = saved.cache;
+        saveLyricsCache();
+        return out;
+      } finally {
+        lyricsHold = false;
+        lyricsCacheStore = saved.cache;
+        state.settings.lyrics = saved.lyrics;
+        state.settings.lyricsEffect = saved.effect;
+        state.settings.lyricsOffset = saved.offset;
+        state.settings.lyricsOffsetPerTrack = saved.perTrack;
+        state.lyricsOffsets = saved.offsets;
+        lyricsState.sync.undo = [];
+        Object.assign(lyricsState, saved.data);
+        renderLyrics();
+      }
+    },
+    // 2.3.1: tapping a synced line seeks there (offset respected, nothing past the end).
+    lyricsSeekTest: async (url) => {      const saved = {
         lyrics: state.settings.lyrics,
         effect: state.settings.lyricsEffect,
         offset: state.settings.lyricsOffset,

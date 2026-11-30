@@ -49,6 +49,7 @@
     lyrics: $('lyrics'),
     lyricLine: $('lyricLine'),
     lyricNext: $('lyricNext'),
+    lyricPos: $('lyricPos'),
     progress: $('progress'),
     progressTrack: $('progressTrack'),
     progressFill: $('progressFill'),
@@ -651,9 +652,13 @@
       lyric &&
       (lyric.line || lyric.next);
     dom.lyrics.hidden = !show;
-    if (!show) return;
+    if (!show) {
+      dom.lyricPos.textContent = '';
+      return;
+    }
     dom.lyricLine.textContent = lyric.line || '';
     dom.lyricNext.textContent = lyric.next || '';
+    dom.lyricPos.textContent = lyric.total > 0 && lyric.index > 0 ? lyric.index + '/' + lyric.total : '';
   }
 
   function renderControls() {

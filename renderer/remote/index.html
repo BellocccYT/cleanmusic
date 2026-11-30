@@ -21,7 +21,12 @@
     .transport { display:grid; grid-template-columns:1fr 1.3fr 1fr; gap:9px; margin-top:14px; }
     .transport button { font-size:20px; } .sliders { display:grid; grid-template-columns:40px 1fr 48px; gap:8px; align-items:center; margin-top:14px; color:var(--muted); font-size:12px; }
     input[type=range] { width:100%; accent-color:var(--accent); min-height:34px; }
-    .lyric { min-height:20px; line-height:1.4; } .queue { list-style:none; padding:0; margin:0; } .queue li { padding:9px 0; border-top:1px solid #7a879622; }
+    .lyrics { margin-top:10px; padding-top:10px; border-top:1px solid #7a879622; }
+    .lyric { min-height:20px; line-height:1.35; font-size:16px; font-weight:650; }
+    .lyric-next { min-height:17px; line-height:1.35; color:var(--muted); font-size:13px; margin-top:3px; }
+    .lyrics[hidden] { display:none; }
+    #lyrics-toggle[aria-pressed="true"] { background:var(--accent); color:#08101e; font-weight:700; }
+    .queue { list-style:none; padding:0; margin:0; } .queue li { padding:9px 0; border-top:1px solid #7a879622; }
     .search { display:grid; grid-template-columns:1fr auto; gap:8px; } .search input { min-width:0; border:1px solid #8490a344; border-radius:12px; background:transparent; color:inherit; padding:10px 12px; }
     .result { display:flex; align-items:center; gap:10px; padding:10px 0; border-top:1px solid #7a879622; } .result .meta { flex:1; }
     .result button { min-height:40px; padding:8px 10px; font-size:13px; }
@@ -35,7 +40,7 @@
   </style>
 </head>
 <body>
-  <header><h1 data-t="remoteTitle">CleanMusic · Fernbedienung</h1><div class="toolbar"><button id="theme" type="button" data-t="theme">Hell / dunkel</button></div></header>
+  <header><h1 data-t="remoteTitle">CleanMusic · Fernbedienung</h1><div class="toolbar"><button id="lyrics-toggle" type="button" aria-pressed="true" data-t="lyrics">Songtext</button><button id="theme" type="button" data-t="theme">Hell / dunkel</button></div></header>
   <main>
     <section class="card" aria-label="Wiedergabe" data-ta="playback">
       <div class="now"><div id="cover" class="cover">♪</div><div class="meta"><div id="title" class="title" data-t="connecting">Verbinde …</div><div id="artist" class="artist"></div></div></div>
@@ -46,7 +51,10 @@
       </div>
       <div class="sliders"><span id="position">0:00</span><input id="seek" type="range" min="0" max="0" value="0" step="1" aria-label="Position" data-ta="position" /><span id="duration">0:00</span></div>
       <div class="sliders"><span data-t="sound">Ton</span><input id="volume" type="range" min="0" max="1.5" step="0.01" value="1" aria-label="Lautstärke" data-ta="volumeLabel" /><span id="volume-label">100 %</span></div>
-      <p id="lyric" class="lyric muted"></p>
+      <div id="lyrics" class="lyrics" hidden>
+        <p id="lyric" class="lyric"></p>
+        <p id="lyric-next" class="lyric-next"></p>
+      </div>
     </section>
     <section class="card"><h2 data-t="searchTitle">Suche · Vorschauen</h2><form id="search" class="search"><input id="query" type="search" maxlength="120" data-tp="searchPlaceholder" placeholder="Titel oder Künstler" autocomplete="off" /><button class="primary" data-t="search">Suchen</button></form><div id="results"></div></section>
     <section class="card">
@@ -79,6 +87,7 @@
           title: 'CleanMusic Fernbedienung',
           remoteTitle: 'CleanMusic · Fernbedienung',
           theme: 'Hell / dunkel',
+          lyrics: 'Songtext',
           playback: 'Wiedergabe',
           previous: 'Zurück',
           playpause: 'Wiedergabe',
@@ -119,6 +128,7 @@
           title: 'CleanMusic remote',
           remoteTitle: 'CleanMusic · Remote',
           theme: 'Light / dark',
+          lyrics: 'Lyrics',
           playback: 'Playback',
           previous: 'Previous',
           playpause: 'Playback',
@@ -183,7 +193,25 @@
         row.append(meta, button);
         return row;
       };
+      let showLyrics = true;
+      try { showLyrics = localStorage.getItem('cm.lyrics') !== 'off'; } catch { /* private mode */ }
+      let lastState = null;
+      const syncLyricsToggle = () => {
+        const button = $('#lyrics-toggle');
+        button.setAttribute('aria-pressed', showLyrics ? 'true' : 'false');
+        button.classList.toggle('active', showLyrics);
+      };
+      const paintLyrics = (state) => {
+        const raw = state && state.lyric;
+        const lyric = typeof raw === 'string' ? { line: raw, next: '' } : raw && typeof raw === 'object' ? raw : null;
+        const line = lyric && lyric.line ? lyric.line : '';
+        const next = lyric && lyric.next ? lyric.next : '';
+        $('#lyrics').hidden = !showLyrics || !line;
+        $('#lyric').textContent = line;
+        $('#lyric-next').textContent = next;
+      };
       const paint = (state) => {
+        lastState = state;
         $('#title').textContent = state.track ? state.track.title : t('nothingSelected');
         $('#artist').textContent = state.track ? state.track.artist : t('startPlayback');
         const cover = $('#cover'); const art = state.track && state.track.cover ? state.track.cover : '';
@@ -194,7 +222,7 @@
         $('#position').textContent = fmt(state.position); $('#duration').textContent = fmt(state.duration);
         if (document.activeElement !== $('#volume')) $('#volume').value = String(Math.max(0, Math.min(1.5, Number(state.volume) || 0)));
         if (document.activeElement !== $('#volume')) $('#volume-label').textContent = `${Math.round(Number(state.volume || 0) * 100)} %`;
-        $('#lyric').textContent = state.lyric || '';
+        paintLyrics(state);
         const queue = $('#queue'); queue.replaceChildren();
         if (!state.queue || !state.queue.length) { const li = document.createElement('li'); li.className = 'muted'; li.textContent = t('noTracks'); queue.append(li); }
         else state.queue.slice(0, 10).forEach((item) => { const li = document.createElement('li'); li.textContent = [item.title, item.artist].filter(Boolean).join(' · '); queue.append(li); });
@@ -211,6 +239,13 @@
       });
       $('#volume').addEventListener('change', (event) => send('volume', Number(event.target.value)));
       $('#theme').addEventListener('click', () => { document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light'; });
+      syncLyricsToggle();
+      $('#lyrics-toggle').addEventListener('click', () => {
+        showLyrics = !showLyrics;
+        try { localStorage.setItem('cm.lyrics', showLyrics ? 'on' : 'off'); } catch { /* private mode */ }
+        syncLyricsToggle();
+        paintLyrics(lastState || {});
+      });
 
       const loadRadio = async (tag) => {
         const host = $('#radio'); host.textContent = t('loadingStations');

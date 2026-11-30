@@ -18,7 +18,7 @@
  */
 
 (function () {
-  const MOBILE_VERSION = 'mobile-1.1.3';
+  const MOBILE_VERSION = 'mobile-1.1.4';
   const UPDATE_REPO = 'BellocccYT/cleanmusic';
   const UPDATE_INTERVAL = 6 * 60 * 60 * 1000;
   const UPDATE_KEY = 'cleanmusic.updates.v1';
@@ -351,6 +351,58 @@
   }
 
   /* ------------------------------------------------------------------ *
+   * Eigene Bilder für die Songtexte (F2/F3, SAF)
+   * ------------------------------------------------------------------ */
+
+  // Auf dem Fernseher gibt es keine Motion-Bühne im App-Sinn; dort bleibt die
+  // Funktion aus (TV Lite lädt app.js gar nicht).
+  const lyricsPhotosPlugin = () => (isTv ? null : plugin('LyricsImages'));
+  const lyricsPhotosCapable = Boolean(lyricsPhotosPlugin());
+
+  if (!isTv) {
+    try {
+      root.dataset.lyricsPhotos = lyricsPhotosCapable ? '1' : '0';
+    } catch {
+      /* egal */
+    }
+  }
+
+  function normalizeLyricsImages(info) {
+    if (!info || typeof info !== 'object') return info;
+    if (info.canceled || info.error) return info;
+    const images = (Array.isArray(info.images) ? info.images : [])
+      .map((image) => {
+        if (!image) return null;
+        const raw = String(image.url || image.path || '');
+        if (!raw) return null;
+        return Object.assign({}, image, { url: convertFileSrc(raw) });
+      })
+      .filter(Boolean);
+    return Object.assign({}, info, {
+      folder: String(info.folder || ''),
+      name: cleanText(info.name || '', 200),
+      images,
+      folders: Array.isArray(info.folders) ? info.folders : [],
+      missing: Boolean(info.missing),
+      missingImages: Math.max(0, Number(info.missingImages) || 0),
+      expectedImages: Math.max(0, Number(info.expectedImages) || 0),
+      limit: Math.max(1, Number(info.limit) || 8),
+    });
+  }
+
+  async function callLyricsPhotos(method, payload) {
+    const picker = lyricsPhotosPlugin();
+    if (!picker || typeof picker[method] !== 'function') {
+      return { error: 'Eigene Bilder für die Songtexte gibt es auf diesem Gerät nicht.' };
+    }
+    try {
+      return normalizeLyricsImages(await picker[method](payload || {}));
+    } catch (error) {
+      return { error: cleanText(error && error.message, 220) || 'Bilder-Ordner nicht lesbar.' };
+    }
+  }
+
+  /* ------------------------------------------------------------------ *
    * Update: GitHub-Releases, APK prüfen, Installer öffnen
    * ------------------------------------------------------------------ */
 
@@ -649,6 +701,19 @@
       widevine: null,
       smoke: false,
     }),
+    capabilities: {
+      lyricsPhotos: lyricsPhotosCapable,
+      persistentPhotos: lyricsPhotosCapable,
+    },
+    lyricsImagesPick: () => callLyricsPhotos('pick'),
+    lyricsImagesAdd: async () => ({
+      error: 'Bitte den Ordner über „Ordner wählen“ hinzufügen.',
+    }),
+    lyricsImagesRemove: (folder) =>
+      callLyricsPhotos('remove', { folder: String(folder || '') }),
+    lyricsImagesRefresh: () => callLyricsPhotos('refresh'),
+    lyricsImagesGet: () => callLyricsPhotos('get'),
+    lyricsImagesClear: () => callLyricsPhotos('clear'),
     clearServiceData: async () => false,
     openMusickit: async () => toast('MusicKit gibt es nur in der Desktop-App.'),
     spotifyPlaylistLink: notDesktop,

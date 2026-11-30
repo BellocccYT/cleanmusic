@@ -337,7 +337,12 @@
       favorite: source.favorite === true ? true : source.favorite === false ? false : null,
       lyricsOn: bool(source.lyricsOn) || Boolean(lyric),
       lyric: lyric
-        ? { line: text(lyric.line, 300), next: text(lyric.next, 300) }
+        ? {
+            line: text(lyric.line, 300),
+            next: text(lyric.next, 300),
+            index: Math.round(clamp(lyric.index, 0, 100000, 0)),
+            total: Math.round(clamp(lyric.total, 0, 100000, 0)),
+          }
         : null,
       upNext: (Array.isArray(source.upNext) ? source.upNext : [])
         .slice(0, 4)

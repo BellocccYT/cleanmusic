@@ -850,9 +850,30 @@
    * Brücke window.cm
    * ------------------------------------------------------------------ */
 
+  // Own picture folders (F1): the browser module works with directory handles
+  // (IndexedDB) or the <input webkitdirectory> fallback. Where neither exists,
+  // the settings block is hidden via `html[data-lyrics-photos="0"]`.
+  const photoApi = () => (typeof window !== 'undefined' ? window.CMLyricsPhotos || null : null);
+  const photoCaps = (() => {
+    try {
+      return photoApi() ? photoApi().capabilities() : { lyricsPhotos: false, persistent: false };
+    } catch {
+      return { lyricsPhotos: false, persistent: false };
+    }
+  })();
+  try {
+    root.dataset.lyricsPhotos = photoCaps.lyricsPhotos ? '1' : '0';
+  } catch {
+    /* egal */
+  }
+
   const bridge = {
     isElectron: false,
     isWeb: true,
+    capabilities: {
+      lyricsPhotos: Boolean(photoCaps.lyricsPhotos),
+      persistentPhotos: Boolean(photoCaps.persistent),
+    },
 
     getInfo: async () => ({
       platform: 'web',
@@ -1373,6 +1394,24 @@
     downloadsList: async () => ({ files: [], folder: '' }),
     savePng: notDesktop('PNG'),
     copyPng: async () => false,
+
+    /* --- Eigene Bilder für die Songtexte (F1/F3) ------------------- */
+
+    lyricsImagesPick: async () =>
+      photoApi()
+        ? photoApi().pick()
+        : { error: 'Dieser Browser kann keinen Ordner auswählen.' },
+    lyricsImagesAdd: async (folder) =>
+      photoApi()
+        ? photoApi().add(folder)
+        : { error: 'Dieser Browser kann keinen Ordner auswählen.' },
+    lyricsImagesRemove: async (folder) =>
+      photoApi() ? photoApi().remove(folder) : { images: [], folders: [], error: null },
+    lyricsImagesRefresh: async () =>
+      photoApi() ? photoApi().refresh() : { images: [], folders: [], error: null },
+    lyricsImagesGet: async () =>
+      photoApi() ? photoApi().get() : { images: [], folders: [], missing: false, limit: 8 },
+    lyricsImagesClear: async () => (photoApi() ? photoApi().clear() : true),
 
     /* --- Lokale Dateien -------------------------------------------- */
 

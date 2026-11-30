@@ -332,6 +332,8 @@ function publicState() {
         ? {
             line: clean(source.lyric.line, 300),
             next: clean(source.lyric.next, 300),
+            index: Math.max(0, Math.min(100000, Math.round(Number(source.lyric.index) || 0))),
+            total: Math.max(0, Math.min(100000, Math.round(Number(source.lyric.total) || 0))),
           }
         : null,
     upNext: (Array.isArray(source.upNext) ? source.upNext : []).slice(0, 4).map((entry) => ({

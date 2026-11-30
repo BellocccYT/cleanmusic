@@ -54,6 +54,8 @@
     searches: 'array',
     session: 'object',
     later: 'array',
+    lyricsOffset: 'object',
+    lyricsCache: 'object',
     eq: 'object',
     cutProjects: 'object',
     autoBackup: 'object',
@@ -65,9 +67,11 @@
     group: 'object',
     supporter: 'object',
     kofiHint: 'object',
+    perfHint: 'object',
     silentRefs: 'array',
     social: 'object',
     room: 'object',
+    lyricPicker: 'object',
   };
 
   // Human-readable names for messages in the UI.
@@ -87,6 +91,9 @@
     searches: 'Letzte Suchen',
     session: 'Letzte Sitzung',
     later: 'Später hören',
+    lyricsOffset: 'Songtext-Versatz',
+    lyricsCache: 'Songtexte offline',
+    lyricPicker: 'Songtext-Effekte',
   };
 
   /**

@@ -91,10 +91,11 @@ function transformIndex(html) {
   // 2. Kopf: PWA-Meta, Manifest, Handy-CSS
   html = html.replace('<meta charset="utf-8" />', `<meta charset="utf-8" />\n${HEAD}`);
 
-  // 3. Brücke statt preload.js
+  // 3. Brücke statt preload.js. `lyrics-photos.js` muss vor der Brücke stehen:
+  //    sie füllt window.CMLyricsPhotos, die Brücke reicht nur weiter.
   html = html.replace(
     '<script src="app.js"></script>',
-    '<script src="bridge.js"></script>\n  <script src="app.js"></script>'
+    '<script src="lyrics-photos.js"></script>\n  <script src="bridge.js"></script>\n  <script src="app.js"></script>'
   );
 
   return html;
@@ -136,6 +137,7 @@ function build() {
   const version = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
   const bridge = fs.readFileSync(path.join(WEB, 'bridge.js'), 'utf8').replace('__APP_VERSION__', version);
   fs.writeFileSync(path.join(TARGET, 'bridge.js'), bridge, 'utf8');
+  fs.copyFileSync(path.join(WEB, 'lyrics-photos.js'), path.join(TARGET, 'lyrics-photos.js'));
   fs.copyFileSync(path.join(WEB, 'web.css'), path.join(TARGET, 'web.css'));
   fs.copyFileSync(path.join(WEB, 'manifest.webmanifest'), path.join(TARGET, 'manifest.webmanifest'));
   const icons = path.join(WEB, 'icons');

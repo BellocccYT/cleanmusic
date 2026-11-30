@@ -360,3 +360,27 @@ html[data-mobile] #sidebar .nav-item[data-view="history"] {
 [data-whatsnew="web"] {
   display: none !important;
 }
+
+/* Eigene Bilder für die Songtexte: Kann der Browser keinen Ordner auswählen
+ * (kein File System Access, kein webkitdirectory), verschwinden die
+ * Einstellungen, statt einen Knopf zu zeigen, der nur eine Meldung bringt. */
+html[data-lyrics-photos='0'] [data-ly-photo-pick],
+html[data-lyrics-photos='0'] [data-ly-photo-refresh],
+html[data-lyrics-photos='0'] [data-ly-photo-drop],
+html[data-lyrics-photos='0'] .ly-photo-status,
+html[data-lyrics-photos='0'] [data-ly-tool='photos'] {
+  display: none !important;
+}
+
+/* Die Zeilen tragen keinen eigenen Klassennamen; :has() findet sie über ihre
+ * Bedienelemente. Ältere Browser ohne :has() lassen nur diesen Block fallen. */
+html[data-lyrics-photos='0'] .setting-line:has([data-ly-photo-pick]),
+html[data-lyrics-photos='0'] .setting-line:has([data-ly-photo-interval]),
+html[data-lyrics-photos='0'] label:has(#opt-ly-photos),
+html[data-lyrics-photos='0'] label:has(#opt-ly-photo-random),
+html[data-lyrics-photos='0'] label:has(#opt-ly-photo-fade),
+html[data-lyrics-photos='0'] label:has(#opt-ly-photo-dim),
+html[data-lyrics-photos='0'] label:has(#opt-ly-photo-blur),
+html[data-lyrics-photos='0'] label:has(#opt-ly-photo-kenburns) {
+  display: none !important;
+}

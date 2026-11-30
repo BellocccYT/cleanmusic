@@ -89,8 +89,8 @@ geprüft.
   sonst einen Fehler werfen. CleanMusic bietet den Download nur bei Items mit
   `license: 'cc-by'` im Modus „Nur Cutting“ an, prüft `license` und den Zielordner noch
   einmal und schreibt die Credit-.txt.
-- `player.state()` / `onEvent` enthalten zusätzlich `lyric` (`{ line, next }` bei
-  eingeschalteten Songtexten, sonst `null`) und `upNext` (`[{ title, artist, by }]`,
+- `player.state()` / `onEvent` enthalten zusätzlich `lyric` (`{ line, next, index, total }` bei
+  eingeschalteten Songtexten, sonst `null`; `index`/`total` = Zeilenposition, z. B. 7 von 42) und `upNext` (`[{ title, artist, by }]`,
   die nächsten bis zu 10 Titel; `by` = Name bei Songwünschen).
 
 ### Suche mit Optionen, Link-Lookup, Hinweise (CleanMusic 1.4.0+)

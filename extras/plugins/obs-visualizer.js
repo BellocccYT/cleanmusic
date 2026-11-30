@@ -117,6 +117,17 @@ function payload() {
       : null,
     playing: Boolean(p.playing),
     live: Boolean(p.live),
+    position: Math.max(0, Number(p.position) || 0),
+    duration: Math.max(0, Number(p.duration) || 0),
+    lyric:
+      p.lyric && typeof p.lyric === 'object'
+        ? {
+            line: String(p.lyric.line || '').slice(0, 300),
+            next: String(p.lyric.next || '').slice(0, 300),
+            index: Math.max(0, Math.min(100000, Math.round(Number(p.lyric.index) || 0))),
+            total: Math.max(0, Math.min(100000, Math.round(Number(p.lyric.total) || 0))),
+          }
+        : null,
     spectrum: Array.isArray(visualizer.spectrum) ? visualizer.spectrum : [],
     level: Number(visualizer.level) || 0,
   };
@@ -259,24 +270,79 @@ function visualizerHtml(forcedStyle) {
   html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }
   body { font-family: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif; }
   #viz { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-  #title { position: absolute; left: 4%; bottom: 6%; margin: 0; max-width: 92%; color: #fff;
-           font-size: 18px; font-weight: 700; letter-spacing: .01em; white-space: nowrap; overflow: hidden;
-           text-overflow: ellipsis; text-shadow: 0 2px 10px rgba(0,0,0,.85), 0 0 3px rgba(0,0,0,.9);
-           opacity: 0; transition: opacity .35s ease; pointer-events: none; }
-  #title.show { opacity: .92; }
+  #info { position: absolute; left: 3.5%; bottom: 5%; display: flex; align-items: center; gap: 12px;
+          max-width: 92%; padding: 10px 14px; border-radius: 12px; color: #fff;
+          background: rgba(8, 12, 20, .62); border: 1px solid rgba(255,255,255,.12);
+          box-shadow: 0 10px 34px rgba(0,0,0,.4); backdrop-filter: blur(8px);
+          opacity: 0; transition: opacity .35s ease; pointer-events: none; }
+  #info.show { opacity: 1; }
+  #info[hidden] { display: none; }
+  #info .cover { width: 54px; height: 54px; flex: none; border-radius: 9px; background: rgba(255,255,255,.1);
+                 display: grid; place-items: center; overflow: hidden; font-size: 22px; }
+  #info .cover img { width: 100%; height: 100%; object-fit: cover; }
+  #info .body { min-width: 0; }
+  #info .eyebrow { display: flex; align-items: baseline; gap: 8px; font-size: 10px; letter-spacing: .09em;
+                   text-transform: uppercase; color: rgba(255,255,255,.62); }
+  #info .pos { color: rgba(255,255,255,.45); }
+  #info .track { margin-top: 2px; font-size: 13px; font-weight: 650; white-space: nowrap; overflow: hidden;
+                 text-overflow: ellipsis; text-shadow: 0 1px 8px rgba(0,0,0,.6); }
+  #info .line { margin-top: 2px; font-size: 17px; font-weight: 700; line-height: 1.25; white-space: nowrap;
+                overflow: hidden; text-overflow: ellipsis; text-shadow: 0 2px 10px rgba(0,0,0,.8); }
+  #info .next { margin-top: 2px; font-size: 12px; color: rgba(255,255,255,.64); white-space: nowrap;
+                overflow: hidden; text-overflow: ellipsis; }
+  #info .bar { height: 3px; margin-top: 7px; border-radius: 2px; background: rgba(255,255,255,.18); overflow: hidden; }
+  #info .bar i { display: block; width: 0; height: 100%; border-radius: 2px;
+                 background: linear-gradient(90deg, #5b8cff, #35e0c0); transition: width .3s linear; }
+  #info .times { display: flex; justify-content: space-between; margin-top: 3px; font-size: 10px;
+                 color: rgba(255,255,255,.55); font-variant-numeric: tabular-nums; }
 </style>
 </head>
 <body>
 <canvas id="viz"></canvas>
-<div id="title"></div>
+<div id="info" hidden>
+  <div class="cover" id="cover"><span id="cover-letter">♪</span><img id="cover-img" alt="" hidden /></div>
+  <div class="body">
+    <div class="eyebrow"><span id="style-name"></span><span class="pos" id="lyric-pos"></span></div>
+    <div class="track" id="track"></div>
+    <div class="line" id="lyric-line"></div>
+    <div class="next" id="lyric-next"></div>
+    <div class="bar" id="bar"><i id="bar-fill"></i></div>
+    <div class="times" id="times"><span id="elapsed">0:00</span><span id="total">0:00</span></div>
+  </div>
+</div>
 <script>
 (() => {
   'use strict';
   const forced = ${JSON.stringify(forcedStyle || '')};
   const STYLES = ${JSON.stringify(STYLES)};
   const canvas = document.getElementById('viz');
-  const title = document.getElementById('title');
   const g = canvas.getContext('2d');
+  const info = document.getElementById('info');
+  const cover = document.getElementById('cover');
+  const coverImg = document.getElementById('cover-img');
+  const coverLetter = document.getElementById('cover-letter');
+  const styleName = document.getElementById('style-name');
+  const lyricPos = document.getElementById('lyric-pos');
+  const trackLine = document.getElementById('track');
+  const lyricLine = document.getElementById('lyric-line');
+  const lyricNext = document.getElementById('lyric-next');
+  const bar = document.getElementById('bar');
+  const barFill = document.getElementById('bar-fill');
+  const timesBox = document.getElementById('times');
+  const elapsedLabel = document.getElementById('elapsed');
+  const totalLabel = document.getElementById('total');
+  const STYLE_LABELS = {
+    bars: 'Balken',
+    steps: 'Gestufte Balken',
+    mirror: 'Spiegel (Mitte)',
+    radial: 'Kreis',
+    'radial-steps': 'Kreis, gestuft',
+    'radial-wave': 'Kreis-Kurve',
+    wave: 'Welle',
+    meter: 'Pegelanzeige',
+    'meter-steps': 'Pegelanzeige, gestuft',
+    history: 'Pegel-Verlauf',
+  };
 
   // CleanMusic sends 32 log-spaced bands from 30 Hz to 16 kHz (0-255).
   const BAND_LO = 30;
@@ -357,7 +423,8 @@ function visualizerHtml(forcedStyle) {
   let colorA = [91, 140, 255];
   let colorB = [53, 224, 192];
   let opacity = 1;
-  let titleKey = '';
+  let coverSrc = '';
+  let infoKey = '';
   let dpr = 1;
   let meterTarget = 0;
   let meter = 0;
@@ -496,6 +563,84 @@ function visualizerHtml(forcedStyle) {
     }
   }
 
+  function fmtTime(seconds) {
+    const value = Math.max(0, Math.floor(Number(seconds) || 0));
+    return Math.floor(value / 60) + ':' + String(value % 60).padStart(2, '0');
+  }
+
+  // Cover, visualizer style, lyric line and progress – OBS viewers see what
+  // the stream is playing even when the app window is hidden.
+  function renderInfo(next, o) {
+    const track = next.track || null;
+    info.hidden = !track;
+    if (!track) {
+      infoKey = '';
+      info.classList.remove('show');
+      return;
+    }
+    const duration = Math.max(0, Number(next.duration) || 0);
+    const position = Math.min(duration, Math.max(0, Number(next.position) || 0));
+    const lyric = next.lyric && typeof next.lyric === 'object' ? next.lyric : null;
+    const line = lyric && lyric.line ? String(lyric.line) : '';
+    const upNext = lyric && lyric.next ? String(lyric.next) : '';
+    const index = lyric ? Math.max(0, Math.round(Number(lyric.index) || 0)) : 0;
+    const total = lyric ? Math.max(0, Math.round(Number(lyric.total) || 0)) : 0;
+    const art = track.artwork ? String(track.artwork) : '';
+    const key = [
+      forced || (o && o.style) || '',
+      Boolean(o && o.showTitle),
+      track.title || '',
+      track.artist || '',
+      art,
+      line,
+      upNext,
+      index,
+      total,
+      Math.floor(position),
+      Math.floor(duration),
+      next.live || track.live ? 1 : 0,
+    ].join('\u0001');
+    if (key === infoKey) return;
+    infoKey = key;
+    const style = forced || (o && o.style) || 'bars';
+    styleName.textContent = STYLE_LABELS[style] || style;
+    lyricPos.textContent = total > 0 && index > 0 ? index + '/' + total : '';
+    lyricLine.textContent = line;
+    lyricLine.hidden = !line;
+    lyricNext.textContent = upNext;
+    lyricNext.hidden = !upNext;
+    trackLine.textContent = track.title ? (track.artist ? track.artist + ' – ' + track.title : track.title) : '';
+    trackLine.hidden = !o || !o.showTitle || !trackLine.textContent;
+    const live = Boolean(next.live || (track && track.live));
+    const showProgress = !live && duration > 0;
+    bar.hidden = !showProgress;
+    timesBox.hidden = !showProgress;
+    barFill.style.width = showProgress ? Math.round((position / duration) * 100) + '%' : '0%';
+    elapsedLabel.textContent = fmtTime(position);
+    totalLabel.textContent = fmtTime(duration);
+    if (coverSrc !== art) {
+      coverSrc = art;
+      if (art) {
+        coverImg.hidden = false;
+        coverImg.onload = function () {
+          if (coverSrc !== art) return;
+          coverImg.hidden = false;
+          coverLetter.hidden = true;
+        };
+        coverImg.onerror = function () {
+          if (coverSrc !== art) return;
+          coverImg.hidden = true;
+          coverLetter.hidden = false;
+        };
+        coverImg.src = art;
+      } else {
+        coverImg.removeAttribute('src');
+        coverImg.hidden = true;
+        coverLetter.hidden = false;
+      }
+    }
+  }
+
   function process(next, now) {
     const o = readOptions(next);
     opts = o;
@@ -588,17 +733,7 @@ function visualizerHtml(forcedStyle) {
     }
     pulseTarget = o.colorMode === 'pulse-freq' ? bestAt : best;
 
-    const track = next.track;
-    if (o.showTitle && track && track.title) {
-      const key = track.artist + '|' + track.title;
-      if (key !== titleKey) {
-        titleKey = key;
-        title.textContent = track.artist ? track.artist + ' – ' + track.title : track.title;
-      }
-      title.classList.add('show');
-    } else {
-      title.classList.remove('show');
-    }
+    renderInfo(next, o);
   }
 
   // Optional delay (audio sync): keep messages until they are due.
@@ -1232,6 +1367,7 @@ function visualizerHtml(forcedStyle) {
     let hide = !data || (o.hideOnPause && !playing);
     if (!hide && o.hideOnSilence && silentSince && now - silentSince > 1500) hide = true;
     opacity += ((hide ? 0 : 1) - opacity) * 0.12;
+    info.classList.toggle('show', opacity > 0.05 && !info.hidden);
     if (opacity < 0.01) return;
 
     const f = factors(o, dt);

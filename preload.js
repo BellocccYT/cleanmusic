@@ -4,6 +4,7 @@ const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('cm', {
   isElectron: true,
+  capabilities: { lyricsPhotos: true, persistentPhotos: true },
   pickFolder: () => ipcRenderer.invoke('pick-folder'),
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
   getInfo: () => ipcRenderer.invoke('get-info'),
@@ -99,6 +100,21 @@ contextBridge.exposeInMainWorld('cm', {
   },
   // Plugin-API v3, "stage": figures behind the motion lyrics.
   stageGet: () => ipcRenderer.invoke('stage-get'),
+  lyricsImagesPick: (folder) => ipcRenderer.invoke('lyrics-images-pick', typeof folder === 'string' ? folder : ''),
+  lyricsImagesAdd: (folder) => ipcRenderer.invoke('lyrics-images-add', String(folder || '')),
+  lyricsImagesRemove: (folder) => ipcRenderer.invoke('lyrics-images-remove', String(folder || '')),
+  lyricsImagesRefresh: () => ipcRenderer.invoke('lyrics-images-refresh'),
+  lyricsImagesGet: () => ipcRenderer.invoke('lyrics-images-get'),
+  onLyricsImagesChanged: (listener) => {
+    ipcRenderer.on('lyrics-images-changed', (_event, info) => listener(info || null));
+  },
+  pathForFile: (file) => {
+    try {
+      return webUtils.getPathForFile(file) || '';
+    } catch {
+      return '';
+    }
+  },
   onStageScene: (listener) => {
     ipcRenderer.on('stage-scene', (_event, scene) => listener(scene || null));
   },
@@ -130,6 +146,8 @@ contextBridge.exposeInMainWorld('cm', {
   pluginLookup: (id, url) => ipcRenderer.invoke('plugin-lookup', id, url),
   requestLink: (url) => ipcRenderer.invoke('request-link', url),
   lyricsGet: (query) => ipcRenderer.invoke('lyrics-get', query),
+  lyricsSave: (input) => ipcRenderer.invoke('lyrics-save', input),
+  lyricsOpen: () => ipcRenderer.invoke('lyrics-open'),
   artistPage: (query) => ipcRenderer.invoke('artist-page', query),
   albumTracks: (id) => ipcRenderer.invoke('album-tracks', id),
   audioBytes: (url, options) => ipcRenderer.invoke('audio-bytes', url, options || null),

@@ -45,10 +45,18 @@
     lyricsSize: 'm', // s | m | l | xl
     lyricsAlign: 'left', // left | center
     lyricsOffset: 0, // seconds, + = lines come earlier
+    lyricsOffsetPerTrack: false, // C3: offset changes apply only to the current title
     lyricsScroll: true,
     lyricsDim: true,
     lyricsFocus: false, // big lyrics, no cover
     lyricsHeart: false, // "Kino" style: red heart behind loving lines – off unless switched on
+    lyricsImages: false, // own photo folder behind the motion lyrics (2.6.3)
+    lyricsPhotoInterval: 'line', // line | frame | 5 | 10 | 30 – 2.7 photo settings
+    lyricsPhotoRandom: false,
+    lyricsPhotoFade: 0.9, // seconds, 0–3
+    lyricsPhotoDim: 28, // percent, 0–80
+    lyricsPhotoBlur: 0, // px, 0–8
+    lyricsPhotoKenBurns: true,
     playlistSort: 'custom', // playlist view: custom | added | oldest | title | artist (view only)
     vinyl: false, // cover as a spinning record + tonearm
     playerFloat: true, // floating, rounded player bar (off = classic full-width bar)

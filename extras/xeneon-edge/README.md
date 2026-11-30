@@ -62,7 +62,7 @@ Glühen und Effekte zuständig. Screenshots: `screenshots/styles-840x344-*.png`.
 |---|---|---|
 | `layout` | Automatisch | Automatisch, Kompakt oder Groß |
 | `style` | Automatisch (Cover) | Nacht, Neon, Glas, Hell oder Retro |
-| `showLyrics` | an | aktuelle + nächste Songtext-Zeile |
+| `showLyrics` | an | aktuelle + nächste Songtext-Zeile, dahinter die Zeilenposition (z. B. 7/42) |
 | `showQueue` | an | „Als Nächstes“ im breiten Layout |
 | `showSpectrum` | an | dezentes Mini-Spektrum (max. 20 fps) |
 | `pairKey` | leer | Kopplungsschlüssel als Notlösung |
