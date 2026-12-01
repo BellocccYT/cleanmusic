@@ -61,6 +61,9 @@
         artwork: null,
         title: pick('title', 'Inferno'),
         size: 'm',
+        // A still never pretends the player is paused: no hold state, and no
+        // access to the real audio analysis.
+        preview: true,
       });
       // Frozen frame for a screenshot: entrance animations are done by now.
     </script>

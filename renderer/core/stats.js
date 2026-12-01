@@ -136,7 +136,9 @@
    */
   function review(months, options = {}) {
     const all = months && typeof months === 'object' ? months : {};
-    const now = options.now instanceof Date ? options.now : new Date();
+    // Duck-typed: tests run the module in another realm, where its Date is not
+    // the host's Date. A real Date (or a Date-like with getFullYear) works.
+    const now = options.now && typeof options.now.getFullYear === 'function' ? options.now : new Date();
     const year = String(now.getFullYear());
     const current = monthKey(now);
     const period = options.period === 'year' || options.period === 'all' ? options.period : 'month';

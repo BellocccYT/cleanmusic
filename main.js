@@ -3254,6 +3254,22 @@ function createMainWindow() {
                   (getComputedStyle(document.querySelector('#nav-backdrop')).backdropFilter === 'none' ||
                     !getComputedStyle(document.querySelector('#nav-backdrop')).backdropFilter),
               };
+              // Freunde/Cutter/Discord-Symbole: Freunde folgt der Seitenleiste,
+              // die Schere öffnet den Cutter, Discord zeigt den Status (im Smoke aus).
+              const topFriends = document.querySelector('#btn-top-friends');
+              const topDiscord = document.querySelector('#btn-top-discord');
+              click('#btn-top-cutter');
+              await wait(120);
+              const topIcons = {
+                friendsFollows: Boolean(topFriends) && topFriends.hidden === document.querySelector('#nav-friends').hidden,
+                cutterView: document.querySelector('#view-creator').classList.contains('active'),
+                cutterActive: document.querySelector('#btn-top-cutter').classList.contains('active'),
+                discordOff: Boolean(topDiscord) && topDiscord.getAttribute('aria-pressed') === 'false' && !topDiscord.classList.contains('on'),
+                discordTitle: topDiscord ? topDiscord.title : '',
+              };
+              window.CleanMusic.showView('home');
+              await wait(60);
+              topIcons.cutterLeft = !document.querySelector('#btn-top-cutter').classList.contains('active');
               click('#btn-top-queue');
               await wait(90);
               const queueOpen = !document.querySelector('#queue-panel').hidden;
@@ -3302,6 +3318,7 @@ function createMainWindow() {
               const back = root.dataset.nav;
               return {
                 top,
+                topIcons,
                 playerFloat: { initial: floatInitial, radius: floatRadius, off: floatOff, back: floatBack, faces },
                 queueOpen,
                 queueClosed,
@@ -3333,7 +3350,13 @@ function createMainWindow() {
             !navResult.top.sidebarFixed ||
             !navResult.top.crispDrawer ||
             !/^\d{1,2}:\d{2}$/.test(navResult.top.clock) ||
-            navResult.top.topActions !== 3 ||
+            navResult.top.topActions !== 6 ||
+            !navResult.topIcons.friendsFollows ||
+            !navResult.topIcons.cutterView ||
+            !navResult.topIcons.cutterActive ||
+            !navResult.topIcons.cutterLeft ||
+            !navResult.topIcons.discordOff ||
+            !/Discord/.test(navResult.topIcons.discordTitle) ||
             navResult.top.topbarHeight < 56 ||
             !navResult.queueOpen ||
             !navResult.queueClosed ||
@@ -3599,14 +3622,15 @@ function createMainWindow() {
             // 2.1.1: alle Motion-Stile füllen den Vollbild-Player, die Steuerung blendet aus und wieder ein.
             const stage = await mainWindow.webContents.executeJavaScript('window.CleanMusic.lyricsStageTest()');
             const styles = (stage && stage.styles) || {};
-            // Chat shows a thread (up to four bubbles, header, "Gesendet") – smaller words by design.
-            // Vinyl reads like a track listing next to the record – also smaller by design.
+            // Chat (thread), vinyl (track listing), tape (J-card), polaroid
+            // (caption), film (strip cell) and VHS (OSD) are smaller by design.
+            const smallStyles = { chat: 0.05, vinyl: 0.035, tape: 0.03, polaroid: 0.04, film: 0.06, vhs: 0.08 };
             const styleOk = (name, s) =>
-              s && s.stageMode && s.fills && s.words > 0 && s.big > (name === 'chat' ? 0.05 : name === 'vinyl' ? 0.035 : 0.12) &&
+              s && s.stageMode && s.fills && s.words > 0 && s.big > (smallStyles[name] || 0.12) &&
               (name === 'lyricvideo' || (s.frames >= 1 && s.chunks >= 2)) &&
               (name !== 'cinema' || s.spectrum);
-            // 2.6.3: twenty-three motion styles; every style the app reports must pass.
-            const names = ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti'];
+            // 2.7: twenty-seven motion styles; every style the app reports must pass.
+            const names = ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs'];
             const broken = Array.from(new Set(names.concat(Object.keys(styles)))).filter((name) => !styleOk(name, styles[name]));
             const castOk = stage.cast && stage.cast.count === 2 && stage.cast.images === 2 && stage.cast.behind && stage.cast.motion;
             if (broken.length || !(stage.idleOpacity < 0.05 && stage.activeOpacity > 0.95) || stage.plainEffectStage || !castOk) {
@@ -3625,7 +3649,7 @@ function createMainWindow() {
             // runs, is a real failure.
             const fps = stage.fps || {};
             const fpsNames = Object.keys(fps);
-            const missing = fpsNames.length === 23 ? [] : [`styles:${fpsNames.length}`];
+            const missing = fpsNames.length === 27 ? [] : [`styles:${fpsNames.length}`];
             const invalid = fpsNames.filter((name) => {
               const row = fps[name];
               if (!row) return false;
@@ -3648,9 +3672,9 @@ function createMainWindow() {
           // Effect picker: images for every motion style, one click applies it.
           try {
             const picker = await mainWindow.webContents.executeJavaScript('window.CleanMusic.lyricsPickerTest()');
-            if (!(picker && picker.open && picker.cards === 23 && picker.images === 23 && picker.loaded === 23 && picker.applied === 'poster' && picker.closed &&
-              picker.categories && picker.categories.groups === 4 && picker.categories.night === 6 && picker.categories.nightHasCinema &&
-              picker.categories.basicHidden && picker.categories.basicOnly && picker.categories.all === 23)) {
+            if (!(picker && picker.open && picker.cards === 27 && picker.images === 27 && picker.loaded === 27 && picker.applied === 'poster' && picker.closed &&
+              picker.categories && picker.categories.groups === 4 && picker.categories.night === 8 && picker.categories.nightHasCinema &&
+              picker.categories.basicHidden && picker.categories.basicOnly && picker.categories.all === 27)) {
               throw new Error(JSON.stringify(picker));
             }
             console.log('SMOKE_LYRIC_PICKER:', JSON.stringify(picker));
@@ -4600,6 +4624,29 @@ function createMainWindow() {
           if (broken) console.error('SMOKE_STARTMENU_FAIL:', JSON.stringify(startMenuSmoke));
         } catch (error) {
           console.error('SMOKE_STARTMENU_FAIL:', error.message);
+        }
+
+        // Similar titles in playlist imports (core/similar.js): stand-in
+        // lookups, review "X gefunden · Y ähnlich · Z fehlen", unticked titles
+        // stay out. Own block, so a failure above never hides it.
+        try {
+          const similar = await mainWindow.webContents.executeJavaScript('window.CleanMusic.importSimilarSmoke()');
+          const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+          const similarOk = Boolean(similar) && !similar.error &&
+            similar.rows === 2 && similar.badges === 2 && similar.original === true &&
+            same(similar.before, { found: 1, similar: 2, missing: 1 }) &&
+            similar.unticked === true && same(similar.after, { found: 1, similar: 1, missing: 2 }) &&
+            /2/.test(similar.label) &&
+            same(similar.titles, ['Found One', 'Lost Song (Live)']) &&
+            Array.isArray(similar.missingListed) && similar.missingListed.length === 2 &&
+            similar.missingListed.some((text) => text.includes('Rare B-Side')) &&
+            similar.replacedListed === 1 && similar.closed === true &&
+            similar.sharedRows === 2 && similar.sharedUnticked === true &&
+            same(similar.sharedTitles, ['Found One', 'Lost Song (Live)']) && similar.sharedSimilar === 1;
+          if (!similarOk) console.error('SMOKE_IMPORT_SIMILAR_FAIL:', JSON.stringify(similar));
+          else console.log('SMOKE_IMPORT_SIMILAR:', JSON.stringify(similar));
+        } catch (error) {
+          console.error('SMOKE_IMPORT_SIMILAR_FAIL:', cleanText(error && error.message, 200));
         }
 
         // Restart with stored data: the run above starts from an empty

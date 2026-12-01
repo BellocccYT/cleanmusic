@@ -115,6 +115,25 @@ Die vier Stile teilen sich dieselbe Motiv-Erkennung wie Karten, Revolte und
 Bilderbogen. So wird „Acres of open stars“ zum Mond im Tagebuch, „The price of
 fame“ zur Fortune-Schlagzeile und „Be my sex“ zum Herz im Tunnel.
 
+## Vierte Welle (2.7): Requisiten und Tiefe
+
+Die drei Stile aus 2.6.3 wurden zuerst vertieft (mehrere Sternschichten,
+Hyperspace-Striche, Planetenring, Katalog und nächste Zeilen auf der Platte,
+Luftschlangen und Ballons). Danach kamen vier Richtungen dazu, die jeweils
+**eine** starke Requisite in den Mittelpunkt stellen:
+
+| Richtung | Beobachtung | Umsetzung in CleanMusic |
+| --- | --- | --- |
+| Filmstreifen | Perforationen, laufender Streifen, Countdown vor dem Bild, Filmkorn. Der Text steht wie eine Einblendung im Bild. | **Filmstreifen**: ein horizontaler Streifen mit Lochreihen, drei Zellen (die äußeren zeigen ein eigenes Foto), Leader-Kreis, Filmkorn und Shutter-Einflug. |
+| Kassette / Mixtape | Zwei Spulen, handgeschriebenes Label, J-Card mit Titel und Zähler. | **Kassette**: cremefarbenes Gehäuse, drehende Spulen (pausieren mit der Musik), Papier-J-Card in Handschrift, Seite/Track/Zähler. |
+| Sofortfoto | Weißer Polaroid-Rahmen, Bildfeld, beschrifteter Rand, Wäscheklammern und Schnur. | **Polaroid**: das eigene Bild aus dem Ordner als großes Sofortfoto, zwei Deko-Karten, Washi-Tape und eine Zeile als Beschriftung. |
+| VHS / Camcorder | Tracking-Band, Zeitstempel, Farbsaum, `PLAY ▶`, Zähler. | **VHS**: dunkler CRT, Scanlines, wanderndes Tracking-Band, Rot/Cyan-Versatz, OSD mit Uhr und Bandzähler; bei Pause `PAUSE ❚❚`. |
+
+Alle vier bleiben eigenständige Gestaltungen; die eigenen Bilder werden nur
+lokal gelesen. Pause und Beat kommen ohne zusätzliche Player-Schnittstelle aus:
+Die Bühne erkennt stehende Zeit selbst (`ls-hold`) und liest den Pegel für
+`ls-loud`.
+
 ## Auswahlmenü statt Durchklicken
 
 Weil es inzwischen viele Stile gibt, öffnet der Effekt-Knopf kein Rad mehr,

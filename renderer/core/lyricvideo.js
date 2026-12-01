@@ -25,6 +25,13 @@
  * version adds photoPick: an optional folder of own images, shown behind the
  * words or in the photo slot of diary/news.
  *
+ * 2.7.0 deepens warp, vinyl and confetti (parallax stars, hyperspace lines,
+ * tonearm lift, next tracks, balloons and streamers) and adds four styles:
+ * film (a moving film strip with perforation, leader countdown and grain),
+ * tape (a cassette with spinning reels and a handwritten J-card), polaroid
+ * (instant photos from the own folder with captions) and vhs (tracking band,
+ * timestamp, colour fringe and PLAY ▶).
+ *
  * Everything here is deterministic (seeded by the line text) and DOM-free,
  * so it can be tested with plain Node. Loaded before app.js as
  * window.CMLyricVideo; tested in test/lyricvideo.test.js.
@@ -232,9 +239,9 @@
    * wordTimes(). Everything below is pure and deterministic.
    */
 
-  const STYLES = ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti'];
+  const STYLES = ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs'];
   // Styles that play frame by frame (chunks of a line).
-  const FRAME_STYLES = ['poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti'];
+  const FRAME_STYLES = ['poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs'];
 
   // 2.3.1: the effect picker groups the motion styles. Every style sits in
   // exactly one group (test/lyricvideo.test.js checks that).
@@ -253,7 +260,7 @@
       labelEn: 'Playful',
       hint: 'Papier, Comic, Handschrift, Chat',
       hintEn: 'Paper, comic, handwriting, chat',
-      styles: ['brush', 'collage', 'comic', 'diary', 'chat', 'confetti'],
+      styles: ['brush', 'collage', 'comic', 'diary', 'chat', 'confetti', 'polaroid'],
     },
     {
       id: 'night',
@@ -261,7 +268,7 @@
       labelEn: 'Neon & night',
       hint: 'Dunkel, Glühen, Retro-Technik',
       hintEn: 'Dark, glow, retro tech',
-      styles: ['cinema', 'glitch', 'synthwave', 'tunnel', 'terminal', 'vinyl'],
+      styles: ['cinema', 'glitch', 'synthwave', 'tunnel', 'terminal', 'vinyl', 'tape', 'vhs'],
     },
     {
       id: 'scene',
@@ -269,7 +276,7 @@
       labelEn: 'Scenes & light',
       hint: 'Bilder und Licht zum Songtext',
       hintEn: 'Images and light for the lyrics',
-      styles: ['aurora', 'concert', 'cards', 'story', 'inferno', 'warp'],
+      styles: ['aurora', 'concert', 'cards', 'story', 'inferno', 'warp', 'film'],
     },
   ];
 
@@ -301,6 +308,10 @@
     warp: { words: 2, letters: 11 },
     vinyl: { words: 3, letters: 14 },
     confetti: { words: 2, letters: 10 },
+    film: { words: 3, letters: 15 },
+    tape: { words: 3, letters: 14 },
+    polaroid: { words: 2, letters: 11 },
+    vhs: { words: 3, letters: 14 },
   };
 
   function isStyle(id) {
@@ -1781,23 +1792,33 @@
   }
 
   /**
-   * Warp stars, offset from the centre in vmax: { x, y, size, dur, delay, tone }.
+   * Warp stars, offset from the centre in vmax:
+   * { x, y, size, dur, delay, tone, layer, streak }.
    * They fly outward from 50 % / 50 %; `x` and `y` are the end of the streak.
+   * `options.layer` (0–2) builds the parallax depth: farther layers are
+   * smaller, slower and dimmer. `options.hyper` turns a few stars into long
+   * hyperspace lines.
    */
-  function starField(seed, count) {
+  function starField(seed, count, options) {
+    const opts = options || {};
+    const layer = Math.max(0, Math.min(2, Math.round(Number(opts.layer) || 0)));
     const n = Math.max(10, Math.min(90, Math.round(Number(count)) || 60));
-    const rnd = prng((Number(seed) >>> 0) ^ 0x57a2);
+    const rnd = prng(((Number(seed) >>> 0) ^ 0x57a2) + layer * 0x9e37);
+    const hyper = opts.hyper === true;
     const out = [];
     for (let i = 0; i < n; i += 1) {
       const angle = rnd() * Math.PI * 2;
       const distance = 30 + rnd() * 70;
+      const slow = 1 + layer * 0.55;
       out.push({
         x: Math.round(Math.cos(angle) * distance * 10) / 10,
         y: Math.round(Math.sin(angle) * distance * 10) / 10,
-        size: Math.round((0.08 + rnd() * 0.18) * 100) / 100,
-        dur: Math.round((1.8 + rnd() * 3.2) * 10) / 10,
+        size: Math.round((0.08 + rnd() * 0.18) * (1 - layer * 0.18) * 100) / 100,
+        dur: Math.round((1.8 + rnd() * 3.2) * slow * 10) / 10,
         delay: Math.round(rnd() * 40) / 10,
         tone: rnd() < 0.3 ? 1 : 0,
+        layer,
+        streak: hyper ? Math.round((4 + rnd() * 9) * 10) / 10 : 0,
       });
     }
     return out;
@@ -1805,20 +1826,28 @@
 
   /**
    * Warp frame: words fly out of the depth, the keyword burns brightest.
-   *   { rows, stack, key, tilt, roll, speed }
+   *   { rows, stack, key, tilt, roll, speed, layers, hyper, ring, drift }
+   * `layers` is the number of parallax star planes; `hyper` the number of
+   * hyperspace streaks; `drift` a slow sideways sway in degrees.
    */
   function warpFrame(chunk, seed, options) {
     const texts = frameTexts(chunk);
-    const portrait = Boolean(options && options.portrait);
+    const opts = options || {};
+    const portrait = Boolean(opts.portrait);
     const rnd = prng((Number(seed) >>> 0) ^ 0x77a1);
     const { stack, rows } = stackRows(texts, portrait, 10);
+    const energy = Math.max(0, Math.min(1, Number(opts.energy) || 0));
     return {
       rows,
       stack,
       key: keyIndex(texts),
       tilt: Math.round((rnd() * 6 - 3) * 10) / 10,
       roll: Math.round((rnd() * 4 - 2) * 10) / 10,
-      speed: Math.round((1 + rnd() * 0.6) * 100) / 100,
+      speed: Math.round((1 + rnd() * 0.6 + energy * 0.5) * 100) / 100,
+      layers: 3,
+      hyper: portrait ? 5 : 8,
+      ring: true,
+      drift: Math.round((rnd() * 8 - 4) * 10) / 10,
     };
   }
 
@@ -1862,7 +1891,9 @@
 
   /**
    * Vinyl frame: the line reads like a track listing next to a spinning record.
-   *   { rows, stack, key, trackNo, tilt, rpm, side }
+   *   { rows, stack, key, trackNo, tilt, rpm, side, catalog, nextTracks }
+   * `options.bpm` decides 33/45 (unknown stays deterministic); `nextTracks`
+   * are the following lyric lines for the sleeve, shortened to fit.
    */
   function vinylFrame(chunk, seed, options) {
     const texts = frameTexts(chunk);
@@ -1871,14 +1902,25 @@
     const portrait = Boolean(opts.portrait);
     const { stack, rows } = stackRows(texts, portrait, 12);
     const lineNo = Math.max(0, Number(opts.lineIndex) || 0) + 1;
+    const bpm = Number(opts.bpm);
+    const rpm = Number.isFinite(bpm) && bpm > 0 ? (bpm >= 100 ? 45 : 33) : rnd() < 0.5 ? 33 : 45;
+    const title = String(opts.title || '');
+    const catalogNo = 100 + (hashText(`${title}|${seed}`) % 900);
+    const next = (Array.isArray(opts.nextLines) ? opts.nextLines : [])
+      .map((text) => String(text == null ? '' : text).trim())
+      .filter(Boolean)
+      .slice(0, 3)
+      .map((text) => (text.length > 34 ? `${text.slice(0, 31)}…` : text));
     return {
       rows,
       stack,
       key: keyIndex(texts),
       trackNo: String(lineNo % 100).padStart(2, '0'),
       tilt: Math.round((rnd() * 4 - 2) * 10) / 10,
-      rpm: rnd() < 0.5 ? 33 : 45,
+      rpm,
       side: lineNo % 2 ? 'A' : 'B',
+      catalog: `CM-${catalogNo}`,
+      nextTracks: next,
     };
   }
 
@@ -1950,21 +1992,338 @@
   }
 
   /**
+   * Party props (2.7): balloons that rise and streamers that hang from the top.
+   * Deterministic: { balloons: [{ x, size, dur, delay, drift, tone }],
+   *                 streamers: [{ x, len, dur, delay, drift, rot, tone }] }
+   */
+  function partyProps(seed, count) {
+    const n = Math.max(2, Math.min(16, Math.round(Number(count)) || 6));
+    const rnd = prng((Number(seed) >>> 0) ^ 0xba11);
+    const balloons = [];
+    const streamers = [];
+    for (let i = 0; i < n; i += 1) {
+      balloons.push({
+        x: Math.round((6 + rnd() * 88) * 10) / 10,
+        size: Math.round((5.5 + rnd() * 5) * 10) / 10,
+        dur: Math.round((7 + rnd() * 7) * 10) / 10,
+        delay: Math.round(rnd() * 80) / 10,
+        drift: Math.round((rnd() * 16 - 8) * 10) / 10,
+        tone: Math.floor(rnd() * 4),
+      });
+      streamers.push({
+        x: Math.round((3 + rnd() * 94) * 10) / 10,
+        len: Math.round((12 + rnd() * 22) * 10) / 10,
+        dur: Math.round((3.4 + rnd() * 3.2) * 10) / 10,
+        delay: Math.round(rnd() * 50) / 10,
+        drift: Math.round((rnd() * 20 - 10) * 10) / 10,
+        rot: Math.round(rnd() * 12 - 6),
+        tone: Math.floor(rnd() * 4),
+      });
+    }
+    return { balloons, streamers };
+  }
+
+  /**
    * Confetti frame: bouncy words, a burst of paper behind the keyword.
-   *   { rows, stack, key, tilt, bounce, burst }
+   *   { rows, stack, key, tilt, bounce, burst, burstCount, loud }
+   * `loud` marks a frame that should get the extra props (chorus feel).
    */
   function confettiFrame(chunk, seed, options) {
     const texts = frameTexts(chunk);
     const portrait = Boolean(options && options.portrait);
     const rnd = prng((Number(seed) >>> 0) ^ 0x9b2d);
     const { stack, rows } = stackRows(texts, portrait, 9);
+    const burst = rnd() < 0.6;
     return {
       rows,
       stack,
       key: keyIndex(texts),
       tilt: Math.round((rnd() * 7 - 3.5) * 10) / 10,
       bounce: Math.round((0.9 + rnd() * 0.4) * 100) / 100,
-      burst: rnd() < 0.6,
+      burst,
+      burstCount: portrait ? 8 : 12,
+      loud: burst || rnd() < 0.35,
+    };
+  }
+
+  /* --- 2.7.0: film, tape, polaroid, vhs ----------------------------------- */
+
+  const FILM_DEFAULT = {
+    bg: '#0a0907',
+    room: '#15110d',
+    strip: '#12100c',
+    frame: '#211d17',
+    edge: '#312a20',
+    fg: '#f5efe2',
+    key: '#ffd166',
+    accent: '#e2543a',
+    grain: '#e8ddc9',
+    dim: '#8a7d68',
+    hole: '#070605',
+  };
+
+  // A dark projection room: warm light, a film strip around the words.
+  function filmColors(colors) {
+    const out = Object.assign({}, FILM_DEFAULT);
+    const pair = coverPair(colors);
+    if (!pair) return out;
+    const [ha, sa] = rgbToHsl(pair[0]);
+    const [hb, sb] = rgbToHsl(pair[1]);
+    // The projector stays warm even when the cover is cold.
+    const warm = ha < 70 || ha > 320 ? ha : hb >= 20 && hb <= 55 ? hb : 36;
+    out.bg = hsl(warm, 0.35, 0.035);
+    out.room = hsl(warm, 0.4, 0.08);
+    out.strip = hsl(warm, 0.24, 0.06);
+    out.frame = hsl(warm, 0.2, 0.12);
+    out.edge = hsl(warm, 0.18, 0.2);
+    const bg = hexToRgb(out.bg);
+    out.fg = ensureContrast(hsl(warm, 0.18, 0.95), bg, 12, FILM_DEFAULT.fg);
+    out.key = ensureContrast(hsl(hb, 0.9, 0.68), bg, 7, FILM_DEFAULT.key);
+    out.accent = ensureContrast(hsl(ha, 0.85, 0.56), bg, 4.5, FILM_DEFAULT.accent);
+    out.grain = ensureContrast(hsl(warm, 0.14, 0.82), bg, 3, FILM_DEFAULT.grain);
+    out.dim = ensureContrast(hsl(warm, 0.18, 0.55), bg, 3.5, FILM_DEFAULT.dim);
+    return out;
+  }
+
+  /** Projector grain: { x %, y %, size rem, opacity, delay s }. */
+  function filmGrain(seed, count) {
+    const n = Math.max(8, Math.min(42, Math.round(Number(count)) || 18));
+    const rnd = prng((Number(seed) >>> 0) ^ 0xf11a);
+    const out = [];
+    for (let i = 0; i < n; i += 1) {
+      out.push({
+        x: Math.round(rnd() * 1000) / 10,
+        y: Math.round(rnd() * 1000) / 10,
+        size: Math.round((0.04 + rnd() * 0.16) * 100) / 100,
+        opacity: Math.round((0.08 + rnd() * 0.28) * 100) / 100,
+        delay: Math.round(rnd() * 60) / 10,
+      });
+    }
+    return out;
+  }
+
+  /**
+   * Film strip frame: words sit on one film cell, a leader countdown sits in
+   * the corner, the strip carries perforations and grain.
+   *   { rows, stack, key, tilt, lineNo, leader, holes, grain, gate }
+   */
+  function filmFrame(chunk, seed, options) {
+    const texts = frameTexts(chunk);
+    const opts = options || {};
+    const portrait = Boolean(opts.portrait);
+    const rnd = prng((Number(seed) >>> 0) ^ 0x4f11);
+    const { stack, rows } = stackRows(texts, portrait, 12);
+    const lineNo = Math.max(0, Number(opts.lineIndex) || 0) + 1;
+    return {
+      rows,
+      stack,
+      key: keyIndex(texts),
+      tilt: Math.round((rnd() * 2.4 - 1.2) * 10) / 10,
+      lineNo,
+      leader: ((lineNo - 1) % 3) + 1,
+      holes: portrait ? 6 : 10,
+      grain: filmGrain(seed, portrait ? 12 : 22),
+      gate: rnd() < 0.5 ? 'flat' : 'scope',
+    };
+  }
+
+  const TAPE_DEFAULT = {
+    bg: '#141216',
+    shell: '#e6d9bd',
+    shell2: '#cbbd9f',
+    paper: '#f6eedb',
+    ink: '#241f18',
+    accent: '#b53a24',
+    reel: '#26222a',
+    window: '#0c0b0f',
+    metal: '#9a927f',
+    dim: '#6d6353',
+  };
+
+  // A cream cassette on a dark table; the label is paper, the ink is dark.
+  function tapeColors(colors) {
+    const out = Object.assign({}, TAPE_DEFAULT);
+    const pair = coverPair(colors);
+    if (!pair) return out;
+    const [ha, sa] = rgbToHsl(pair[0]);
+    const [hb, sb] = rgbToHsl(pair[1]);
+    out.bg = hsl(ha, 0.3, 0.05);
+    out.paper = hsl(ha, 0.22, 0.93);
+    out.shell = hsl(ha, Math.min(0.3, Math.max(0.12, sa * 0.35)), 0.84);
+    out.shell2 = hsl(ha, Math.min(0.26, Math.max(0.1, sa * 0.3)), 0.74);
+    const paper = hexToRgb(out.paper);
+    out.ink = ensureContrast(hsl(ha, 0.3, 0.12), paper, 12, TAPE_DEFAULT.ink);
+    let accent = hsl(hb, 0.85, 0.48);
+    let light = 0.48;
+    while (light > 0.26 && contrast(accent, paper) < 4.5) {
+      light -= 0.03;
+      accent = hsl(hb, 0.85, light);
+    }
+    out.accent = ensureContrast(accent, paper, 4.5, TAPE_DEFAULT.accent);
+    out.reel = hsl(ha, 0.18, 0.13);
+    out.window = hsl(ha, 0.25, 0.035);
+    out.metal = ensureContrast(hsl(ha, 0.1, 0.62), hexToRgb(out.shell), 1.6, TAPE_DEFAULT.metal);
+    out.dim = ensureContrast(hsl(ha, 0.18, 0.42), hexToRgb(out.paper), 4, TAPE_DEFAULT.dim);
+    return out;
+  }
+
+  /**
+   * Cassette frame: the line is written on the J-card, the reels turn.
+   *   { rows, stack, key, side, trackNo, counter, labelTilt, reelA, reelB }
+   */
+  function tapeFrame(chunk, seed, options) {
+    const texts = frameTexts(chunk);
+    const opts = options || {};
+    const portrait = Boolean(opts.portrait);
+    const rnd = prng((Number(seed) >>> 0) ^ 0x7a9e);
+    const { stack, rows } = stackRows(texts, portrait, 12);
+    const lineNo = Math.max(0, Number(opts.lineIndex) || 0) + 1;
+    const seconds = Math.max(0, Math.round(Number(opts.time) || 0));
+    return {
+      rows,
+      stack,
+      key: keyIndex(texts),
+      side: lineNo % 2 ? 'A' : 'B',
+      trackNo: String(lineNo % 100).padStart(2, '0'),
+      counter: String((seconds * 7 + lineNo * 13) % 10000).padStart(4, '0'),
+      labelTilt: Math.round((rnd() * 2.6 - 1.3) * 10) / 10,
+      reelA: Math.round((3 + rnd() * 2) * 10) / 10,
+      reelB: Math.round((3 + rnd() * 2) * 10) / 10,
+    };
+  }
+
+  const POLAROID_DEFAULT = {
+    bg: '#16130f',
+    paper: '#f7f3e8',
+    ink: '#1d1a16',
+    accent: '#b83a4a',
+    tape: '#d9c7a4',
+    string: '#8d7f6a',
+    shadow: '#050403',
+  };
+
+  // Warm paper photos on a dark table; the accent comes from the cover.
+  function polaroidColors(colors) {
+    const out = Object.assign({}, POLAROID_DEFAULT);
+    const pair = coverPair(colors);
+    if (!pair) return out;
+    const [ha, sa] = rgbToHsl(pair[0]);
+    const [hb, sb] = rgbToHsl(pair[1]);
+    out.bg = hsl(ha, 0.28, 0.045);
+    out.paper = hsl(ha, 0.18, 0.94);
+    const paper = hexToRgb(out.paper);
+    out.ink = ensureContrast(hsl(ha, 0.28, 0.13), paper, 12, POLAROID_DEFAULT.ink);
+    let accent = hsl(hb, 0.8, 0.46);
+    let light = 0.46;
+    while (light > 0.24 && contrast(accent, paper) < 4.5) {
+      light -= 0.03;
+      accent = hsl(hb, 0.8, light);
+    }
+    out.accent = ensureContrast(accent, paper, 4.5, POLAROID_DEFAULT.accent);
+    out.tape = ensureContrast(hsl(ha, 0.3, 0.76), hexToRgb(out.bg), 3, POLAROID_DEFAULT.tape);
+    out.string = ensureContrast(hsl(ha, 0.16, 0.58), hexToRgb(out.bg), 3, POLAROID_DEFAULT.string);
+    return out;
+  }
+
+  /**
+   * Polaroid frame: one instant photo carries the line, two more sit around it.
+   *   { rows, stack, key, tilt, caption, cards: [{ x, y, rot, scale, z }] }
+   */
+  function polaroidFrame(chunk, seed, options) {
+    const texts = frameTexts(chunk);
+    const opts = options || {};
+    const portrait = Boolean(opts.portrait);
+    const rnd = prng((Number(seed) >>> 0) ^ 0x901a);
+    const { stack, rows } = stackRows(texts, portrait, 10);
+    const cards = [];
+    const count = portrait ? 2 : 3;
+    for (let i = 0; i < count; i += 1) {
+      cards.push({
+        x: Math.round((12 + rnd() * 76) * 10) / 10,
+        y: Math.round((10 + rnd() * 70) * 10) / 10,
+        rot: Math.round((rnd() * 18 - 9) * 10) / 10,
+        scale: Math.round((0.82 + rnd() * 0.24) * 100) / 100,
+        z: i,
+      });
+    }
+    const raw = String(opts.text || texts.join(' ') || '').trim();
+    const caption = raw.length > 46 ? `${raw.slice(0, 43)}…` : raw;
+    return {
+      rows,
+      stack,
+      key: keyIndex(texts),
+      tilt: Math.round((rnd() * 4 - 2) * 10) / 10,
+      caption,
+      cards,
+    };
+  }
+
+  const VHS_DEFAULT = {
+    bg: '#05070d',
+    fg: '#e8f6ff',
+    key: '#ff2e88',
+    accent: '#ff2e88',
+    cyan: '#22d3ee',
+    red: '#ff3b30',
+    green: '#7cff6b',
+    dim: '#2b3a52',
+    osd: '#d8f5ff',
+    scan: '#0a1220',
+  };
+
+  // A dark CRT: blue-black ground, cyan/red colour fringe, pink accent.
+  function vhsColors(colors) {
+    const out = Object.assign({}, VHS_DEFAULT);
+    const pair = coverPair(colors);
+    if (!pair) return out;
+    const [ha, sa] = rgbToHsl(pair[0]);
+    const [hb, sb] = rgbToHsl(pair[1]);
+    out.bg = hsl(ha, 0.4, 0.03);
+    const bg = hexToRgb(out.bg);
+    out.fg = ensureContrast(hsl(ha, 0.22, 0.94), bg, 12, VHS_DEFAULT.fg);
+    out.osd = ensureContrast(hsl(ha, 0.3, 0.9), bg, 10, VHS_DEFAULT.osd);
+    out.key = ensureContrast(hsl(hb, 0.9, 0.64), bg, 5, VHS_DEFAULT.key);
+    out.accent = out.key;
+    out.cyan = ensureContrast(hsl(188, 0.9, 0.6), bg, 6, VHS_DEFAULT.cyan);
+    out.red = ensureContrast(hsl(4, 0.9, 0.58), bg, 4, VHS_DEFAULT.red);
+    out.green = ensureContrast(hsl(112, 0.85, 0.6), bg, 5, VHS_DEFAULT.green);
+    out.dim = ensureContrast(hsl(ha, 0.2, 0.36), bg, 2.5, VHS_DEFAULT.dim);
+    return out;
+  }
+
+  /** VHS timecode: 00:00:00 for any second count (never negative). */
+  function vhsClock(seconds) {
+    const total = Math.max(0, Math.floor(Number(seconds) || 0));
+    const h = Math.floor(total / 3600) % 100;
+    const m = Math.floor(total / 60) % 60;
+    const s = total % 60;
+    return [h, m, s].map((value) => String(value).padStart(2, '0')).join(':');
+  }
+
+  /**
+   * VHS frame: words with a colour fringe, a tracking band and a timestamp.
+   *   { rows, stack, key, tilt, tracking, glitches, chroma, clock, counter,
+   *     label, tapeNo }
+   */
+  function vhsFrame(chunk, seed, options) {
+    const texts = frameTexts(chunk);
+    const opts = options || {};
+    const portrait = Boolean(opts.portrait);
+    const rnd = prng((Number(seed) >>> 0) ^ 0x5c45);
+    const { stack, rows } = stackRows(texts, portrait, 12);
+    const lineNo = Math.max(0, Number(opts.lineIndex) || 0) + 1;
+    return {
+      rows,
+      stack,
+      key: keyIndex(texts),
+      tilt: Math.round((rnd() * 2.4 - 1.2) * 10) / 10,
+      tracking: Math.round((12 + rnd() * 72) * 10) / 10,
+      glitches: 2 + Math.floor(rnd() * 3),
+      chroma: Math.round((0.14 + rnd() * 0.16) * 100) / 100,
+      clock: vhsClock(opts.time),
+      counter: String((lineNo * 137 + (Number(opts.time) || 0) * 3) % 10000).padStart(4, '0'),
+      label: rnd() < 0.5 ? 'PLAY ▶' : 'SP ▶',
+      tapeNo: String(1 + (hashText(`${opts.title || ''}|${seed}`) % 8)).padStart(2, '0'),
     };
   }
 
@@ -2015,6 +2374,12 @@
     comic: 'frame',
     story: 'frame',
     cinema: 'split',
+    // 2.7: film and polaroid draw the own photos inside their strip/card, so
+    // the global photo layer stays out of the way. Tape/VHS keep their look.
+    film: 'none',
+    tape: 'none',
+    polaroid: 'none',
+    vhs: 'none',
   };
 
   /**
@@ -2186,6 +2551,17 @@
     confettiColors,
     confettiFrame,
     confettiField,
+    partyProps,
+    filmColors,
+    filmFrame,
+    filmGrain,
+    tapeColors,
+    tapeFrame,
+    polaroidColors,
+    polaroidFrame,
+    vhsColors,
+    vhsFrame,
+    vhsClock,
     photoPick,
     photoMode,
     PHOTO_MODES,

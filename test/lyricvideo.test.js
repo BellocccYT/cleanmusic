@@ -154,9 +154,9 @@ check('picker groups: every motion style in exactly one group, no strays', () =>
   }
 });
 
-check('the twenty-three motion styles are known, frame styles exclude the stacked one', () => {
-  assert.deepEqual(plain(LV.STYLES), ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti']);
-  assert.deepEqual(plain(LV.FRAME_STYLES), ['poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti']);
+check('the twenty-seven motion styles are known, frame styles exclude the stacked one', () => {
+  assert.deepEqual(plain(LV.STYLES), ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs']);
+  assert.deepEqual(plain(LV.FRAME_STYLES), ['poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs']);
   assert.equal(LV.isStyle('poster'), true);
   assert.equal(LV.isStyle('glitch'), true);
   assert.equal(LV.isStyle('collage'), true);
@@ -172,6 +172,10 @@ check('the twenty-three motion styles are known, frame styles exclude the stacke
   assert.equal(LV.isStyle('warp'), true);
   assert.equal(LV.isStyle('vinyl'), true);
   assert.equal(LV.isStyle('confetti'), true);
+  assert.equal(LV.isStyle('film'), true);
+  assert.equal(LV.isStyle('tape'), true);
+  assert.equal(LV.isStyle('polaroid'), true);
+  assert.equal(LV.isStyle('vhs'), true);
   assert.equal(LV.isStyle('karaoke'), false);
   assert.equal(LV.letterCount("i'm"), 2);
   assert.equal(LV.letterCount('愛してる'), 4, 'non-Latin letters count');
@@ -795,6 +799,150 @@ check('confetti: bright paper, dark ink, four colours and a falling field', () =
   const frame = plain(LV.confettiFrame(frameChunkLong, 6, {}));
   assert.deepEqual(frame, plain(LV.confettiFrame(frameChunkLong, 6, {})));
   assert.equal(frame.rows.flat().length, frameChunkLong.words.length);
+  assert.ok(frame.burstCount >= 8 && frame.burstCount <= 12);
+});
+
+/* --- 2.7.0: B1 depth + film, tape, polaroid, vhs --------------------------- */
+
+check('B1 warp: parallax layers, hyperspace streaks and a planet ring', () => {
+  const far = LV.starField(5, 20, { layer: 0 });
+  const near = LV.starField(5, 20, { layer: 2 });
+  assert.equal(far.length, 20);
+  assert.equal(near.length, 20);
+  far.forEach((star) => assert.equal(star.layer, 0));
+  near.forEach((star) => assert.equal(star.layer, 2));
+  const avg = (list) => list.reduce((sum, star) => sum + star.dur, 0) / list.length;
+  assert.ok(avg(near) > avg(far) * 1.7, 'near layer moves much slower');
+  const hyper = LV.starField(5, 6, { hyper: true });
+  hyper.forEach((star) => assert.ok(star.streak >= 4 && star.streak <= 13, 'hyperspace streak length'));
+  assert.equal(LV.starField(5, 6, { hyper: true })[0].streak, hyper[0].streak, 'deterministic');
+  const frame = LV.warpFrame(frameChunkLong, 3, { energy: 0.8 });
+  assert.equal(frame.layers, 3);
+  assert.ok(frame.hyper >= 5);
+  assert.equal(frame.ring, true);
+  assert.ok(frame.speed > 1);
+  assert.ok(Math.abs(frame.drift) <= 4);
+});
+
+check('B1 vinyl: catalogue number, BPM-driven speed and the next tracks', () => {
+  const lines = ['One more line', 'Another line', 'A third line', 'Too far away'];
+  const a = plain(LV.vinylFrame(frameChunkLong, 7, { lineIndex: 1, title: 'Night Drive', bpm: 128, nextLines: lines }));
+  assert.deepEqual(a, plain(LV.vinylFrame(frameChunkLong, 7, { lineIndex: 1, title: 'Night Drive', bpm: 128, nextLines: lines })));
+  assert.match(a.catalog, /^CM-\d{3}$/);
+  assert.equal(a.rpm, 45, 'fast track spins at 45');
+  assert.equal(a.nextTracks.length, 3);
+  assert.ok(a.nextTracks.every((text) => text.length <= 34));
+  assert.equal(LV.vinylFrame(frameChunkLong, 7, { bpm: 72 }).rpm, 33, 'slow track spins at 33');
+  assert.ok(['A', 'B'].includes(a.side));
+});
+
+check('B1 party: balloons, streamers and extra props are deterministic', () => {
+  const props = plain(LV.partyProps(9, 6));
+  assert.deepEqual(props, plain(LV.partyProps(9, 6)));
+  assert.equal(props.balloons.length, 6);
+  assert.equal(props.streamers.length, 6);
+  props.balloons.forEach((balloon) => {
+    assert.ok(balloon.x >= 6 && balloon.x <= 94);
+    assert.ok(balloon.size >= 5.5 && balloon.size <= 10.5);
+    assert.ok(balloon.tone >= 0 && balloon.tone < 4);
+  });
+  props.streamers.forEach((streamer) => {
+    assert.ok(streamer.len >= 12 && streamer.len <= 34);
+    assert.ok(Math.abs(streamer.rot) <= 6);
+  });
+});
+
+check('film: warm projection room, readable strip and deterministic grain', () => {
+  const base = LV.filmColors(null);
+  assert.ok(LV.contrast(base.fg, base.bg) >= 12, 'white type');
+  assert.ok(LV.contrast(base.key, base.bg) >= 6, 'key');
+  assert.ok(LV.contrast(base.accent, base.bg) >= 4.5, 'accent');
+  for (const colors of covers) {
+    const c = LV.filmColors(colors);
+    assert.ok(LV.contrast(c.fg, c.bg) >= 10, `film type (${colors && colors[0]})`);
+    assert.ok(LV.contrast(c.key, c.bg) >= 6, 'film key');
+    assert.ok(LV.contrast(c.accent, c.bg) >= 4, 'film accent');
+    assert.ok(LV.contrast(c.grain, c.bg) >= 2.5, 'grain visible');
+  }
+  const grain = LV.filmGrain(4, 12);
+  assert.equal(grain.length, 12);
+  assert.deepEqual(plain(grain), plain(LV.filmGrain(4, 12)));
+  grain.forEach((speck) => {
+    assert.ok(speck.x >= 0 && speck.x <= 100 && speck.y >= 0 && speck.y <= 100);
+    assert.ok(speck.opacity >= 0.08 && speck.opacity <= 0.36);
+  });
+  const frame = plain(LV.filmFrame(frameChunkLong, 7, { lineIndex: 3 }));
+  assert.deepEqual(frame, plain(LV.filmFrame(frameChunkLong, 7, { lineIndex: 3 })));
+  assert.equal(frame.rows.flat().length, frameChunkLong.words.length);
+  assert.ok(frame.leader >= 1 && frame.leader <= 3);
+  assert.equal(frame.holes, 10);
+  assert.ok(['flat', 'scope'].includes(frame.gate));
+  assert.equal(LV.filmFrame(frameChunkLong, 7, { portrait: true }).holes, 6);
+});
+
+check('tape: cream shell, readable J-card, counters and spinning reels', () => {
+  const base = LV.tapeColors(null);
+  assert.ok(LV.contrast(base.ink, base.paper) >= 12, 'handwriting');
+  assert.ok(LV.contrast(base.accent, base.paper) >= 4.5, 'accent');
+  for (const colors of covers) {
+    const c = LV.tapeColors(colors);
+    assert.ok(LV.contrast(c.ink, c.paper) >= 11, `tape ink (${colors && colors[0]})`);
+    assert.ok(LV.contrast(c.accent, c.paper) >= 4.5, 'tape accent');
+    assert.ok(LV.contrast(c.shell, c.bg) >= 6, 'shell stands out');
+  }
+  const frame = plain(LV.tapeFrame(frameChunkLong, 8, { lineIndex: 2, time: 65 }));
+  assert.deepEqual(frame, plain(LV.tapeFrame(frameChunkLong, 8, { lineIndex: 2, time: 65 })));
+  assert.equal(frame.trackNo, '03');
+  assert.match(frame.counter, /^\d{4}$/);
+  assert.ok(frame.reelA >= 3 && frame.reelA <= 5);
+  assert.ok(Math.abs(frame.labelTilt) <= 1.3);
+  assert.equal(LV.tapeFrame(frameChunkLong, 8, { portrait: true }).stack, true);
+});
+
+check('polaroid: paper cards, readable caption and deterministic layout', () => {
+  const base = LV.polaroidColors(null);
+  assert.ok(LV.contrast(base.ink, base.paper) >= 12, 'caption ink');
+  assert.ok(LV.contrast(base.accent, base.paper) >= 4.5, 'accent');
+  for (const colors of covers) {
+    const c = LV.polaroidColors(colors);
+    assert.ok(LV.contrast(c.ink, c.paper) >= 11, `polaroid ink (${colors && colors[0]})`);
+    assert.ok(LV.contrast(c.accent, c.paper) >= 4.5, 'polaroid accent');
+  }
+  const frame = plain(LV.polaroidFrame(frameChunkLong, 6, { text: 'A very long line that lands on an instant photo' }));
+  assert.deepEqual(frame, plain(LV.polaroidFrame(frameChunkLong, 6, { text: 'A very long line that lands on an instant photo' })));
+  assert.equal(frame.cards.length, 3);
+  assert.ok(frame.caption.length > 0 && frame.caption.length <= 46);
+  frame.cards.forEach((card) => {
+    assert.ok(card.x >= 12 && card.x <= 88);
+    assert.ok(card.rot >= -9 && card.rot <= 9);
+    assert.ok(card.scale > 0.8 && card.scale <= 1.06);
+  });
+  assert.equal(LV.polaroidFrame(frameChunkLong, 6, { portrait: true }).cards.length, 2);
+  assert.equal(LV.polaroidFrame(frameChunkLong, 6, { portrait: true }).stack, true);
+});
+
+check('vhs: CRT colours, timestamp, tracking band and colour fringe', () => {
+  const base = LV.vhsColors(null);
+  assert.ok(LV.contrast(base.fg, base.bg) >= 12, 'white type');
+  assert.ok(LV.contrast(base.key, base.bg) >= 4.5, 'accent');
+  assert.ok(LV.contrast(base.cyan, base.bg) >= 6, 'cyan fringe');
+  for (const colors of covers) {
+    const c = LV.vhsColors(colors);
+    assert.ok(LV.contrast(c.fg, c.bg) >= 11, `VHS type (${colors && colors[0]})`);
+    assert.ok(LV.contrast(c.key, c.bg) >= 4, 'VHS accent');
+    assert.ok(LV.contrast(c.osd, c.bg) >= 8, 'OSD readable');
+  }
+  assert.equal(LV.vhsClock(0), '00:00:00');
+  assert.equal(LV.vhsClock(65), '00:01:05');
+  assert.equal(LV.vhsClock(3725), '01:02:05');
+  const frame = plain(LV.vhsFrame(frameChunkLong, 9, { lineIndex: 1, time: 65, title: 'Night Drive' }));
+  assert.deepEqual(frame, plain(LV.vhsFrame(frameChunkLong, 9, { lineIndex: 1, time: 65, title: 'Night Drive' })));
+  assert.equal(frame.clock, '00:01:05');
+  assert.ok(frame.tracking >= 12 && frame.tracking <= 84);
+  assert.ok(frame.glitches >= 2 && frame.glitches <= 4);
+  assert.ok(frame.chroma >= 0.14 && frame.chroma <= 0.3);
+  assert.match(frame.counter, /^\d{4}$/);
+  assert.equal(LV.vhsFrame(frameChunkLong, 9, { portrait: true }).stack, true);
 });
 
 check('photoPick: stable per title, moves on with each line, safe when empty', () => {
@@ -818,6 +966,10 @@ check('photoMode: per-style placement, aliases and explicit override', () => {
   assert.equal(LV.photoMode('poster'), 'frame');
   assert.equal(LV.photoMode('cinema'), 'split');
   assert.equal(LV.photoMode('warp'), 'back');
+  assert.equal(LV.photoMode('film'), 'none', 'film draws its own photo strip');
+  assert.equal(LV.photoMode('polaroid'), 'none', 'polaroid draws its own card');
+  assert.equal(LV.photoMode('tape'), 'none');
+  assert.equal(LV.photoMode('vhs'), 'none');
   assert.equal(LV.photoMode('unbekannt'), 'back');
   assert.equal(LV.photoMode('diary', 'back'), 'back');
   assert.equal(LV.photoMode('warp', 'polaroid'), 'frame');

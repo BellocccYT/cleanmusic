@@ -2000,35 +2000,209 @@
     return name;
   }
 
-  async function importSpotifyPlaylist(data, cancelled = () => false, onProgress = () => {}) {
+  /* --- Similar titles for imports (core/similar.js) ----------------------- *
+   * A title without a public preview gets a replacement from the same artist:
+   * looser catalogue search, the source plugin's search, the artist's top
+   * titles. Every replacement is marked "ähnlich" and can be unticked before
+   * the playlist is created. At most 3 lookups at once, 3 per title. */
+  const SIMILAR_REASON_KEYS = {
+    same: 'import.reason.same',
+    version: 'import.reason.version',
+    artist: 'import.reason.artist',
+  };
+
+  function similarApi() {
+    return window.CMSimilar || null;
+  }
+
+  function similarSources() {
+    const plugin = searchPlugin();
+    const previews = (list) =>
+      (Array.isArray(list) ? list : []).filter((track) => track && (track.preview || track.url)).map(previewEntry);
+    return {
+      catalog: bridge.searchCatalog
+        ? async (query) => previews(((await bridge.searchCatalog(query)) || {}).tracks)
+        : null,
+      plugin:
+        plugin && bridge.pluginSearch
+          ? async (query) => {
+              const result = await bridge.pluginSearch(plugin.id, query);
+              return (Array.isArray(result && result.results) ? result.results : [])
+                .map((item) => (item && item.id ? pluginEntry(plugin, item) : null))
+                .filter(Boolean);
+            }
+          : null,
+      artistTop: bridge.artistPage ? async (name) => previews(((await bridge.artistPage({ name })) || {}).top) : null,
+    };
+  }
+
+  // Rows without a replacement module (never expected) keep the old result.
+  function assembleImport(rows, selected) {
+    const S = similarApi();
+    if (S) return S.assemble(rows, selected);
+    return {
+      entries: rows.filter((row) => row.entry).map((row) => row.entry),
+      missing: rows.filter((row) => !row.entry).map((row) => ({ title: row.track.title || 'Unbekannt', artist: row.track.artist || '' })),
+      replaced: [],
+    };
+  }
+
+  function similarSummaryHtml(rows, selected) {
+    const S = similarApi();
+    const sum = S ? S.summary(rows, selected) : { found: 0, similar: 0, missing: 0 };
+    return [
+      `<span class="similar-count found" data-count="${sum.found}">${t('import.summaryFound', { count: sum.found })}</span>`,
+      `<span class="similar-count similar" data-count="${sum.similar}">${t('import.summarySimilar', { count: sum.similar })}</span>`,
+      `<span class="similar-count missing" data-count="${sum.missing}">${t('import.summaryMissing', { count: sum.missing })}</span>`,
+    ].join('<span class="similar-dot" aria-hidden="true">·</span>');
+  }
+
+  // Review list: original → suggestion, ticked by default, "Alle/Keine".
+  function similarReviewHtml(rows) {
+    const items = rows
+      .map((row, index) => {
+        if (!row || row.entry || !row.similar || !row.similar.entry) return '';
+        const to = row.similar.entry;
+        const from = row.track || {};
+        const meta = [to.artist, to.duration ? fmtTime(to.duration) : '', to.sourceLabel].filter(Boolean).join(' · ');
+        return `
+          <label class="similar-row">
+            <input type="checkbox" data-similar-index="${index}" checked />
+            <span class="similar-from">
+              <small>${t('import.similarOriginal')}</small>
+              <span>${esc(from.title || '')}</span>
+              <small>${esc(from.artist || '')}</small>
+            </span>
+            <span class="similar-arrow" aria-hidden="true">→</span>
+            <span class="extend-art">${to.artwork ? `<img src="${esc(to.artwork)}" alt="" loading="lazy" />` : ICONS.note}</span>
+            <span class="extend-meta">
+              <strong>${esc(to.title)}</strong>
+              <small>${esc(meta)}</small>
+              <small class="similar-reason">${esc(t(SIMILAR_REASON_KEYS[row.similar.reason] || 'import.reason.artist'))}</small>
+            </span>
+            <span class="similar-badge">${t('import.similarBadge')}</span>
+          </label>`;
+      })
+      .join('');
+    return `
+      <div class="similar-review">
+        <p class="similar-summary" data-similar-summary>${similarSummaryHtml(rows)}</p>
+        <p class="muted small">${t('import.similarIntro')}</p>
+        <div class="extend-toolbar">
+          <span>${t('import.similarListLabel')}</span>
+          <span class="extend-links">
+            <button type="button" class="link-btn" data-similar-all>${t('common.all')}</button>
+            <button type="button" class="link-btn" data-similar-none>${t('playlist.none')}</button>
+          </span>
+        </div>
+        <div class="extend-list similar-list">${items}</div>
+        <p class="extend-note">${t('import.similarMissingNote')}</p>
+      </div>`;
+  }
+
+  // Wires "Alle/Keine" and the live counters; returns a reader for the ticked rows.
+  function wireSimilarReview(scope, rows, onCount = () => {}) {
+    const boxes = () => Array.from(scope.querySelectorAll('[data-similar-index]'));
+    const selected = () => new Set(boxes().filter((box) => box.checked).map((box) => Number(box.dataset.similarIndex)));
+    const update = () => {
+      const chosen = selected();
+      const summary = scope.querySelector('[data-similar-summary]');
+      if (summary) summary.innerHTML = similarSummaryHtml(rows, chosen);
+      boxes().forEach((box) => box.closest('.similar-row')?.classList.toggle('off', !box.checked));
+      onCount(assembleImport(rows, chosen).entries.length);
+    };
+    const setAll = (value) => (event) => {
+      event.preventDefault();
+      boxes().forEach((box) => {
+        box.checked = value;
+      });
+      update();
+    };
+    scope.querySelector('[data-similar-all]')?.addEventListener('click', setAll(true));
+    scope.querySelector('[data-similar-none]')?.addEventListener('click', setAll(false));
+    boxes().forEach((box) => box.addEventListener('change', update));
+    update();
+    return selected;
+  }
+
+  // The review as its own dialog (shared playlists). null = cancelled.
+  function chooseSimilarTracks(rows, name) {
+    const promise = openDialog({
+      title: t('import.reviewTitle', { name }),
+      html: similarReviewHtml(rows),
+      input: false,
+      confirm: t('import.createPlaylist', { count: 0 }),
+      className: 'extend-dialog similar-dialog',
+    });
+    const ok = $('#dialog-ok');
+    const read = wireSimilarReview($('#dialog-text'), rows, (count) => {
+      ok.textContent = t('import.createPlaylist', { count });
+    });
+    return promise.then((accepted) => (accepted ? read() : null));
+  }
+
+  /**
+   * Spotify link / CSV / JSON: match every title with a public preview, then
+   * (with `options.review`) look for similar titles and let the user choose.
+   * options: { review(rows) → Set|null, match(batch), sources } – the last
+   * two only for the smoke test.
+   */
+  async function importSpotifyPlaylist(data, cancelled = () => false, onProgress = () => {}, options = {}) {
     const sourceTracks = Array.isArray(data && data.tracks) ? data.tracks.slice(0, 2000) : [];
-    const entries = [];
-    const missing = [];
+    const match = typeof options.match === 'function' ? options.match : (batch) => bridge.playlistMatch(batch);
+    const rows = [];
+    let found = 0;
     let processed = 0;
     for (let offset = 0; offset < sourceTracks.length; offset += 10) {
       if (cancelled()) return { cancelled: true };
       const batch = sourceTracks.slice(offset, offset + 10);
-      const result = await bridge.playlistMatch(batch);
+      const result = await match(batch);
       const matches = Array.isArray(result && result.matches) ? result.matches : [];
       batch.forEach((track, index) => {
-        const match = matches[index];
-        if (match && match.preview) entries.push(previewEntry(match));
-        else missing.push({ title: String(track.title || 'Unbekannt'), artist: String(track.artist || '') });
+        const hit = matches[index];
+        const entry = hit && hit.preview ? previewEntry(hit) : null;
+        if (entry) found += 1;
+        rows.push({
+          track: {
+            title: String((track && track.title) || ''),
+            artist: String((track && track.artist) || ''),
+            durationMs: Number(track && track.durationMs) || 0,
+          },
+          entry,
+        });
       });
       processed += batch.length;
-      onProgress({ found: entries.length, total: sourceTracks.length, processed });
+      onProgress({ phase: 'match', found, total: sourceTracks.length, processed });
     }
     if (cancelled()) return { cancelled: true };
 
+    const S = similarApi();
+    let selected = null;
+    if (S && typeof options.review === 'function' && rows.some(S.needsLookup)) {
+      onProgress({ phase: 'similar', done: 0, total: S.lookupTargets(rows).length, similar: 0 });
+      await S.findSimilar(rows, options.sources || similarSources(), {
+        cancelled,
+        onProgress: (stats) => onProgress(Object.assign({ phase: 'similar' }, stats)),
+      });
+      if (cancelled()) return { cancelled: true };
+      if (rows.some((row) => row.similar)) {
+        selected = await options.review(rows);
+        if (!selected || cancelled()) return { cancelled: true };
+      }
+    }
+
+    const built = assembleImport(rows, selected);
     const name = uniquePlaylistName(data && data.name, 'Spotify-Playlist');
     const playlist = createPlaylist(name);
-    if (entries.length) addToPlaylist(playlist.id, entries);
+    if (built.entries.length) addToPlaylist(playlist.id, built.entries);
     return {
       playlistId: playlist.id,
       name: playlist.name,
       requested: sourceTracks.length,
       imported: playlist.items.length,
-      missing,
+      similar: built.replaced.length,
+      replaced: built.replaced,
+      missing: built.missing,
       limited: Boolean(data && data.limited),
       limitMessage: String((data && data.limitMessage) || ''),
     };
@@ -2044,6 +2218,17 @@
   }
 
   function spotifyImportProgressHtml(progress) {
+    if (progress.phase === 'similar') {
+      const total = Number(progress.total) || 0;
+      const done = Number(progress.done) || 0;
+      return `<p class="spotify-progress-head">${t('import.similarSearching')}</p>
+        <small class="muted">${t('import.similarProgress', {
+          done: esc(done),
+          total: esc(total),
+          similar: esc(Number(progress.similar) || 0),
+        })}</small>
+        <div class="spotify-progress"><i style="width:${total ? Math.round((done / total) * 100) : 0}%"></i></div>`;
+    }
     return `<p class="spotify-progress-head">${t('import.progressFound', {
       found: esc(progress.found),
       total: esc(progress.total),
@@ -2055,11 +2240,14 @@
       <div class="spotify-progress"><i style="width:${progress.total ? Math.round((progress.processed / progress.total) * 100) : 0}%"></i></div>`;
   }
 
-  function openPlaylistImportDialog() {
+  // options.smoke: { playlists, match, sources } – starts right away with
+  // stand-in lookups (smoke test only, no network).
+  function openPlaylistImportDialog(options = {}) {
     if (!bridge.isElectron) {
       toast(t('import.desktopOnly'));
       return;
     }
+    const smoke = options && options.smoke && Array.isArray(options.smoke.playlists) ? options.smoke : null;
     const root = $('#dialog');
     const form = $('#dialog-form');
     const field = $('#dialog-input');
@@ -2069,11 +2257,17 @@
     let cancelled = false;
     let done = false;
     let generation = 0;
+    let pendingReview = null;
 
     const finish = () => {
       if (done) return;
       done = true;
       generation += 1;
+      if (pendingReview) {
+        const review = pendingReview;
+        pendingReview = null;
+        review.resolve(null);
+      }
       root.hidden = true;
       field.hidden = false;
       ok.hidden = false;
@@ -2119,12 +2313,18 @@
 
     const showResult = (results) => {
       const allMissing = results.flatMap((result) => result.missing || []);
+      const replacedList = (result) => (result.replaced || [])
+        .map((row) => `<li>${esc(row.from.title)}${row.from.artist ? ` · ${esc(row.from.artist)}` : ''} → <span class="similar-badge">${t('import.similarBadge')}</span> ${esc(row.to.title)}${row.to.artist ? ` · ${esc(row.to.artist)}` : ''}</li>`)
+        .join('');
       const reports = results.map((result) => `
         <section class="spotify-import-result">
           <strong>${esc(result.name)}</strong>
-          <p>${t('import.transferredOf', { imported: esc(result.imported), requested: esc(result.requested) })}</p>
+          <p>${t('import.transferredOf', { imported: esc(result.imported), requested: esc(result.requested) })}${
+            result.similar ? ` · ${t('import.similarCount', { count: esc(result.similar) })}` : ''
+          }</p>
           ${result.limited ? `<p class="muted small">${esc(result.limitMessage || t('import.limited'))}</p>` : ''}
-          ${result.missing.length ? `<details><summary>${t('import.missingCount', { count: result.missing.length })}</summary><ul>${result.missing.map((track) => `<li>${esc(track.title)}${track.artist ? ` · ${esc(track.artist)}` : ''}</li>`).join('')}</ul></details>` : ''}
+          ${result.similar ? `<details class="similar-replaced"><summary>${t('import.replacedCount', { count: result.similar })}</summary><ul>${replacedList(result)}</ul></details>` : ''}
+          ${result.missing.length ? `<details class="similar-missing"><summary>${t('import.missingCount', { count: result.missing.length })}</summary><ul>${result.missing.map((track) => `<li>${esc(track.title)}${track.artist ? ` · ${esc(track.artist)}` : ''}${track.skipped ? ` <small class="muted">(${t('import.untickedMark')})</small>` : ''}</li>`).join('')}</ul></details>` : ''}
         </section>`).join('');
       setView(t('import.doneTitle'), `${reports}
         ${allMissing.length ? `<button class="btn ghost small" data-spotify-action="copy-missing">${t('import.copy')}</button>` : ''}
@@ -2162,6 +2362,21 @@
         <button class="btn primary small" data-spotify-action="done">${t('import.done')}</button>`);
     };
 
+    // Review step: "X gefunden · Y ähnlich · Z fehlen", resolves with the ticked rows.
+    const reviewSimilar = (data, rows, token) => new Promise((resolve) => {
+      if (done || cancelled || token !== generation) {
+        resolve(null);
+        return;
+      }
+      setView(t('import.reviewTitle', { name: data.name }), `${similarReviewHtml(rows)}
+        <button class="btn primary small" data-spotify-action="similar-create">${t('import.createPlaylist', { count: 0 })}</button>`, t('common.cancel'));
+      const create = textEl.querySelector('[data-spotify-action="similar-create"]');
+      const read = wireSimilarReview(textEl, rows, (count) => {
+        if (create) create.textContent = t('import.createPlaylist', { count });
+      });
+      pendingReview = { resolve, read };
+    });
+
     const startImport = async (playlists, token) => {
       cancelled = false;
       const results = [];
@@ -2177,6 +2392,10 @@
             progress = next;
             const box = textEl.querySelector('.spotify-progress-box');
             if (box && !done && !cancelled && token === generation) box.innerHTML = spotifyImportProgressHtml(progress);
+          }, {
+            review: (rows) => reviewSimilar(data, rows, token),
+            match: smoke && smoke.match,
+            sources: smoke && smoke.sources,
           });
         } catch (error) {
           if (!done && !cancelled && token === generation) showError(error && error.message || t('import.deezerFailed'));
@@ -2254,6 +2473,11 @@
       else if (action === 'file') loadFile();
       else if (action === 'back') showStart();
       else if (action === 'done') finish();
+      else if (action === 'similar-create') {
+        const review = pendingReview;
+        pendingReview = null;
+        if (review) review.resolve(review.read());
+      }
       else if (action === 'copy-missing') {
         bridge.copyText(textEl._spotifyMissingText || '').then((ok) => toast(ok ? t('import.copiedMissing') : t('import.copyFailed')));
       } else if (action === 'selected') {
@@ -2288,6 +2512,7 @@
     cancel.addEventListener('click', onCancel);
     root.addEventListener('mousedown', onBackdrop);
     document.addEventListener('keydown', onKey, true);
+    if (smoke) startImport(smoke.playlists, ++generation);
   }
 
   function positionMenu(menu, anchor) {
@@ -2630,6 +2855,13 @@
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && $('#sidebar').classList.contains('open')) closeNavDrawer();
     });
+    $$('.topbar-icon[data-top-view]').forEach((button) => {
+      button.addEventListener('click', () => {
+        if (button.dataset.topView === 'friends') openFriendsView();
+        else showView(button.dataset.topView);
+      });
+    });
+    $('#btn-top-discord').addEventListener('click', () => toggleTopDiscord());
     $('#btn-top-queue').addEventListener('click', () => toggleQueuePanel());
     $('#btn-top-notice').addEventListener('click', () => showUpdateNotice());
     $('#btn-top-theme').addEventListener('click', () => openSettings('look'));
@@ -3499,8 +3731,10 @@
               <h2>${t('home.recentTitle')}</h2>
               <span class="muted small">${t('home.recentSub')}</span>
             </div>
-            <button class="btn ghost small" data-home-action="open-history">${t('home.openHistory')}</button>
-            <button class="btn ghost small" data-home-action="play-recent">${ICONS.play} ${t('home.playRecent')}</button>
+            <div class="home-section-actions">
+              <button class="btn ghost small" data-home-action="open-history">${t('home.openHistory')}</button>
+              <button class="btn ghost small" data-home-action="play-recent">${ICONS.play} ${t('home.playRecent')}</button>
+            </div>
           </div>
           <div id="home-recent" class="charts-row"></div>
         </section>
@@ -5381,7 +5615,7 @@
       <div class="page">
         <div class="page-head">
           <div>
-            <div class="eyebrow">Unified Search</div>
+            <div class="eyebrow">${t('search.eyebrow')}</div>
             <h2>${term ? t('search.title', { term: esc(term) }) : t('search.titleIdle')}</h2>
             <p>
               ${
@@ -7128,6 +7362,13 @@
    * ---------------------------------------------------------------- */
 
   const WHATS_NEW = {
+    '2.7.0': [
+      'Vier neue Motion-Songtexte: Filmstreifen (Perforation, Countdown-Vorspann, Filmkorn und deine Bilder in den Seitenzellen), Kassette (drehende Spulen, handbeschriebenes Einlegeblatt, Zählwerk), Polaroid (Sofortfoto aus deinem Bilderordner mit Beschriftung) und VHS (Tracking-Band, Zeitstempel, Farbsaum, PLAY/PAUSE). Damit gibt es 27 Stile.',
+      'Weltraum, Platte und Party sind lebendiger: Sterne in drei Tiefen mit Hyperspace-Strichen, eine Platte mit Katalognummer, Tracklist und Tonarm, der bei Pause hochgeht, und Luftschlangen und Ballons auf der Party.',
+      'Obere Leiste: Freunde, Cutter-Modus (Schere) und Discord-Status liegen jetzt direkt neben der Warteschlange. Das Discord-Symbol zeigt, ob die Rich Presence läuft, und schaltet sie mit einem Klick.',
+      'Auf dem Handy aufgeräumt (Web-App): Der Vollbild-Player passt auf einen Bildschirm, Visualizer-Stile liegen hinter einem Knopf, die Songtext-Werkzeuge in einer Zeile, Startseite und Einstellungen sind ruhiger. Leere Abschnitte auf der Startseite verschwinden überall ganz.',
+      'Playlists übertragen ohne Lücken: Titel ohne Vorschau bekommen einen ähnlichen Ersatz vom selben Artist – eine andere Fassung oder einen seiner bekannten Titel. Vor dem Anlegen siehst du „X gefunden · Y ähnlich · Z fehlen“ und wählst ab, was nicht passt. Gilt für Spotify-Links, CSV/JSON-Dateien und geteilte Playlists.',
+    ],
     '2.6.3': [
       'Drei neue Motion-Songtexte: Weltraum (Sternenströme, Planet am Horizont, Wörter schießen aus der Tiefe), Platte (drehende Vinyl-Scheibe mit Tonarm, der Text als Track-Liste auf dem Cover) und Party (Konfetti rieselt, die Wörter hüpfen mit federndem Schwung).',
       'Eigene Bilder hinter dem Songtext: bis zu acht Ordner – auch mit Unterordnern –, Bildwechsel pro Zeile, Frame oder alle 5/10/30 Sekunden, Zufall, Überblenden, Abdunkeln, Unschärfe und langsamer Zoom. Die Bilder bleiben lokal, Pfade stehen nicht im Backup. Auch in der Web-App und auf Android.',
@@ -7442,6 +7683,13 @@
   // part of the app (2.0.0). Older entries fall back to German – they describe
   // versions that only ever existed in German.
   const WHATS_NEW_EN = {
+    '2.7.0': [
+      'Four new motion lyric styles: Film strip (perforation, countdown leader, film grain and your own pictures in the side frames), Cassette (spinning reels, handwritten J-card, tape counter), Polaroid (an instant photo from your picture folder with a caption) and VHS (tracking band, timestamp, colour fringing, PLAY/PAUSE). That makes 27 styles.',
+      'Space, Vinyl and Party come more alive: stars in three layers with hyperspace streaks, a record with catalogue number, track list and a tonearm that lifts on pause, plus streamers and balloons at the party.',
+      'Top bar: Friends, Cutter mode (scissors) and Discord status now sit right next to the queue. The Discord icon shows whether Rich Presence is running and toggles it with one click.',
+      'Tidier on phones (web app): the full-screen player fits on one screen, visualizer styles sit behind a button, the lyrics tools in a single row, and home and settings are calmer. Empty home sections now disappear completely everywhere.',
+      'Playlist transfers without gaps: tracks without a preview get a similar replacement by the same artist – another version or one of their well-known tracks. Before the playlist is created you see “X found · Y similar · Z missing” and untick anything that doesn’t fit. Works for Spotify links, CSV/JSON files and shared playlists.',
+    ],
     '2.6.3': [
       'Three new motion lyric styles: Space (streams of stars, a planet on the horizon, words shooting out of the depth), Vinyl (a spinning record with a tonearm, the words as a track listing on the sleeve) and Party (falling confetti, words bouncing in with a spring).',
       'Your own pictures behind the lyrics: up to eight folders – subfolders included –, picture changes per line, frame or every 5/10/30 seconds, shuffle, crossfade, dimming, blur and a slow zoom. The pictures stay local, their paths are not part of the backup. Also in the web app and on Android.',
@@ -8906,11 +9154,15 @@
     ['warp', 'Weltraum'],
     ['vinyl', 'Platte'],
     ['confetti', 'Party'],
+    ['film', 'Filmstreifen'],
+    ['tape', 'Kassette'],
+    ['polaroid', 'Polaroid'],
+    ['vhs', 'VHS'],
   ];
   // Effects that show one big line instead of the scrolling list.
-  const BIG_EFFECTS = ['kinetic', 'wave', 'typer', 'zoom', 'lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti'];
+  const BIG_EFFECTS = ['kinetic', 'wave', 'typer', 'zoom', 'lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs'];
   // Motion styles (lyric-stage.js): fill the whole fullscreen player.
-  const MOTION_EFFECTS = ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti'];
+  const MOTION_EFFECTS = ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs'];
 
   function lyricsEffect() {
     return LYRIC_EFFECTS.some(([id]) => id === state.settings.lyricsEffect) ? state.settings.lyricsEffect : 'pop';
@@ -9086,6 +9338,10 @@
     warp: 'Space',
     vinyl: 'Vinyl',
     confetti: 'Party',
+    film: 'Film strip',
+    tape: 'Cassette',
+    polaroid: 'Polaroid',
+    vhs: 'VHS',
   };
 
   function lyricEffectLabel(id) {
@@ -11330,6 +11586,8 @@
       if (!ok) return null;
     }
     toast(t('share.importing', { name: data.name }));
+    // options.find/options.sources: stand-ins for the smoke test.
+    const find = typeof options.find === 'function' ? options.find : findSharedEntry;
     const found = new Array(data.tracks.length).fill(null);
     let next = 0;
     let done = 0;
@@ -11337,7 +11595,7 @@
       while (next < data.tracks.length) {
         const index = next;
         next += 1;
-        found[index] = await findSharedEntry(data.tracks[index]);
+        found[index] = await find(data.tracks[index]);
         done += 1;
         if (done % 10 === 0 && done < data.tracks.length) {
           toast(t('share.progress', { done, total: data.tracks.length }));
@@ -11345,16 +11603,39 @@
       }
     };
     await Promise.all([worker(), worker(), worker()]);
-    const entries = found.filter(Boolean);
+
+    // Similar titles for what was not found – only when someone can choose
+    // (a deep link asks first; `confirm: true` callers opt in with `similar`).
+    const rows = data.tracks.map((track, index) => ({
+      track: { title: String((track && track.title) || ''), artist: String((track && track.artist) || '') },
+      entry: found[index] || null,
+    }));
+    const S = similarApi();
+    let selected = null;
+    const wantsSimilar = options.similar === true || (!options.confirm && options.similar !== false);
+    if (S && wantsSimilar && rows.some(S.needsLookup)) {
+      toast(t('import.similarSearching'));
+      await S.findSimilar(rows, options.sources || similarSources());
+      if (rows.some((row) => row.similar)) {
+        selected = await chooseSimilarTracks(rows, data.name);
+        if (!selected) return null;
+      }
+    }
+    const built = assembleImport(rows, selected);
+    const entries = built.entries;
     if (!entries.length) {
       toast(t('share.noneFound'));
-      return { id: null, count: 0, total: data.tracks.length };
+      return { id: null, count: 0, total: data.tracks.length, similar: 0 };
     }
     const playlist = createPlaylist(uniquePlaylistName(data.name, t('share.defaultName')));
     addToPlaylist(playlist.id, entries, { quiet: true });
     openPlaylist(playlist.id);
-    toast(t('share.imported', { name: playlist.name, found: entries.length, total: data.tracks.length }));
-    return { id: playlist.id, count: entries.length, total: data.tracks.length };
+    toast(
+      built.replaced.length
+        ? t('share.importedSimilar', { name: playlist.name, found: entries.length, total: data.tracks.length, similar: built.replaced.length })
+        : t('share.imported', { name: playlist.name, found: entries.length, total: data.tracks.length })
+    );
+    return { id: playlist.id, count: entries.length, total: data.tracks.length, similar: built.replaced.length };
   }
 
   /* --- Social (Weg B): friends, "hört gerade", reactions -------------------- *
@@ -12158,6 +12439,9 @@
     // Until a Social server is live (none built in, none entered) "Freunde"
     // stays out of the sidebar – the view itself still works once one is set.
     if (nav) nav.hidden = !socialAvailable() || !(socialRt.info && socialRt.info.server);
+    // Symbol in der oberen Leiste folgt dem Seitenleisten-Eintrag.
+    const top = $('#btn-top-friends');
+    if (top) top.hidden = nav ? nav.hidden : true;
     const count = $('#friends-count');
     if (!count) return;
     const live = socialLocal.enabled ? SOC.listening(socialRt.friends, Date.now(), socialRt.skew).length : 0;
@@ -12165,6 +12449,12 @@
     count.textContent = badge.text;
     count.title = badge.title;
     count.classList.toggle('requests', badge.kind === 'requests');
+    const topCount = $('#top-friends-count');
+    if (topCount) {
+      topCount.textContent = badge.text;
+      topCount.title = badge.title;
+      topCount.classList.toggle('requests', badge.kind === 'requests');
+    }
   }
 
   function socialAvatar(person, status) {
@@ -19261,6 +19551,7 @@
       /* keep defaults */
     }
     renderSettings();
+    updateTopDiscord();
   }
 
   async function saveDiscord(patch) {
@@ -19270,7 +19561,48 @@
       toast(error.message);
     }
     renderSettings();
+    updateTopDiscord();
     pushPresence(true);
+  }
+
+  // Discord-Symbol in der oberen Leiste: zeigt den Status und schaltet die
+  // Rich Presence an/aus. Ohne Anwendungs-ID führt es zu den Einstellungen.
+  function discordStatusText() {
+    const { config, status } = state.discord;
+    if (!config.enabled) return t('dc.statusOff');
+    if (status && status.connected) {
+      return status.user ? t('dc.statusConnectedAs', { user: status.user }) : t('dc.statusConnected');
+    }
+    if (status && status.error) return String(status.error);
+    return t('dc.statusConnecting');
+  }
+
+  function updateTopDiscord() {
+    const button = $('#btn-top-discord');
+    if (!button || !state.discord || !state.discord.config) return;
+    const { config, status } = state.discord;
+    const on = Boolean(config.enabled);
+    const connected = on && Boolean(status && status.connected);
+    button.classList.toggle('on', on);
+    button.classList.toggle('connected', connected);
+    button.classList.toggle('error', on && !connected && Boolean(status && status.error));
+    button.setAttribute('aria-pressed', on ? 'true' : 'false');
+    const label = `${t('topbar.discord')}: ${discordStatusText()}`;
+    button.title = label;
+    button.setAttribute('aria-label', label);
+  }
+
+  function toggleTopDiscord() {
+    const config = (state.discord && state.discord.config) || {};
+    if (!config.clientId) {
+      openSettings('connections');
+      const panel = $('#discord-panel');
+      if (panel) panel.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      toast(t('topbar.discordSetup'));
+      return;
+    }
+    const enabled = !config.enabled;
+    saveDiscord({ enabled }).then(() => toast(t(enabled ? 'topbar.discordOn' : 'topbar.discordOff')));
   }
 
   function discordStatusHtml() {
@@ -20323,7 +20655,7 @@ ${updatePanel()}
           ${autoBackup.status ? `<p class="muted small">${esc(autoBackup.status)}</p>` : ''}
         </div>
 
-        <div class="panel">
+        <div class="panel" id="service-data-panel">
           <h3>${t('sys.serviceData')}</h3>
           <p>${t('sys.serviceDataText')}</p>
           <div class="chips">
@@ -20366,6 +20698,9 @@ ${updatePanel()}
     });
     $$('#topnav [data-view]').forEach((button) => {
       button.classList.toggle('active', button.dataset.view === name);
+    });
+    $$('.topbar-icon[data-top-view]').forEach((button) => {
+      button.classList.toggle('active', button.dataset.topView === name);
     });
     closeNavDrawer();
 
@@ -22601,6 +22936,12 @@ ${updatePanel()}
         guardExtra('vizStyle', id, `Visualizer-Stil „${style.textContent.trim()}“`).then((ok) => {
           if (ok) setVisualizerStyle(id);
         });
+        // Handy: die aufgeklappte Stil-Leiste nach der Wahl wieder schließen.
+        if (fullscreen.classList.contains('fs-styles-open')) {
+          fullscreen.classList.remove('fs-styles-open');
+          const toggle = $('#fs-styles-toggle');
+          if (toggle) toggle.setAttribute('aria-expanded', 'false');
+        }
         return;
       }
 
@@ -22619,6 +22960,14 @@ ${updatePanel()}
           setVinyl(!state.settings.vinyl);
           act.blur();
           return;
+        case 'styles': {
+          // Handy: die Visualizer-Stile liegen hinter einem Knopf statt
+          // dauerhaft zwei Reihen der Kopfzeile zu belegen.
+          const open = $('#fullscreen').classList.toggle('fs-styles-open');
+          act.setAttribute('aria-expanded', open ? 'true' : 'false');
+          act.blur();
+          return;
+        }
         case 'play':
           $('#btn-play').click();
           return;
@@ -22944,6 +23293,7 @@ ${updatePanel()}
     bridge.onDiscordStatus((status) => {
       state.discord.status = status || {};
       renderDiscordStatus();
+      updateTopDiscord();
     });
     loadDiscord();
 
@@ -23250,6 +23600,124 @@ ${updatePanel()}
       } catch (error) {
         return { imported: 0, requested: sample.tracks.length, created: false, deleted: true, error: String(error && error.message || error) };
       }
+    },
+    // Similar titles (import + shared link) with stand-in lookups: the review
+    // lists "ähnlich" rows, an unticked one never lands in the playlist.
+    importSimilarSmoke: async () => {
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const waitFor = async (test, tries = 80) => {
+        for (let i = 0; i < tries; i += 1) {
+          const value = test();
+          if (value) return value;
+          await wait(100);
+        }
+        return null;
+      };
+      const fake = (n, title, artist) => ({
+        id: `deezer:${9100000 + n}`,
+        source: 'deezer',
+        title,
+        artist,
+        preview: 'https://cdnt-preview.dzcdn.net/smoke-similar.mp3',
+        duration: 200,
+      });
+      const sources = {
+        catalog: async (query) =>
+          query === 'Smoke Band Lost Song'
+            ? [previewEntry(fake(9, 'Lost Song', 'Other Artist')), previewEntry(fake(2, 'Lost Song (Live)', 'Smoke Band'))]
+            : [],
+        artistTop: async (name) =>
+          name === 'Smoke Band'
+            ? [previewEntry(fake(1, 'Found One', 'Smoke Band')), previewEntry(fake(3, 'Smoke Hit', 'Smoke Band'))]
+            : [previewEntry(fake(8, 'Foreign Hit', 'Someone Else'))],
+      };
+      const counts = () =>
+        Object.fromEntries(
+          Array.from(document.querySelectorAll('#dialog-text [data-similar-summary] .similar-count')).map((el) => [
+            el.classList.contains('found') ? 'found' : el.classList.contains('similar') ? 'similar' : 'missing',
+            Number(el.dataset.count),
+          ])
+        );
+      const untick = (title) => {
+        const box = Array.from(document.querySelectorAll('#dialog-text [data-similar-index]')).find((input) =>
+          input.closest('.similar-row').textContent.includes(title)
+        );
+        if (!box) return false;
+        box.checked = false;
+        box.dispatchEvent(new Event('change', { bubbles: true }));
+        return true;
+      };
+      const dropPlaylists = (name) => {
+        state.collection.playlists = state.collection.playlists.filter((item) => !item.name.startsWith(name));
+        onCollectionChanged({ playlists: true });
+      };
+      const out = {};
+      try {
+        // 1) Playlist import dialog (Spotify link / file path).
+        const name = 'Smoke Ähnlich';
+        dropPlaylists(name);
+        openPlaylistImportDialog({
+          smoke: {
+            playlists: [
+              {
+                name,
+                tracks: [
+                  { title: 'Found One', artist: 'Smoke Band' },
+                  { title: 'Lost Song (feat. Guest) - Remastered', artist: 'Smoke Band' },
+                  { title: 'Rare B-Side', artist: 'Smoke Band' },
+                  { title: 'Unknown Thing', artist: 'Nobody Here' },
+                ],
+              },
+            ],
+            match: async (batch) => ({ matches: batch.map((track) => (track.title === 'Found One' ? fake(1, 'Found One', 'Smoke Band') : null)) }),
+            sources,
+          },
+        });
+        out.rows = (await waitFor(() => document.querySelectorAll('#dialog-text [data-similar-index]').length)) || 0;
+        out.badges = document.querySelectorAll('#dialog-text .similar-row .similar-badge').length;
+        out.original = Array.from(document.querySelectorAll('#dialog-text .similar-from')).some((el) => el.textContent.includes('Lost Song (feat. Guest)'));
+        out.before = counts();
+        out.unticked = untick('Smoke Hit');
+        out.after = counts();
+        out.label = (document.querySelector('#dialog-text [data-spotify-action="similar-create"]') || {}).textContent || '';
+        document.querySelector('#dialog-text [data-spotify-action="similar-create"]')?.click();
+        await waitFor(() => document.querySelector('#dialog-text .spotify-import-result'));
+        const playlist = state.collection.playlists.find((item) => item.name === name);
+        out.titles = playlist ? playlist.items.map((entry) => entry.title) : [];
+        out.missingListed = Array.from(document.querySelectorAll('#dialog-text .similar-missing li')).map((li) => li.textContent.trim());
+        out.replacedListed = document.querySelectorAll('#dialog-text .similar-replaced li').length;
+        document.querySelector('#dialog-text [data-spotify-action="done"]')?.click();
+        out.closed = $('#dialog').hidden;
+        dropPlaylists(name);
+
+        // 2) Shared playlist link with the review as its own dialog.
+        const shareName = 'Smoke Ähnlich geteilt';
+        dropPlaylists(shareName);
+        const encoded = await window.CMShare.encodePlaylist(shareName, [
+          previewEntry(fake(1, 'Found One', 'Smoke Band')),
+          previewEntry(fake(4, 'Lost Song', 'Smoke Band')),
+          previewEntry(fake(5, 'Gone Track', 'Smoke Band')),
+        ]);
+        const running = importPlaylistLink(encoded.code, {
+          confirm: true,
+          similar: true,
+          find: async (ref) => (ref.id === String(9100001) ? previewEntry(fake(1, 'Found One', 'Smoke Band')) : null),
+          sources,
+        });
+        out.sharedRows = (await waitFor(() => document.querySelectorAll('#dialog-text [data-similar-index]').length)) || 0;
+        out.sharedUnticked = untick('Smoke Hit');
+        out.sharedLabel = $('#dialog-ok').textContent;
+        $('#dialog-ok').click();
+        const shared = await running;
+        const sharedList = shared && shared.id ? playlistById(shared.id) : null;
+        out.sharedTitles = sharedList ? sharedList.items.map((entry) => entry.title) : [];
+        out.sharedSimilar = shared ? shared.similar : -1;
+        dropPlaylists(shareName);
+        showView('home');
+      } catch (error) {
+        out.error = String((error && error.message) || error);
+      }
+      return out;
     },
     addToPlaylistAt: (id, key, index) => addToPlaylist(id, [entryAt(key, index)].filter(Boolean)),
     movePlaylistItem,
@@ -23560,6 +24028,14 @@ ${updatePanel()}
         });
         out.fps = {};
         for (const style of MOTION_EFFECTS) {
+          // The DOM fullscreen request can be denied in the smoke window and
+          // its `fullscreenchange` closes the player mid-loop. Re-open it so
+          // every style is measured on a visible, full-size stage.
+          if (!state.fullscreen || $('#fullscreen').hidden) {
+            state.fullscreen = false;
+            openFullscreen();
+            $('#fullscreen').hidden = false;
+          }
           state.settings.lyricsEffect = style;
           renderLyrics();
           showLyricLine(1, true);
@@ -23684,7 +24160,11 @@ ${updatePanel()}
           error: null,
           index: -1,
         });
-        if (!state.fullscreen) openFullscreen();
+        if (!state.fullscreen || $('#fullscreen').hidden) {
+          state.fullscreen = false;
+          openFullscreen();
+          $('#fullscreen').hidden = false;
+        }
         renderLyrics();
         await wait(350);
         openLyricPicker();
@@ -23756,7 +24236,11 @@ ${updatePanel()}
           error: null,
           index: -1,
         });
-        if (!state.fullscreen) openFullscreen();
+        if (!state.fullscreen || $('#fullscreen').hidden) {
+          state.fullscreen = false;
+          openFullscreen();
+          $('#fullscreen').hidden = false;
+        }
         renderLyrics();
         await wait(180);
         openLyricPicker();
@@ -23884,7 +24368,11 @@ ${updatePanel()}
           error: null,
           index: -1,
         });
-        if (!state.fullscreen) openFullscreen();
+        if (!state.fullscreen || $('#fullscreen').hidden) {
+          state.fullscreen = false;
+          openFullscreen();
+          $('#fullscreen').hidden = false;
+        }
         renderLyrics();
         showLyricLine(0, true);
         await wait(150);

@@ -17,6 +17,22 @@ const fs = require('fs');
 
 const ROOT = path.join(__dirname, '..');
 const STYLE = process.env.CM_LYRIC_STYLE || 'inferno';
+// Names and sample lines per style: the tape label, the polaroid caption and
+// the VHS OSD read them too.
+const STYLE_TEXT = {
+  film: 'Set the night on fire',
+  tape: 'Set the night on fire',
+  polaroid: 'Set my heart on fire',
+  vhs: 'Set the night on fire',
+};
+const STYLE_TITLE = {
+  film: 'Filmstreifen',
+  tape: 'Kassette',
+  polaroid: 'Polaroid',
+  vhs: 'VHS',
+};
+const SAMPLE = STYLE_TEXT[STYLE] || 'Burn the night';
+const TITLE = STYLE_TITLE[STYLE] || 'CleanMusic';
 // Some styles finish their word animations late (delays up to 2.4 s); give a
 // caller the option to wait longer before the shot.
 const SETTLE = Math.max(300, Number(process.env.CM_LYRIC_WAIT) || 900);
@@ -27,7 +43,7 @@ const SHOTS = [
     file: `${STYLE}.png`,
     width: 640,
     height: 360,
-    query: { text: 'Burn the night', next: 'Lightning in my veins', at: 2.1 },
+    query: { text: SAMPLE, next: 'Lightning in my veins', at: 2.1 },
   },
   {
     dir: 'docs/images/lyrics',
@@ -64,7 +80,7 @@ app.whenReady().then(async () => {
     win.setContentSize(shot.width, shot.height);
     try {
       await win.loadFile(path.join(ROOT, 'tools', 'lyric-preview.html'), {
-        query: Object.assign({ style: STYLE, title: 'Inferno' }, shot.query),
+        query: Object.assign({ style: STYLE, title: TITLE }, shot.query),
       });
       // Fonts first (refit runs on load), then a settled frame.
       await win.webContents.executeJavaScript('document.fonts ? document.fonts.ready.then(() => window.CMLyricStage.refit()) : null');

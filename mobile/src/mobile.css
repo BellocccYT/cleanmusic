@@ -223,8 +223,48 @@ html[data-mobile] .m-sheet-close {
   line-height: 1;
 }
 
+/* Einstellungen und Unterstützen ans Ende des Blatts – oben steht, was man
+   täglich braucht (Bibliothek, Playlists). */
 html[data-mobile] #sidebar .sidebar-footer {
-  order: -1;
+  order: 20;
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-soft);
+}
+
+/* Freunde/Social gibt es auf dem Handy (noch) nicht. */
+html[data-mobile] #nav-friends {
+  display: none !important;
+}
+
+/* Neu anlegen: drei kompakte Kacheln statt drei voller Zeilen. */
+html[data-mobile] #sidebar .nav-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 6px 0;
+  padding: 0;
+  border: 0;
+}
+
+html[data-mobile] #sidebar .nav-actions .nav-item {
+  min-height: 64px;
+  padding: 8px 4px;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  font-size: 12px;
+  text-align: center;
+  white-space: normal;
+  border-radius: 12px;
+  background: rgba(var(--tint), 0.05);
+  box-shadow: inset 0 0 0 1px var(--border-soft);
+}
+
+html[data-mobile] #sidebar .nav-actions .nav-item .svc-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
 }
 
 html[data-mobile] #sidebar .nav-group,
@@ -491,7 +531,7 @@ html[data-mobile] .fs-main {
   align-items: center;
   justify-content: flex-start;
   gap: 16px;
-  padding: calc(152px + var(--safe-top)) 16px calc(24px + var(--safe-bottom));
+  padding: calc(76px + var(--safe-top)) 16px calc(24px + var(--safe-bottom));
   overflow-x: hidden;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
@@ -569,6 +609,20 @@ html[data-mobile] .fs-volume {
   display: none;
 }
 
+/* Reihenfolge wie in Musik-Apps: erst Titel, Fortschritt und Steuerung,
+   darunter der Songtext. Vorher stand der Songtext samt neun Werkzeug-Chips
+   dazwischen und Play/Pause lag unterhalb des Bildschirms. */
+html[data-mobile] .fs-meta > .fs-badge { order: 1; }
+html[data-mobile] .fs-meta > .fs-title { order: 2; }
+html[data-mobile] .fs-meta > .fs-artist { order: 3; }
+html[data-mobile] .fs-meta > .fs-progress { order: 4; }
+html[data-mobile] .fs-meta > .fs-live { order: 5; }
+html[data-mobile] .fs-meta > .fs-controls { order: 6; }
+html[data-mobile] .fs-meta > .fs-actions { order: 7; }
+html[data-mobile] .fs-meta > .fs-lyrics-tools { order: 8; }
+html[data-mobile] .fs-meta > .fs-lyrics { order: 9; }
+html[data-mobile] .fs-meta > .m-open-services { order: 10; }
+
 html[data-mobile] .fs-lyrics {
   width: 100%;
   max-height: 32vh;
@@ -576,10 +630,26 @@ html[data-mobile] .fs-lyrics {
   font-size: 20px;
 }
 
+/* Songtext-Werkzeuge: eine wischbare Zeile statt zwei umbrechender Reihen. */
 html[data-mobile] .fs-lyrics-tools {
   width: 100%;
-  flex-wrap: wrap;
-  justify-content: center;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  margin-top: 8px;
+  padding: 2px 2px 4px;
+  -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent);
+  mask-image: linear-gradient(90deg, #000 88%, transparent);
+}
+
+html[data-mobile] .fs-lyrics-tools::-webkit-scrollbar {
+  display: none;
+}
+
+html[data-mobile] .fs-lyrics-tools > * {
+  flex: 0 0 auto;
 }
 
 /* Einstellungen: Panels und Formulare ohne Überlauf ------------------ */
@@ -665,13 +735,29 @@ html[data-mobile] .eq-bands {
    lassen sich waagerecht wischen. Hintergrund-Auswahl gibt es in den Einstellungen. */
 html[data-mobile] #fullscreen .fs-top {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
   grid-template-areas:
-    "brand vinyl close"
-    "styles styles styles";
+    "brand toggle vinyl close"
+    "styles styles styles styles";
   align-items: center;
   gap: 8px;
   padding: calc(10px + var(--safe-top)) 12px 6px;
+}
+
+/* Visualizer-Stile nur auf Knopfdruck (Balken-Symbol); sonst blieb für
+   Cover, Fortschritt und Steuerung kein Platz und man musste scrollen. */
+html[data-mobile] #fullscreen .fs-styles-toggle {
+  grid-area: toggle;
+  display: grid;
+}
+
+html[data-mobile] #fullscreen:not(.fs-styles-open) .fs-styles {
+  display: none;
+}
+
+html[data-mobile] #fullscreen.fs-styles-open .fs-styles-toggle {
+  color: var(--accent);
+  background: rgba(var(--accent-rgb), 0.16);
 }
 
 html[data-mobile] #fullscreen .fs-top-actions {
@@ -734,6 +820,15 @@ html[data-mobile] #fullscreen .fs-hint {
     grid-template-areas: "brand styles vinyl close";
     gap: 8px;
     padding: calc(8px + var(--safe-top)) 12px 8px;
+  }
+
+  /* Quer ist genug Platz: Stile immer sichtbar, kein Extra-Knopf. */
+  html[data-mobile] #fullscreen .fs-styles-toggle {
+    display: none;
+  }
+
+  html[data-mobile] #fullscreen:not(.fs-styles-open) .fs-styles {
+    display: grid;
   }
 
   html[data-mobile] #fullscreen .fs-brand {
@@ -895,3 +990,147 @@ html[data-mobile][data-lyrics-photos='0'] label:has(#opt-ly-photo-kenburns) {
   display: none !important;
 }
 
+
+/* ------------------------------------------------------------------ *
+ * Aufräumen Handy (Dezember 2026)
+ * Weniger auf einmal: alles, was die Tab-Leiste schon bietet, steht nicht
+ * noch einmal auf der Startseite; leere Abschnitte und Technik-Hinweise
+ * verschwinden, Kopfzeilen quetschen keine Titel mehr.
+ * ------------------------------------------------------------------ */
+
+/* Startseite: Begrüßung statt großer Kachel mit acht Knöpfen. */
+html[data-mobile] #view-home .hero {
+  min-height: 0;
+  padding: 6px 4px 2px;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+
+html[data-mobile] #view-home .hero::before,
+html[data-mobile] #view-home .hero::after,
+html[data-mobile] #view-home .hero .eyebrow,
+html[data-mobile] #view-home .hero .quick-actions,
+html[data-mobile] #view-home .hero-art {
+  display: none !important;
+}
+
+html[data-mobile] #view-home .home-greeting {
+  font-size: 28px;
+  letter-spacing: -0.02em;
+}
+
+html[data-mobile] #view-home .home-greeting-sub {
+  margin-top: 2px;
+  color: var(--muted);
+}
+
+html[data-mobile] .home-page {
+  gap: 22px;
+}
+
+/* Abschnittsköpfe: Titel über die volle Breite, Knöpfe als kleine Zeile
+   darunter (wischbar), Untertitel weg. */
+html[data-mobile] .home-section-head {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+html[data-mobile] .home-section-title {
+  flex-wrap: nowrap;
+}
+
+html[data-mobile] .home-section-title h2 {
+  font-size: 19px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+html[data-mobile] .home-section-title > .muted {
+  display: none;
+}
+
+html[data-mobile] .home-section-head > .btn,
+html[data-mobile] .home-section-head > .home-section-actions,
+html[data-mobile] .home-section-head > .trend-tabs {
+  align-self: flex-start;
+}
+
+html[data-mobile] .home-section-actions,
+html[data-mobile] .home-section-head > .trend-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+  gap: 6px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+html[data-mobile] .home-section-actions::-webkit-scrollbar,
+html[data-mobile] .home-section-head > .trend-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+html[data-mobile] .home-section-head .btn.small,
+html[data-mobile] .home-section-head .radio-tag {
+  flex: 0 0 auto;
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+/* Suche: kein Werbetext über den Treffern. */
+html[data-mobile] #view-search .page-head .eyebrow,
+html[data-mobile] #view-search .page-head p {
+  display: none;
+}
+
+html[data-mobile] #view-search .page-head h2 {
+  font-size: 19px;
+}
+
+/* Einstellungen: Tabs als eine wischbare Zeile; Tabs ohne Inhalt auf dem
+   Handy (Plugins, Verbindungen) und Desktop-Panels fallen weg. */
+html[data-mobile] .settings-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  gap: 4px;
+}
+
+html[data-mobile] .settings-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+html[data-mobile] .settings-tabs > button {
+  flex: 0 0 auto;
+  min-height: 40px;
+}
+
+html[data-mobile] [data-settings-tab="plugins"],
+html[data-mobile] [data-settings-tab="connections"],
+html[data-mobile] #nav-layout-panel,
+html[data-mobile] #service-data-panel {
+  display: none !important;
+}
+
+/* Nur ein Knopf im Kopf (z. B. „Alle Mixes“): bleibt rechts neben dem
+   Titel in derselben Zeile. */
+html[data-mobile] .home-section-head:not(:has(> .home-section-actions, > .trend-tabs)) {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+html[data-mobile] .home-section-head:not(:has(> .home-section-actions, > .trend-tabs)) > .home-section-title {
+  min-width: 0;
+}
+
+html[data-mobile] .home-section-head:not(:has(> .home-section-actions, > .trend-tabs)) > .btn {
+  align-self: center;
+  flex: 0 0 auto;
+}
