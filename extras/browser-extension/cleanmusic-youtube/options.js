@@ -52,8 +52,13 @@ async function save() {
   }
 }
 
+function shortcutPage() {
+  // Firefox: about:addons → gear → "Manage Extension Shortcuts".
+  return location.protocol === 'moz-extension:' ? 'about:addons' : 'chrome://extensions/shortcuts';
+}
+
 function fallbackShortcutHint() {
-  const text = 'chrome://extensions/shortcuts';
+  const text = shortcutPage();
   try {
     navigator.clipboard.writeText(text).then(
       () => {
@@ -116,6 +121,12 @@ function init() {
 
   document.getElementById('shortcut-settings').addEventListener('click', () => {
     try {
+      // Firefox (137+) opens its shortcut page itself; Chrome has no such call.
+      if (chrome.commands && typeof chrome.commands.openShortcutSettings === 'function') {
+        const opened = chrome.commands.openShortcutSettings();
+        if (opened && typeof opened.catch === 'function') opened.catch(fallbackShortcutHint);
+        return;
+      }
       chrome.tabs.create({ url: 'chrome://extensions/shortcuts' }, () => {
         if (chrome.runtime.lastError) fallbackShortcutHint();
       });

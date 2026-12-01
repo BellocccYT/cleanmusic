@@ -22,6 +22,28 @@ keine Telemetrie. Alles bleibt auf dem Rechner.
 Funktioniert in Chrome, Edge und jedem Chromium-Browser. Für Edge gibt es einen eigenen Store;
 die entpackte Version läuft dort genauso.
 
+**Firefox (ab 140):** Firefox braucht eine eigene Fassung – Hintergrundskript statt Service
+Worker, Add-on-ID, Datenerklärung „keine Daten“ und angepasste Texte (`about:addons` statt
+`chrome://extensions`). Sie entsteht ohne Abhängigkeiten aus diesem Ordner:
+
+```powershell
+npm.cmd run build:firefox   # → extras/browser-extension/cleanmusic-youtube-firefox-<version>.zip
+```
+
+- *Ausprobieren:* `about:debugging#/runtime/this-firefox` → **Temporäres Add-on laden …** →
+  das ZIP wählen. Bleibt bis zum nächsten Firefox-Neustart.
+- *Dauerhaft:* Normales Firefox installiert nur von Mozilla signierte Add-ons. Das ZIP auf
+  [addons.mozilla.org/developers](https://addons.mozilla.org/developers/) hochladen – öffentlich
+  gelistet oder „Auf eigene Faust“ (nicht gelistet, Mozilla signiert, du bekommst eine `.xpi`).
+  Developer Edition, Nightly und ESR laden auch unsignierte Pakete, wenn in `about:config`
+  `xpinstall.signatures.required` auf `false` steht.
+- Beim ersten Klick fragt Firefox, mit welcher Anwendung `cleanmusic://` geöffnet werden soll →
+  **CleanMusic** wählen.
+- Fehlt der Knopf auf YouTube: `about:addons` → CleanMusic → **Berechtigungen** → Zugriff auf
+  youtube.com erlauben.
+- Die Add-on-ID `cleanmusic-youtube@bellocccyt.github.io` steht in `build-firefox.js` und darf
+  sich nach dem ersten Upload auf addons.mozilla.org nicht mehr ändern.
+
 **Voraussetzung:** CleanMusic 1.18 oder neuer, installiert und einmal gestartet. Der Installer
 registriert `cleanmusic://`; die portable EXE macht das beim ersten Start selbst.
 

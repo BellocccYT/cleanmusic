@@ -15,7 +15,10 @@
  * shortcuts, where no gesture exists.
  */
 
-importScripts('shared.js');
+// Chrome runs this file as a service worker and pulls shared.js in here.
+// Firefox runs it as an event page: the manifest of the Firefox build lists
+// shared.js first, and there is no importScripts.
+if (!globalThis.CMX && typeof importScripts === 'function') importScripts('shared.js');
 
 const CMX = globalThis.CMX;
 const LAUNCH_PAGE = 'launch.html';
