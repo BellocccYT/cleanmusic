@@ -14,6 +14,7 @@
  *   admin.js      operator endpoints (ADMIN_TOKEN)
  *   cleanup.js    the 10-minute housekeeping job
  *   groups.js, requests.js, presence.js, rooms.js – feature modules
+ *   sync.js, vault.js – Konto & Abgleich (Name + Passwort, Ende-zu-Ende, Tresor je Konto)
  *
  * Stored: public key + account id, display name, friends, blocks, open
  * friend codes (hashed, 24 h), the last activity (10 min), reactions (24 h),
@@ -36,6 +37,7 @@ import * as groups from './groups.js';
 import * as requests from './requests.js';
 import * as presence from './presence.js';
 import * as rooms from './rooms.js';
+import * as sync from './sync.js';
 
 export class SocialHub extends DurableObject {
   constructor(ctx, env) {
@@ -68,7 +70,7 @@ export class SocialHub extends DurableObject {
       /* older runtime: the hub answers in webSocketMessage */
     }
     ctx.blockConcurrencyWhile(async () => {
-      SCHEMA.concat(groups.GROUP_SCHEMA, requests.REQUEST_SCHEMA, presence.PRESENCE_SCHEMA, rooms.ROOM_SCHEMA).forEach(
+      SCHEMA.concat(groups.GROUP_SCHEMA, requests.REQUEST_SCHEMA, presence.PRESENCE_SCHEMA, rooms.ROOM_SCHEMA, sync.SYNC_SCHEMA).forEach(
         (statement) => this.sql.exec(statement)
       );
       requests.migrateRequests(this);
@@ -114,6 +116,7 @@ export class SocialHub extends DurableObject {
       ok: true,
       version: 1,
       enabled: this.enabled(),
+      sync: sync.enabled(this),
       pow: this.powBits(),
       limits: { friends: this.limits.friends, activityTtl: this.limits.activityTtlMs, codeTtl: this.limits.codeTtlMs },
       emojis: proto.EMOJIS,
@@ -146,6 +149,8 @@ export class SocialHub extends DurableObject {
     try {
       if (method === 'GET' && path === '/v1/status') return json(this.status());
       if (path.startsWith('/v1/admin/')) return await adminTools.handle(this, request, method, path, now);
+      // Konto & Abgleich: eigene Anmeldung per Name + Passwort (Bearer-Token), nicht signiert.
+      if (path.startsWith('/v1/sync/')) return await sync.handle(this, request, method, path, now);
       if (!proto.isEndpoint(method, path)) return fail(404, 'unbekannt', 'Diese Adresse gibt es nicht.');
 
       const ip = await security.ipHash(this, request.headers.get('cm-ip') || 'unbekannt', now);
@@ -290,7 +295,9 @@ export class SocialHub extends DurableObject {
 
   /* --- housekeeping every 10 minutes ------------------------------------ */
   async alarm() {
-    cleanup.run(this, Date.now());
+    const stale = cleanup.run(this, Date.now());
+    // Tresore weggeräumter Abgleich-Konten leeren (asynchron, außerhalb der Transaktion).
+    for (const id of stale) await sync.wipeVault(this, id);
     await this.ctx.storage.setAlarm(Date.now() + 10 * MIN);
   }
 }

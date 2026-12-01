@@ -26,6 +26,7 @@ export async function handle(hub, request, method, path, now) {
     if (method === 'POST' && path === '/v1/admin/switch') {
       if (typeof data.enabled === 'boolean') hub.setMeta('enabled', data.enabled ? '1' : '0');
       if (Number.isFinite(data.pow)) hub.setMeta('pow', Math.round(data.pow));
+      if (typeof data.sync === 'boolean') hub.setMeta('sync', data.sync ? '1' : '0');
       if (data.enabled === false) rooms.closeAll(hub, rooms.CLOSE.off, 'aus');
       return json(hub.status());
     }

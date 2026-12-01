@@ -18,6 +18,15 @@ POW_BITS = "22"
 name = "HUB"
 class_name = "SocialHub"
 
+# Konto & Abgleich: ein Tresor (SQLite) je Konto, nur vom Hub aufgerufen.
+[[durable_objects.bindings]]
+name = "VAULT"
+class_name = "SyncVault"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["SocialHub"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["SyncVault"]
