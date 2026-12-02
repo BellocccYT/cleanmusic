@@ -153,6 +153,8 @@ const mustExist = [
   'core/group.js',
   'core/share.js',
   'core/similar.js',
+  'core/match.js',
+  'core/albums.js',
   'core/supporter.js',
   'core/lyricvideo.js',
   'core/lyrics.js',

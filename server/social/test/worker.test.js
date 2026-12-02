@@ -55,7 +55,7 @@ before(async () => {
       LOCAL_DEV: 'true',
       POW_BITS: '8',
       ADMIN_TOKEN: ADMIN,
-      TEST_LIMITS: JSON.stringify({ friends: 3, activityTtlMs: 2500, codeTtlMs: 4000, accountsPerIp: 2, requestTtlMs: 3000, onlineTtlMs: 2000 }),
+      TEST_LIMITS: JSON.stringify({ friends: 3, activityTtlMs: 2500, codeTtlMs: 4000, weekCodeTtlMs: 6000, accountsPerIp: 2, requestTtlMs: 3000, onlineTtlMs: 2000 }),
     },
   }));
   await mf.ready;
@@ -94,7 +94,7 @@ async function call(who, method, pathname, data, options = {}) {
   const body = data === undefined ? '' : JSON.stringify(data);
   const headers = signedHeaders(who, method, pathname, body, options);
   const response = await mf.dispatchFetch(`http://social.test${pathname}`, { method, headers, body: body || undefined });
-  return { status: response.status, data: await response.json() };
+  return { status: response.status, data: await response.json(), headers: response.headers };
 }
 
 async function admin(method, pathname, data) {
@@ -137,6 +137,7 @@ test('status is public and shows the switches', async () => {
   assert.equal(data.enabled, true);
   assert.equal(data.pow, 8);
   assert.deepEqual(data.emojis, proto.EMOJIS);
+  assert.deepEqual(data.limits.multiCodes, { uses: 30, days: [1, 7] });
   assert.equal((await mf.dispatchFetch('http://social.test/')).status, 404);
   assert.equal((await mf.dispatchFetch('http://social.test/v1/account')).status, 404);
 });
@@ -232,7 +233,21 @@ test('friend codes: single use, never your own, both sides see each other, 24 h 
   await account(extra);
   const extraCode = (await call(extra, 'POST', '/v1/friend-code', {})).data.code;
   assert.equal((await call(alice, 'POST', '/v1/friend/redeem', { code: extraCode })).data.error, 'voll');
-  assert.equal((await call(alice, 'POST', '/v1/friend-code', {})).status, 429, 'neue Konten: 3 Codes pro Stunde');
+  // 2.8: new accounts may make 15 codes per hour (was 3); the 429 says which limit and when.
+  let made = 3;
+  let refused = null;
+  for (let i = 0; i < 20 && !refused; i += 1) {
+    const result = await call(alice, 'POST', '/v1/friend-code', {});
+    if (result.status === 429) refused = result;
+    else made += 1;
+  }
+  assert.ok(refused, 'irgendwann greift die Grenze');
+  assert.ok(made >= 15 && made <= 18, `neue Konten: 15 Codes pro Stunde (${made})`);
+  assert.equal(refused.data.error, 'zu-oft');
+  assert.equal(refused.data.what, 'code');
+  assert.ok(refused.data.retryAt > Date.now() && refused.data.retryAt <= Date.now() + 3600 * 1000);
+  assert.ok(Number(refused.headers.get('retry-after')) >= 1);
+  assert.match(refused.data.message, /Freundescodes erstellt – wieder möglich in \d+ (Minuten|Sekunden)\./);
   assert.equal((await call(bob, 'POST', '/v1/friend/remove', { id: alice.id })).status, 200);
   assert.equal((await call(alice, 'GET', '/v1/friends')).data.friends.length, 2);
 });
@@ -438,6 +453,125 @@ test('2.1 requests: block clears them, requester can be reported, mutual codes, 
   assert.equal((await redeem(d, await askCode(c))).status, 202);
   assert.equal((await call(d, 'DELETE', '/v1/account')).data.deleted, true);
   assert.equal((await friendsOf(c)).requests.length, 0);
+});
+
+test('2.8 codes for several people: one request per use, counter, no double use, declined stays silent, used up', async () => {
+  const owner = client();
+  const [a, b, c, d] = [client(), client(), client(), client()];
+  await Promise.all([owner, a, b, c, d].map(account));
+  const made = await call(owner, 'POST', '/v1/friend-code', { requests: true, uses: 3, days: 7 });
+  assert.equal(made.status, 201, JSON.stringify(made.data));
+  assert.deepEqual([made.data.max, made.data.uses, made.data.requests, made.data.auto], [3, 0, true, false]);
+  assert.match(made.data.id, proto.CODE_ID_RE);
+  const span = made.data.expires - Date.now();
+  assert.ok(span > 4500 && span <= 6000, `7 Tage (hier 6 s statt 4 s): ${span}`);
+  const code = made.data.code;
+  const redeem = (who, flags = { requests: true }) => call(who, 'POST', '/v1/friend/redeem', Object.assign({ code }, flags));
+  assert.equal((await redeem(a)).status, 202);
+  const legacy = await redeem(b, {}); // a 2.0.x app sends no flag
+  assert.equal(legacy.status, 409);
+  assert.equal(legacy.data.error, 'anfrage-gesendet');
+  let mine = await friendsOf(owner);
+  assert.deepEqual(mine.requests.map((row) => row.from.id).sort(), [a.id, b.id].sort());
+  assert.deepEqual(mine.codes.map((row) => [row.id, row.uses, row.max, row.requests]), [[made.data.id, 2, 3, true]]);
+  // Redeeming twice does not use the code up.
+  assert.equal((await redeem(a)).status, 202);
+  assert.equal((await friendsOf(owner)).codes[0].uses, 2);
+  // Declined stays silent: redeeming again looks "pending", nothing reaches the owner, no use.
+  assert.equal((await call(owner, 'POST', '/v1/friend/decline', { id: b.id })).data.declined, true);
+  assert.equal((await redeem(b, {})).data.error, 'anfrage-gesendet');
+  assert.equal((await redeem(b)).status, 202);
+  mine = await friendsOf(owner);
+  assert.deepEqual([mine.requests.map((row) => row.from.id), mine.codes[0].uses], [[a.id], 2]);
+  // Third use, then it is used up – still listed with its counter until it expires.
+  assert.equal((await redeem(c)).status, 202);
+  const late = await redeem(d);
+  assert.deepEqual([late.status, late.data.error], [404, 'code']);
+  mine = await friendsOf(owner);
+  assert.deepEqual(mine.codes.map((row) => [row.uses, row.max]), [[3, 3]]);
+  // Open requests never block the next use: accept both, friends on both sides.
+  assert.equal((await call(owner, 'POST', '/v1/friend/accept', { id: a.id })).status, 201);
+  assert.equal((await call(owner, 'POST', '/v1/friend/accept', { id: c.id })).status, 201);
+  assert.deepEqual((await friendsOf(owner)).friends.map((row) => row.id).sort(), [a.id, c.id].sort());
+  assert.deepEqual((await friendsOf(a)).friends.map((row) => row.id), [owner.id]);
+  // Expired: gone from the list (6 s here instead of 7 days).
+  await wait(6200);
+  assert.deepEqual((await friendsOf(owner)).codes, []);
+});
+
+test('2.8 codes for several people: ohne Nachfrage, already friends, at most 3 open, revoke one', async () => {
+  const owner = client();
+  const [e, f, g] = [client(), client(), client()];
+  await Promise.all([owner, e, f, g].map(account));
+  const auto = await call(owner, 'POST', '/v1/friend-code', { requests: true, uses: 5, auto: true });
+  assert.deepEqual([auto.status, auto.data.requests, auto.data.auto, auto.data.max], [201, false, true, 5]);
+  assert.equal((await call(e, 'POST', '/v1/friend/redeem', { code: auto.data.code, requests: true })).status, 201, 'ohne Nachfrage: sofort Freunde');
+  assert.equal((await call(f, 'POST', '/v1/friend/redeem', { code: auto.data.code })).status, 201, '2.0.x-App: sofort Freunde');
+  let mine = await friendsOf(owner);
+  assert.deepEqual([mine.friends.length, mine.requests.length], [2, 0]);
+  assert.deepEqual(mine.codes.map((row) => [row.uses, row.requests]), [[2, false]]);
+  // Already a friend: answered as such, no use counted.
+  assert.equal((await call(e, 'POST', '/v1/friend/redeem', { code: auto.data.code, requests: true })).data.already, true);
+  assert.equal((await friendsOf(owner)).codes[0].uses, 2);
+  // At most 3 open codes for several people; a fourth is refused with a message (nothing silently dropped).
+  const second = await call(owner, 'POST', '/v1/friend-code', { requests: true, uses: 10 });
+  const third = await call(owner, 'POST', '/v1/friend-code', { requests: true, uses: 30, days: 1 });
+  assert.deepEqual([second.status, third.status, third.data.max], [201, 201, 30]);
+  const fourth = await call(owner, 'POST', '/v1/friend-code', { requests: true, uses: 2 });
+  assert.deepEqual([fourth.status, fourth.data.error], [409, 'zu-viele-codes']);
+  assert.match(fourth.data.message, /zieh einen zurück/);
+  assert.equal((await call(owner, 'POST', '/v1/friend-code', { requests: true })).status, 201, 'Codes für eine Person zählen dort nicht');
+  // Take back one code: only that one goes.
+  assert.equal((await call(owner, 'POST', '/v1/friend-code', { revoke: true, id: second.data.id })).data.revoked, 1);
+  assert.equal((await call(g, 'POST', '/v1/friend/redeem', { code: second.data.code, requests: true })).status, 404);
+  assert.equal((await call(g, 'POST', '/v1/friend/redeem', { code: third.data.code, requests: true })).status, 202);
+  assert.equal((await call(owner, 'POST', '/v1/friend-code', { revoke: true, id: 'nicht-da' })).status, 400);
+  assert.equal((await call(e, 'POST', '/v1/friend-code', { revoke: true, id: third.data.id })).data.revoked, 0, 'nur eigene Codes');
+  assert.equal((await call(owner, 'POST', '/v1/friend-code', { requests: true, uses: 2 })).status, 201, 'danach passt wieder einer');
+  mine = await friendsOf(owner);
+  assert.equal(mine.codes.length, 4);
+  assert.deepEqual(mine.requests.map((row) => row.from.id), [g.id]);
+  // Revoke all (as 2.1 apps do) still works.
+  assert.equal((await call(owner, 'POST', '/v1/friend-code', { revoke: true })).data.revoked, 4);
+  // g still waits; a code "ohne Nachfrage" turns that open request into a friendship.
+  const open = await call(owner, 'POST', '/v1/friend-code', { requests: true, uses: 3, auto: true });
+  assert.equal((await call(g, 'POST', '/v1/friend/redeem', { code: open.data.code, requests: true })).status, 201);
+  mine = await friendsOf(owner);
+  assert.deepEqual([mine.friends.length, mine.requests.length, (await friendsOf(g)).sent.length], [3, 0, 0]);
+});
+
+test('2.8 limits: 10 one-person codes open, wrong codes are braked (correct ones never), the 429 says what and when', async () => {
+  const owner = client();
+  const guesser = client();
+  const friend = client();
+  await Promise.all([owner, guesser, friend].map(account));
+  const singles = [];
+  for (let i = 0; i < 11; i += 1) {
+    const made = await call(owner, 'POST', '/v1/friend-code', { requests: true });
+    assert.equal(made.status, 201, JSON.stringify(made.data));
+    assert.equal(made.data.max, 1);
+    singles.push(made.data.code);
+  }
+  assert.equal((await friendsOf(owner)).codes.length, 10, 'höchstens 10 offen');
+  assert.equal((await call(friend, 'POST', '/v1/friend/redeem', { code: singles[0], requests: true })).status, 404, 'das elfte verdrängt das älteste');
+  assert.equal((await call(friend, 'POST', '/v1/friend/redeem', { code: singles[1], requests: true })).status, 202);
+  assert.equal((await friendsOf(owner)).codes.length, 9, 'ein Code für eine Person ist nach dem Einlösen weg');
+  const wrong = () => proto.friendCodeFrom(crypto.randomBytes(12));
+  for (let i = 0; i < 10; i += 1) {
+    assert.equal((await call(guesser, 'POST', '/v1/friend/redeem', { code: wrong(), requests: true })).status, 404);
+  }
+  const braked = await call(guesser, 'POST', '/v1/friend/redeem', { code: singles[2], requests: true });
+  assert.equal(braked.status, 429);
+  assert.deepEqual([braked.data.error, braked.data.what], ['zu-oft', 'redeemMiss']);
+  assert.ok(Number(braked.headers.get('retry-after')) >= 1);
+  assert.match(braked.data.message, /ungültige oder abgelaufene Codes – wieder möglich in \d+ (Minuten|Sekunden)\./);
+  // Correct codes never count as misses: the friend (1 miss so far) redeems 12 more without a brake.
+  for (let i = 0; i < 12; i += 1) {
+    const other = client();
+    await account(other);
+    const theirs = await call(other, 'POST', '/v1/friend-code', { requests: true, uses: 2, auto: true });
+    assert.equal((await call(friend, 'POST', '/v1/friend/redeem', { code: theirs.data.code, requests: true })).status, i < 3 ? 201 : 409, 'drei Freunde ist die Test-Grenze');
+  }
 });
 
 test('2.1 online: opt-in, only friends, switched off looks offline, expires without requests', async () => {

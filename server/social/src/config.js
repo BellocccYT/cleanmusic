@@ -9,6 +9,7 @@ import * as groups from './groups.js';
 import * as requests from './requests.js';
 import * as presence from './presence.js';
 import * as rooms from './rooms.js';
+import * as codes from './codes.js';
 
 export const MIN = 60 * 1000;
 export const HOUR = 60 * MIN;
@@ -18,18 +19,21 @@ export const INACTIVE_MS = 365 * DAY;
 export const REPORT_KEEP_MS = 30 * DAY;
 export const NAME_REPORTS = 3;
 export const INBOX_MAX = 100;
+// All signed requests per network prefix (hashed) in 10 minutes. 2.8: was 600 –
+// several devices behind one connection (or a busy /24) hit it while polling.
+export const IP_LIMIT = 1200;
 
 // [limit, limit for accounts younger than 24 h, window in ms] per account key.
+// Friend codes (code, redeem, redeemMiss) come from codes.js since 2.8.
 export const RATE = {
-  redeem: [20, 5, HOUR],
-  code: [10, 3, HOUR],
   activity: [1, 1, 15 * 1000],
   react: [30, 10, MIN],
   report: [10, 3, DAY],
   block: [60, 20, HOUR],
   remove: [60, 20, HOUR],
   random: [10, 10, DAY],
-  friends: [30, 30, MIN],
+  friends: [60, 60, MIN], // 2.8: was 30 – accepting many requests reloads the list each time
+  ...codes.CODE_RATE,
   ...groups.GROUP_RATE,
   ...requests.REQUEST_RATE,
   ...presence.PRESENCE_RATE,

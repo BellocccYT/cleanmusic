@@ -101,10 +101,42 @@
       .slice(0, max);
   }
 
+  // 2.8: friend codes for several people – choices offered in the app.
+  const INVITE_USES = [5, 10, 20, 30];
+  const INVITE_DAYS = [1, 7];
+  const CODE_ID_RE = /^[A-Za-z0-9_-]{16}$/;
+  const LOCAL_CODES = 20;
+
+  /** How the next friend code is made (remembered): for one person or several, how long, how many, ask or not. */
+  function normalizeInvite(raw) {
+    const value = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    return {
+      multi: value.multi === true,
+      days: INVITE_DAYS.includes(Number(value.days)) ? Number(value.days) : 1,
+      uses: INVITE_USES.includes(Number(value.uses)) ? Number(value.uses) : 20,
+      auto: value.auto === true,
+    };
+  }
+
+  /** The server only keeps a hash – the text of your own codes stays on this device (id → code). */
+  function normalizeLocalCodes(list) {
+    const seen = new Set();
+    return (Array.isArray(list) ? list : [])
+      .filter((row) => {
+        if (!row || !CODE_ID_RE.test(String(row.id || '')) || !CODE_RE.test(String(row.code || '')) || seen.has(row.id)) return false;
+        seen.add(row.id);
+        return Number(row.expires) > 0;
+      })
+      .slice(0, LOCAL_CODES)
+      .map((row) => ({ id: String(row.id), code: String(row.code), expires: Number(row.expires) }));
+  }
+
   /**
    * Local state in cleanmusic.social.v1 – everything that shares something is
    * off by default (Social, activity, "Mir online zeigen"). `onlineToasts`
    * only decides whether *you* get a note when friends come online.
+   * 2.8: `invite` (how the next code is made) and `codes` (the text of your
+   * own open codes, so you can copy them again later).
    */
   function normalizeState(raw) {
     const value = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
@@ -114,7 +146,72 @@
       showOnline: value.showOnline === true,
       onlineToasts: value.onlineToasts !== false,
       seenReactions: Number.isFinite(value.seenReactions) ? value.seenReactions : 0,
+      invite: normalizeInvite(value.invite),
+      codes: normalizeLocalCodes(value.codes),
     };
+  }
+
+  /** The body for POST /v1/friend-code from the invite choice (older servers ignore uses/days/auto). */
+  function codeRequest(invite) {
+    const value = normalizeInvite(invite);
+    const body = { requests: true };
+    if (value.multi) Object.assign(body, { uses: value.uses, days: value.days });
+    if (value.auto) body.auto = true;
+    return body;
+  }
+
+  /** Remember a new code's text; forget expired ones and – once the server lists codes – the ones it no longer has. */
+  function rememberCodes(local, add, serverIds, now) {
+    const known = Array.isArray(serverIds) ? new Set(serverIds) : null;
+    const list = normalizeLocalCodes(add ? [add].concat(local || []) : local);
+    return list.filter((row) => row.expires > now && (!known || known.has(row.id) || Boolean(add && row.id === add.id)));
+  }
+
+  /**
+   * Your open codes for the list "Deine Codes": the server's counters (2.8)
+   * joined with the code text from this device, newest first. Without a
+   * server list (older server) only the codes this device remembers.
+   */
+  function ownCodes(input) {
+    const now = Number(input && input.now) || 0;
+    const local = normalizeLocalCodes(input && input.local);
+    const text = new Map(local.map((row) => [row.id, row.code]));
+    const server = input && Array.isArray(input.server) ? input.server : null;
+    const rows = server
+      ? server.map((row) => ({
+          id: row.id,
+          code: text.get(row.id) || '',
+          max: row.max,
+          uses: row.uses,
+          expires: row.expires,
+          requests: row.requests,
+          created: row.created,
+        }))
+      : local.map((row) => ({ id: row.id, code: row.code, max: 0, uses: 0, expires: row.expires, requests: null, created: 0 }));
+    return rows
+      .filter((row) => row.expires > now)
+      .map((row) => Object.assign(row, { multi: row.max > 1, usedUp: row.max > 0 && row.uses >= row.max }))
+      .sort((a, b) => b.created - a.created || b.expires - a.expires);
+  }
+
+  /**
+   * A 429 from the social server: which limit (`what`) and in how many
+   * seconds it works again. Older servers send neither – then null and the
+   * app shows the server's own message.
+   */
+  function rateInfo(result, now) {
+    if (!result || result.error !== 'zu-oft') return null;
+    const at = Number(result.retryAt);
+    if (!Number.isFinite(at) || at <= 0) return null;
+    const known = ['code', 'redeem', 'redeemMiss', 'friends', 'answer', 'ip'];
+    const what = known.includes(result.what) ? result.what : 'other';
+    return { what, at, seconds: Math.max(1, Math.ceil((at - now) / 1000)) };
+  }
+
+  /** Friends that were not in the list at the last poll (none on the first load) – e.g. via a code "ohne Nachfrage". */
+  function newFriends(prevIds, friends) {
+    if (!Array.isArray(prevIds)) return [];
+    return (Array.isArray(friends) ? friends : []).filter((friend) => !prevIds.includes(friend.id));
   }
 
   function validRef(ref) {
@@ -171,7 +268,7 @@
     }
     const open = (list, key) =>
       (Array.isArray(list) ? list : [])
-        .slice(0, 50)
+        .slice(0, 100)
         .map((raw) => {
           const who = raw && person(raw[key]);
           const expires = raw ? Number(raw.expires) || 0 : 0;
@@ -182,8 +279,25 @@
         .sort((a, b) => b.at - a.at);
     const requests = open(value.requests, 'from');
     const sent = open(value.sent, 'to');
-    const features = { requests: Array.isArray(value.requests), presence: Boolean(me && me.showOnline !== null) };
-    return { me, friends, reactions, blocked, requests, sent, features, skew: serverNow - now };
+    // 2.8: your open friend codes with their counters (older servers: no list).
+    const int = (raw, min, max) => Math.max(min, Math.min(max, Math.round(Number(raw) || 0)));
+    const codes = (Array.isArray(value.codes) ? value.codes : [])
+      .slice(0, 20)
+      .filter((raw) => raw && CODE_ID_RE.test(String(raw.id || '')) && Number(raw.expires) > serverNow)
+      .map((raw) => ({
+        id: String(raw.id),
+        max: int(raw.max, 1, 100),
+        uses: int(raw.uses, 0, 100),
+        expires: Number(raw.expires),
+        requests: raw.requests === true,
+        created: Number(raw.created) || 0,
+      }));
+    const features = {
+      requests: Array.isArray(value.requests),
+      presence: Boolean(me && me.showOnline !== null),
+      codes: Array.isArray(value.codes),
+    };
+    return { me, friends, reactions, blocked, requests, sent, codes, features, skew: serverNow - now };
   }
 
   /** Friends with a fresh song, newest first. */
@@ -721,7 +835,16 @@
     reportReasons,
     ACTIVITY_TTL,
     CODE_RE,
+    CODE_ID_RE,
+    INVITE_USES,
+    INVITE_DAYS,
     normalizeState,
+    normalizeInvite,
+    codeRequest,
+    rememberCodes,
+    ownCodes,
+    rateInfo,
+    newFriends,
     normalizeFriends,
     validRef,
     listening,

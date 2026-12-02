@@ -992,31 +992,30 @@
       }
     },
 
-    albumTracks: async (albumId) => {
-      const id = Number(albumId) || 0;
-      if (!id) return { title: '', tracks: [], error: 'Kein Album.' };
+    // Deezer- (Zahl von der Künstlerseite oder 'deezer:<id>') und Apple-Alben
+    // ('apple:<id>'); mehr als 25 Titel holt core/albums.js nach.
+    albumTracks: async (input) => {
+      const albums = window.CMAlbums;
+      if (!albums) return { title: '', tracks: [], error: 'Kein Album.' };
       try {
-        const album = await requestJson(`https://api.deezer.com/album/${id}`);
-        const cover = {
-          id,
-          title: album && album.title,
-          cover: album && album.cover,
-          cover_small: album && album.cover_small,
-          cover_medium: album && album.cover_medium,
-          cover_big: album && album.cover_big,
-          cover_xl: album && album.cover_xl,
-          md5_image: album && album.md5_image,
-        };
-        const tracks = (album && album.tracks && Array.isArray(album.tracks.data) ? album.tracks.data : []).map(
-          (track) => Object.assign({}, track, { album: cover })
-        );
-        return {
-          title: cleanText(album && album.title, 200),
-          tracks: normalizeDeezer({ data: tracks }),
-          error: null,
-        };
+        return await albums.loadAlbum(input, (url) => requestJson(url), {
+          deezer: (json) => normalizeDeezer(json),
+          apple: (json) => normalizeItunes(json),
+        });
       } catch (error) {
         return { title: '', tracks: [], error: friendlyNetError(error).message || error.message };
+      }
+    },
+
+    // Alben & Soundtracks in der Suche – dieselben Kataloge wie die Titelsuche.
+    searchAlbums: async (query) => {
+      const albums = window.CMAlbums;
+      const empty = { query: '', albums: [], errors: [], sources: { apple: 0, deezer: 0 } };
+      if (!albums || typeof query !== 'string') return empty;
+      try {
+        return await albums.search(query, (url) => requestJson(url));
+      } catch (error) {
+        return Object.assign(empty, { errors: [{ source: 'Apple Music & Deezer', message: friendlyNetError(error).message || error.message }] });
       }
     },
 

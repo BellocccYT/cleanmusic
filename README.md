@@ -16,7 +16,7 @@
 > Inoffizielles Projekt. Nicht verbunden mit Spotify, Apple, Google/YouTube,
 > Amazon, TIDAL, Deezer oder SoundCloud.
 
-**Version 2.6.0**
+**Version 2.8.0**
 
 Ein Startpunkt für alle großen Musik-Streaming-Dienste. Jeder Dienst läuft in
 seinem **eigenen offiziellen Web-Player** in einem eingebetteten Browser-Fenster
@@ -26,7 +26,9 @@ Vorschläge** über alle Quellen hinweg, ein **Cutter-Modus** mit Musik und
 Soundeffekten für Videos und einem **Studio** für mehrteilige Schnitte, ein
 **Vollbild-Player mit Visualizer** und optional **Freunde und Gruppen** sowie
 **Discord Rich Presence**. Seit 2.4.0 lässt sich die Oberfläche unter
-*Einstellungen → System → Sprache* auf Englisch umstellen (Beta).
+*Einstellungen → System → Sprache* auf Englisch umstellen (Beta). Seit 2.8.0
+zeigt das Radio den laufenden Song und legt ihn auf Wunsch direkt in eine
+Playlist, und die Suche findet auch Alben und Soundtracks.
 
 Optional lassen sich **Quellen-Plugins** einbinden: einzelne Dateien, die du
 selbst in den Plugin-Ordner legst und bewusst aktivierst. Es werden **keine
@@ -141,7 +143,12 @@ Suche erscheinen zusätzlich die aktuellen Deezer-Charts.
   Preview-URLs von Apple (iTunes Search API) und Deezer. Kein Login nötig.
 - **Volle Titel** laufen dort, wo es geht: lokale Dateien, Apple Music über
   das **MusicKit-Fenster** (Developer-Token + Abo) oder über ein aktives
-  **Quellen-Plugin**.
+  **Quellen-Plugin**. Findet der Abgleich des Plugins nichts Abspielbares,
+  sucht CleanMusic vor der Vorschau noch einmal selbst (Titel ohne „feat.“/
+  Klammern/„- Remastered“, Haupt-Artist, Album; Länge mit Toleranz). Gibt es
+  gerade keinen vollen Upload, steht in der Liste **„30 s“** statt der vollen
+  Länge – Rechtsklick → *Vollen Titel erneut suchen* probiert es sofort neu.
+  Gemerkte Fehlschläge laufen nach Stunden bis Tagen ab.
 - Der Button **↗** öffnet den Titel im jeweiligen Dienst (Web-Player oder
   System-Browser).
 - Der **Globus-Button** pro Titel öffnet ein Menü: „In Spotify / YouTube Music /
@@ -151,6 +158,14 @@ Suche erscheinen zusätzlich die aktuellen Deezer-Charts.
   Charts, Suche, Radio, Songwunsch oder Autoplay), Quelle, Lizenz,
   Stream-sicher-Status, Länge und bei lokalen Titeln den Dateipfad. Credits
   lassen sich direkt kopieren, Links im Dienst öffnen.
+
+**Alben & Soundtracks:** Unter den Titeln (bzw. ganz oben, wenn du nach „OST“,
+„Soundtrack“, „Original Score“ oder „Game Music“ suchst) zeigt die Suche Album-Karten aus
+Apple Music und Deezer – Cover, Name, Artist, Titelzahl. Ein Klick öffnet die Titelliste
+mit **Alle abspielen**, **Zur Warteschlange** und **Als Playlist speichern**; die Titel
+spielen wie jeder Katalogtreffer (30-s-Vorschau bzw. voller Titel über ein Quellen-Plugin).
+Findet ein Plugin nur das ganze OST als ein stundenlanges Video (über 20 Minuten), bietet
+der Treffer **Titelliste suchen** an und öffnet das passende Album.
 
 ### Übergänge zwischen Titeln
 
@@ -549,8 +564,13 @@ Sieh, was deine Freunde gerade hören, und reagiere mit 🔥 ❤️ 😂 🎧 �
 und erst nach einer Erklärung einschaltbar. Kein Konto mit E-Mail oder Passwort: Dein PC erzeugt
 einen Schlüssel (privat verschlüsselt über `safeStorage`, verlässt das Gerät nie), jede Anfrage
 wird signiert. Du bekommst einen Zufallsnamen wie „Leiser Komet 42 · K7Q2“; ein eigener Name
-wird gefiltert. Kontakt nur per Freundescode (24 h, einmal nutzbar, Link `…/cleanmusic/f/#F1-…`
-oder QR) – niemand kann dich suchen, es gibt keinen Chat. „Meine Aktivität zeigen“ ist extra
+wird gefiltert. Kontakt nur per Freundescode (Link `…/cleanmusic/f/#F1-…` oder QR) – niemand
+kann dich suchen, es gibt keinen Chat. Ein Code gilt **für eine Person** (24 h) oder – ab 2.8 –
+**für mehrere** (24 h oder 7 Tage, bis zu 30 Personen; einmal in den Discord posten reicht). Du
+siehst unter „Deine offenen Codes“, wie oft er benutzt wurde, und ziehst jeden einzeln zurück. Wer
+einlöst, schickt dir eine Anfrage („Alle annehmen“ für viele auf einmal) – oder du wählst „Ohne
+Nachfrage annehmen“. Greift doch einmal eine Grenze („zu viele Anfragen“), sagt die App, welche
+und wann es wieder geht. „Meine Aktivität zeigen“ ist extra
 und ebenfalls aus; geteilt werden nur Titel, Artist und Such-Referenz, nie lokale Dateien oder
 Radio, und nach 10 Minuten verfällt es. Antippen spielt den Song bei dir. **Gruppen** (per
 Gruppencode, bis 30 Leute): Die Wochenkarten aktualisieren sich von selbst zu einer Rangliste, dazu
@@ -594,6 +614,8 @@ Unter **Radio** findest du tausende öffentliche Sender über die
 - Sendersuche
 - **Volle Songs, kein Login, kein DRM** – die Sender streamen öffentlich
 - LIVE-Anzeige statt Fortschrittsbalken
+- **Jetzt läuft**: Viele Sender schicken den aktuellen Titel mit; CleanMusic liest ihn aus dem Stream und zeigt Song und Artist im Player, im Vollbild, im Mini-Player und in der Windows-Medienanzeige – darunter den Sendernamen.
+- **Song in die Playlist**: Der +-Knopf im Player sucht den laufenden Titel im Katalog und legt ihn direkt in eine Playlist.
 - läuft im selben Player wie lokale Titel und Vorschauen
 
 ### Warteschlange & Autoplay

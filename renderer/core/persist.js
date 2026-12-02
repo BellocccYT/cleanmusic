@@ -16,7 +16,8 @@
     playback: 'cleanmusic.playback.v1',
     collection: 'cleanmusic.collection.v1',
     matches: 'cleanmusic.matches.v1',
-    silentRefs: 'cleanmusic.silentrefs.v1', // [refId] full-title matches that played only silence
+    silentRefs: 'cleanmusic.silentrefs.v1', // legacy [refId] list – imported once into matchMemory (2.7.1)
+    matchMemory: 'cleanmusic.matchmem.v1', // { refs: { refId: { at, why } }, misses: { key: { at, count, reason } } } – core/match.js
     recs: 'cleanmusic.recs.v1',
     credits: 'cleanmusic.credits.v1',
     openverseCache: 'cleanmusic.ovcache.v1',

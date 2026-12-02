@@ -26,6 +26,7 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const crypto = require('node:crypto');
 const http = require('node:http');
+const https = require('node:https');
 const os = require('node:os');
 const { spawn } = require('node:child_process');
 const { pathToFileURL, fileURLToPath } = require('node:url');
@@ -33,6 +34,10 @@ const { DiscordPresence } = require('./discord-rpc');
 const pluginManifest = require('./lib/plugin-manifest');
 const stageScene = require('./lib/stage-scene');
 const mainI18n = require('./lib/main-i18n');
+// ICY metadata of internet radio ("what is playing right now").
+const CMIcy = require('./lib/icy');
+// Albums & soundtracks in the search – pure logic shared with the renderer.
+const CMAlbums = require('./renderer/core/albums');
 const mt = mainI18n.t;
 const QRCode = require('qrcode');
 const { createSocial, createFakeServer } = require('./social-main');
@@ -1613,6 +1618,12 @@ function createMainWindow() {
           `);
           console.log('SMOKE_RADIO:', JSON.stringify(radioResult));
 
+          try {
+            console.log('SMOKE_RADIO_META:', JSON.stringify(await smokeRadioMeta()));
+          } catch (error) {
+            console.error('SMOKE_RADIO_META_FAIL:', error.message);
+          }
+
           await mainWindow.webContents.executeJavaScript(
             "window.CleanMusic.showView('search')"
           );
@@ -2787,6 +2798,71 @@ function createMainWindow() {
               requestUi.badge && requestUi.friends === 0 && requestUi.note && accepted === true && onlineNote &&
               !onlineBefore && onlineOn && onlineOff && legacy.status === 409 && legacy.data.error === 'anfrage-gesendet' &&
               legacyVisible && declined === true && declinedGone && stillWaits;
+            // 2.8: a code for several people – made in the app, redeemed twice (once more without a
+            // second use), counter in the list, "Alle annehmen", taken back; a limit says what and
+            // when; an older server without the new codes breaks nothing.
+            const multi = await (async () => {
+              const out = {};
+              await js('window.CleanMusic.socialInvite("multi", true)');
+              const made = await js('window.CleanMusic.socialCode({ uses: 5, days: 7 })');
+              out.made = Boolean(made && made.multi && made.max === 5 && made.id && !made.oldServer);
+              const guestA = await fake.remoteClient();
+              const guestB = await fake.remoteClient();
+              const a = await guestA.call('POST', '/v1/friend/redeem', { code: made.code, requests: true });
+              const b = await guestB.call('POST', '/v1/friend/redeem', { code: made.code });
+              const again = await guestA.call('POST', '/v1/friend/redeem', { code: made.code, requests: true });
+              out.redeemed = [a.status, b.status, again.status].join(',');
+              await js('window.CleanMusic.socialRefresh()');
+              out.ui = await js(`(async () => {
+                const cm = window.CleanMusic;
+                cm.showView('friends');
+                await new Promise((resolve) => setTimeout(resolve, 250));
+                const row = document.querySelector('#view-friends .social-code-row[data-code-row=${q(made.id)}]');
+                return {
+                  requests: document.querySelectorAll('#view-friends .social-request').length,
+                  acceptAll: Boolean(document.querySelector('#view-friends [data-social="accept-all"]')),
+                  counter: row ? row.textContent.replace(/\\s+/g, ' ').trim() : '',
+                  revoke: Boolean(row && row.querySelector('[data-social="revoke-code"]')),
+                  kind: (document.querySelector('#view-friends .social-seg-opt.on') || {}).textContent || '',
+                  opts: document.querySelectorAll('#social-invite-days, #social-invite-uses').length,
+                };
+              })()`);
+              out.accepted = await js('window.CleanMusic.socialAcceptAll()');
+              let st = await js('window.CleanMusic.socialState()');
+              out.friends = [guestA.id, guestB.id].every((id) => st.friends.some((row) => row.id === id));
+              out.noRequests = st.requests.length === 0;
+              out.joinedNote = st.notes.some((text) => /ist jetzt in deiner Freundesliste/.test(text));
+              out.revoked = await js(`window.CleanMusic.socialRevokeCode(${q(made.id)})`);
+              out.gone = (await guestA.call('POST', '/v1/friend/redeem', { code: made.code, requests: true })).status;
+              st = await js('window.CleanMusic.socialState()');
+              out.forgotten = !st.codes.some((row) => row.id === made.id) && !st.local.codes.some((row) => row.id === made.id);
+              // A limit: the app names it and the time it works again.
+              fake.throttle('POST', '/v1/friend-code', 'code');
+              out.refused = (await js('window.CleanMusic.socialCode({ multi: false })')) === null;
+              out.rateText = (await js('window.CleanMusic.socialState()')).error;
+              // A server before 2.8: the code is for one person, the app says so and keeps working.
+              fake.setLegacyCodes(true);
+              const old = await js('window.CleanMusic.socialCode({ multi: true, uses: 10 })');
+              out.oldServer = Boolean(old && old.oldServer && !old.id && old.max === 1);
+              await js('window.CleanMusic.socialRefresh()');
+              out.oldUi = await js(`(async () => {
+                window.CleanMusic.showView('friends');
+                await new Promise((resolve) => setTimeout(resolve, 200));
+                return {
+                  revokeAll: Boolean(document.querySelector('#social-add [data-social="revoke"]')),
+                  rows: document.querySelectorAll('#view-friends [data-social="revoke-code"]').length,
+                };
+              })()`);
+              out.oldRevoked = await js('window.CleanMusic.socialRevokeCode("")');
+              fake.setLegacyCodes(false);
+              await js('window.CleanMusic.socialInvite("multi", false)');
+              return out;
+            })().catch((error) => ({ error: error.message }));
+            const multiOk = multi.made && multi.redeemed === '202,409,202' && multi.ui && multi.ui.requests === 2 && multi.ui.acceptAll &&
+              /2\/5 benutzt/.test(multi.ui.counter) && multi.ui.revoke && /mehrere/.test(multi.ui.kind) && multi.ui.opts === 2 &&
+              multi.accepted === 2 && multi.friends && multi.noRequests && !multi.joinedNote && multi.revoked === true && multi.gone === 404 &&
+              multi.forgotten && multi.refused && /Freundescodes erzeugt – ein neuer geht wieder in 3 Minuten \(um \d{1,2}:\d{2}\)/.test(multi.rateText || '') &&
+              multi.oldServer && multi.oldUi && multi.oldUi.revokeAll && multi.oldUi.rows === 0 && multi.oldRevoked === true;
             const friend2 = await fake.remoteClient();
             const code2 = (await friend2.call('POST', '/v1/friend-code', {})).data.code;
             const deep = parseDeepLink(`cleanmusic://friend?c=${code2}`);
@@ -2962,6 +3038,7 @@ function createMainWindow() {
               me: ui.me.trim(),
               redeemed: redeemed.status,
               friendRequests: requestsOk || { requestUi, accepted, onlineNote, onlineBefore, onlineOn, onlineOff, legacy: legacy.status, legacyVisible, declined, declinedGone, stillWaits },
+              multiCodes: multiOk || multi,
               ui,
               qr: Boolean(appState.code && appState.code.qr),
               reacted,
@@ -2980,7 +3057,7 @@ function createMainWindow() {
               rooms: roomOk || rooms,
               signed: log.length > 0 && log.every((entry) => entry.signed),
               requests: log.length,
-              deleted: Boolean(deleted) && !fs.existsSync(social.keyFile()) && !after.local.enabled && accountsLeft === 3,
+              deleted: Boolean(deleted) && !fs.existsSync(social.keyFile()) && !after.local.enabled && accountsLeft === 5,
             };
             await social.setServer('');
             await fake.close();
@@ -2990,7 +3067,7 @@ function createMainWindow() {
               ui.home === 1 && ui.rows === 0 && ui.listen === 1 && ui.cards === 1 && ui.homeCover === 1 && ui.emojis === 5 && ui.count === '1' && result.qr &&
               reacted === true && result.played && tickOff === 'none' && result.shared === 'false,true' && result.inbox === 1 &&
               result.cleared && deepOk && result.viaLink && result.reports === 1 && result.blocked && result.killSwitch &&
-              result.signed && result.deleted && groupOk && roomOk;
+              result.signed && result.deleted && groupOk && roomOk && multiOk;
             if (!ok) throw new Error(JSON.stringify(result));
             console.log('SMOKE_SOCIAL_SERVER:', JSON.stringify(result));
           } catch (error) {
@@ -4626,6 +4703,36 @@ function createMainWindow() {
           console.error('SMOKE_STARTMENU_FAIL:', error.message);
         }
 
+        // Full titles for previews (core/match.js): the app's attempt against a
+        // stub plugin (gone upload, second try with its own search, nothing
+        // found → "30 s" + one toast, loose title) and the diagnosis line with
+        // hosts only. Own block, so a failure above never hides it.
+        try {
+          const full = await mainWindow.webContents.executeJavaScript('window.CleanMusic.fullMatchSmoke()');
+          const text = await diagnosticText();
+          const diagLine = text.split('\n').find((line) => line.includes('kein voller Titel (nicht gefunden)')) || '';
+          full.diagnose = {
+            line: Boolean(diagLine),
+            host: diagLine.includes('cdn.smoke.invalid'),
+            noUrl: !/https?:\/\/|q=geheim/.test(diagLine),
+          };
+          const fullOk = Boolean(full) &&
+            full.deadKnown && full.deadKnown.ok && full.deadKnown.excluded && full.deadKnown.remembered &&
+            full.secondTry && full.secondTry.ok && full.secondTry.goneBad && !full.secondTry.karaokeTried &&
+            full.notFound && full.notFound.reason === 'notfound' && full.notFound.toast && full.notFound.previewOnly &&
+            full.notFound.again.reason === 'known-miss' && full.notFound.again.calls === 0 && !full.notFound.again.toast &&
+            full.notFound.forced &&
+            /kein voller Titel \(nicht gefunden\)/.test(full.notFound.diagnosis.art) &&
+            full.notFound.diagnosis.detail.includes('cdn.smoke.invalid') && !/https?:/.test(full.notFound.diagnosis.detail) &&
+            full.row && full.row.badge && full.row.fullBadge && full.row.retryItem &&
+            full.loose && full.loose.ok &&
+            full.diagnose.line && full.diagnose.host && full.diagnose.noUrl;
+          if (!fullOk) console.error('SMOKE_FULLMATCH_FAIL:', JSON.stringify(full));
+          else console.log('SMOKE_FULLMATCH:', JSON.stringify(full));
+        } catch (error) {
+          console.error('SMOKE_FULLMATCH_FAIL:', cleanText(error && error.message, 200));
+        }
+
         // Similar titles in playlist imports (core/similar.js): stand-in
         // lookups, review "X gefunden · Y ähnlich · Z fehlen", unticked titles
         // stay out. Own block, so a failure above never hides it.
@@ -4647,6 +4754,37 @@ function createMainWindow() {
           else console.log('SMOKE_IMPORT_SIMILAR:', JSON.stringify(similar));
         } catch (error) {
           console.error('SMOKE_IMPORT_SIMILAR_FAIL:', cleanText(error && error.message, 200));
+        }
+
+        // Albums & soundtracks in the search (core/albums.js): cards, order
+        // (albums first for "OST"), track list view, play/queue/save and
+        // "Titelliste suchen" for a 3-hour plugin hit. The real catalogues are
+        // asked once too – tolerated when offline, but then complete albums
+        // (more than Deezer's 25 titles) are required.
+        try {
+          const albums = await mainWindow.webContents.executeJavaScript('window.CleanMusic.searchAlbumsSmoke()');
+          const real = (albums && albums.real) || {};
+          const realOk =
+            real.offline === true ||
+            (real.albums > 0 && real.tracks > 0 && (!real.longAlbum || real.longTracks > 25));
+          const albumsOk = Boolean(albums) && !albums.error &&
+            albums.module === true && albums.bridge === true &&
+            albums.cards === 2 && albums.firstSoundtrack === true &&
+            albums.albumsFirst === true && albums.jumpHiddenFirst === true &&
+            albums.afterTracks === true && albums.jump === true &&
+            albums.viewOpen === true && albums.rows === 30 && albums.title === 'Smoke Quest (Original Soundtrack)' &&
+            albums.playKind === 'albumview' && albums.playCount === 30 && albums.playIndex === 0 &&
+            albums.playFirst === 'Smoke Track 1' &&
+            /Smoke Quest/.test(albums.why || '') &&
+            albums.queued === 30 &&
+            /Smoke Quest/.test(albums.saveName || '') && albums.playlistItems === 30 && albums.playlistDeleted === true &&
+            albums.longButton === true && albums.shortButton === false &&
+            albums.tracklistOpened === true && /Smoke Quest/.test(albums.tracklistQuery || '') &&
+            realOk;
+          if (!albumsOk) console.error('SMOKE_SEARCH_ALBUMS_FAIL:', JSON.stringify(albums));
+          else console.log('SMOKE_SEARCH_ALBUMS:', JSON.stringify(albums));
+        } catch (error) {
+          console.error('SMOKE_SEARCH_ALBUMS_FAIL:', cleanText(error && error.message, 200));
         }
 
         // Restart with stored data: the run above starts from an empty
@@ -5227,6 +5365,183 @@ ipcMain.handle('radio-stations', async (_event, options = {}) => {
     };
   }
 });
+
+/* --- What is playing on the radio right now? -------------------------- *
+ * Most internet stations send an ICY title next to the audio. We open the
+ * stream separately (the <audio> element cannot read those headers), take the
+ * first metadata block and close the connection again. Results are cached for
+ * a few seconds so the renderer's poll never hammers a station. */
+
+const radioMetaCache = new Map();
+const radioMetaPending = new Map();
+const RADIO_META_CACHE_MS = 15000;
+const RADIO_META_MISS_MS = 45000;
+
+function readIcyTitle(rawUrl, redirects = 0, allowPrivate = false) {
+  return new Promise((resolve) => {
+    let done = false;
+    let timer = null;
+    let request = null;
+
+    const finish = (value) => {
+      if (done) return;
+      done = true;
+      if (timer) clearTimeout(timer);
+      try {
+        if (request) request.destroy();
+      } catch {
+        /* already gone */
+      }
+      resolve(value);
+    };
+
+    timer = setTimeout(() => finish(null), 8000);
+
+    let target;
+    try {
+      target = new URL(rawUrl);
+    } catch {
+      finish(null);
+      return;
+    }
+    if (!/^https?:$/.test(target.protocol) || (!allowPrivate && CMIcy.isPrivateHost(target.hostname))) {
+      finish(null);
+      return;
+    }
+
+    const lib = target.protocol === 'https:' ? https : http;
+    try {
+      request = lib.get(
+        target,
+        {
+          headers: {
+            'Icy-MetaData': '1',
+            Accept: '*/*',
+            'User-Agent': 'CleanMusic/radio-metadata',
+          },
+        },
+        (response) => {
+          const status = Number(response.statusCode) || 0;
+
+          if (status >= 300 && status < 400 && response.headers.location && redirects < 3) {
+            done = true;
+            if (timer) clearTimeout(timer);
+            try {
+              request.destroy();
+            } catch {
+              /* already gone */
+            }
+            let next;
+            try {
+              next = new URL(response.headers.location, target).toString();
+            } catch {
+              resolve(null);
+              return;
+            }
+            resolve(readIcyTitle(next, redirects + 1, allowPrivate));
+            return;
+          }
+
+          if (status < 200 || status >= 300) {
+            response.resume();
+            finish(null);
+            return;
+          }
+
+          const interval = CMIcy.metaInterval(response.headers);
+          if (!interval) {
+            // No ICY support: the station name is all we can show.
+            response.resume();
+            finish(null);
+            return;
+          }
+
+          let pending = Buffer.alloc(0);
+          let skip = interval;
+
+          response.on('data', (chunk) => {
+            pending = pending.length ? Buffer.concat([pending, chunk]) : chunk;
+
+            while (pending.length) {
+              if (skip > 0) {
+                if (pending.length <= skip) {
+                  skip -= pending.length;
+                  pending = Buffer.alloc(0);
+                  break;
+                }
+                pending = pending.subarray(skip);
+                skip = 0;
+              }
+
+              if (!pending.length) break;
+              const length = pending[0] * 16;
+              if (!length) {
+                // Empty metadata block: the next one follows after interval bytes.
+                pending = pending.subarray(1);
+                skip = interval;
+                continue;
+              }
+              if (pending.length < 1 + length) break;
+
+              const block = pending.subarray(1, 1 + length).toString('utf8');
+              pending = pending.subarray(1 + length);
+              const song = CMIcy.parseStreamTitle(block);
+              if (song) {
+                finish(Object.assign({ ok: true }, CMIcy.splitTitle(song), { at: Date.now() }));
+                return;
+              }
+              skip = interval;
+            }
+
+            // A broken server must not grow this buffer forever.
+            if (pending.length > 512 * 1024) finish(null);
+          });
+          response.on('error', () => finish(null));
+          response.on('end', () => finish(null));
+        }
+      );
+    } catch {
+      finish(null);
+      return;
+    }
+    request.on('error', () => finish(null));
+  });
+}
+
+ipcMain.handle('radio-now-playing', async (_event, rawUrl) => {
+  const url = String(rawUrl || '').trim().slice(0, 2048);
+  if (!/^https?:\/\//i.test(url)) return { ok: false, reason: 'url' };
+
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return { ok: false, reason: 'url' };
+  }
+  if (CMIcy.isPrivateHost(parsed.hostname) && !isSmoke) return { ok: false, reason: 'host' };
+
+  const cached = radioMetaCache.get(url);
+  if (cached && Date.now() - cached.at < (cached.payload.ok ? RADIO_META_CACHE_MS : RADIO_META_MISS_MS)) {
+    return cached.payload;
+  }
+  if (radioMetaPending.has(url)) return radioMetaPending.get(url);
+
+  const promise = readIcyTitle(url, 0, isSmoke)
+    .then((result) => {
+      const payload = result && result.title ? result : { ok: false, reason: 'none' };
+      radioMetaCache.set(url, { at: Date.now(), payload });
+      if (radioMetaCache.size > 60) {
+        const oldest = Array.from(radioMetaCache.entries()).sort((a, b) => a[1].at - b[1].at)[0];
+        if (oldest) radioMetaCache.delete(oldest[0]);
+      }
+      return payload;
+    })
+    .catch(() => ({ ok: false, reason: 'error' }))
+    .finally(() => radioMetaPending.delete(url));
+  radioMetaPending.set(url, promise);
+  return promise;
+});
+
 
 ipcMain.handle('top-tracks', async () => {
   try {
@@ -8481,6 +8796,68 @@ async function smokeRedirect() {
   }
 }
 
+// A tiny ICY stream: an audio chunk, then the metadata block with the song
+// title. The player poll must read it and show "Artist · Station".
+async function smokeRadioMeta() {
+  if (!isSmoke) throw new Error('Radio-Meta-Smoke ist nur im Smoke-Profil erlaubt.');
+  const title = "StreamTitle='Smoke Artist - Smoke Song';";
+  const padded = title.padEnd(Math.ceil(title.length / 16) * 16, '\0');
+  const block = Buffer.concat([Buffer.from([padded.length / 16]), Buffer.from(padded)]);
+  const chunk = Buffer.from([0xff, 0xfb, 0x90, 0x64]);
+  let keep = null;
+  const server = http.createServer((request, response) => {
+    response.writeHead(200, {
+      'content-type': 'audio/mpeg',
+      'icy-metaint': '4',
+      'icy-name': 'Smoke Radio',
+    });
+    response.write(chunk);
+    response.write(block);
+    keep = setInterval(() => {
+      try {
+        response.write(chunk);
+      } catch {
+        /* client gone */
+      }
+    }, 1000);
+    request.on('close', () => clearInterval(keep));
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const url = `http://127.0.0.1:${server.address().port}/live`;
+  try {
+    const direct = await mainWindow.webContents.executeJavaScript(
+      `window.cm.radioNowPlaying(${JSON.stringify(url)})`
+    );
+    const ui = await mainWindow.webContents.executeJavaScript(
+      `window.CleanMusic.radioMetaDemo(${JSON.stringify(url)})`
+    );
+    const result = {
+      directTitle: direct && direct.title,
+      directArtist: direct && direct.artist,
+      title: ui && ui.title,
+      artist: ui && ui.artist,
+      addTitle: ui && ui.addTitle,
+    };
+    if (
+      result.directTitle !== 'Smoke Song' ||
+      result.directArtist !== 'Smoke Artist' ||
+      result.title !== 'Smoke Song' ||
+      !String(result.artist || '').includes('Smoke Artist') ||
+      !String(result.artist || '').includes('Smoke Radio') ||
+      !String(result.addTitle || '').includes('Radio')
+    ) {
+      throw new Error(JSON.stringify(result));
+    }
+    return result;
+  } finally {
+    clearInterval(keep);
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
 // Start menu shortcut: portable copies have none, and without it Windows has
 // nothing to pin to Start or the taskbar. The smoke profile writes into its own
 // folder, so the real Start menu is never touched.
@@ -9183,7 +9560,9 @@ function cleanDiagnosticProblems(input) {
       const mode = DIAGNOSTIC_MODES.includes(row.mode) ? row.mode : '';
       return {
         at: cleanText(row.at, 40),
-        art: redactDiagnostic(cleanText(row.art, 60)),
+        art: redactDiagnostic(cleanText(row.art, 90)),
+        // e.g. why a full title was not found – web addresses only as host
+        detail: redactDiagnostic(urlsToHosts(cleanText(row.detail || '', 300)).slice(0, 120)),
         mode,
         readyState: Math.max(0, Math.min(4, Math.floor(Number(row.readyState) || 0))),
         networkState: Math.max(0, Math.min(3, Math.floor(Number(row.networkState) || 0))),
@@ -9191,6 +9570,17 @@ function cleanDiagnosticProblems(input) {
         title: redactDiagnostic(cleanText(row.title, 80)),
       };
     });
+}
+
+// "Fehler bei https://host/pfad?sig=…" → "Fehler bei host" (diagnosis: hosts only).
+function urlsToHosts(value) {
+  return String(value == null ? '' : value).replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>)]+/gi, (url) => {
+    try {
+      return new URL(url).host || '[Adresse]';
+    } catch {
+      return '[Adresse]';
+    }
+  });
 }
 
 function redactDiagnostic(value) {
@@ -9257,7 +9647,7 @@ async function diagnosticText() {
   else {
     audio.problems.forEach((problem) => {
       lines.push(
-        `[${problem.at}] ${problem.art} · Modus ${problem.mode || 'unbekannt'} · readyState ${problem.readyState} · networkState ${problem.networkState} · ${problem.host || 'ohne Host'} · ${problem.title || 'ohne Titel'}`
+        `[${problem.at}] ${problem.art} · Modus ${problem.mode || 'unbekannt'} · readyState ${problem.readyState} · networkState ${problem.networkState} · ${problem.host || 'ohne Host'} · ${problem.title || 'ohne Titel'}${problem.detail ? ` · ${problem.detail}` : ''}`
       );
     });
   }
@@ -10176,27 +10566,30 @@ ipcMain.handle('artist-page', async (_event, input) => {
   }
 });
 
-ipcMain.handle('album-tracks', async (_event, albumId) => {
-  const id = Number(albumId) || 0;
-  if (!id) return { title: '', tracks: [], error: 'Kein Album.' };
+// Deezer (a number from the artist page, or 'deezer:<id>') and Apple
+// ('apple:<id>') albums. Deezer's album object only carries 25 titles – the
+// rest comes from album/<id>/tracks (core/albums.js loadAlbum).
+ipcMain.handle('album-tracks', async (_event, input) => {
   try {
-    const album = await fetchJson(`https://api.deezer.com/album/${id}`);
-    const cover = {
-      id,
-      title: album && album.title,
-      cover: album && album.cover,
-      cover_small: album && album.cover_small,
-      cover_medium: album && album.cover_medium,
-      cover_big: album && album.cover_big,
-      cover_xl: album && album.cover_xl,
-      md5_image: album && album.md5_image,
-    };
-    const tracks = (album && album.tracks && Array.isArray(album.tracks.data) ? album.tracks.data : []).map((track) =>
-      Object.assign({}, track, { album: cover })
-    );
-    return { title: cleanText(album && album.title, 200), tracks: normalizeDeezer({ data: tracks }), error: null };
+    return await CMAlbums.loadAlbum(input, (url) => fetchJson(url), {
+      deezer: (json) => normalizeDeezer(json),
+      apple: (json) => normalizeItunes(json),
+    });
   } catch (error) {
     return { title: '', tracks: [], error: friendlyNetError(error).message || error.message };
+  }
+});
+
+// Albums & soundtracks in the search: Apple (entity=album) and Deezer
+// (search/album), the same public catalogues as the title search.
+ipcMain.handle('search-albums', async (_event, query) => {
+  if (typeof query !== 'string') return CMAlbums.emptyResult('');
+  try {
+    return await CMAlbums.search(query, (url) => fetchJson(url));
+  } catch (error) {
+    return Object.assign(CMAlbums.emptyResult(cleanText(query, 120)), {
+      errors: [{ source: 'Apple Music & Deezer', message: friendlyNetError(error).message || 'nicht erreichbar' }],
+    });
   }
 });
 

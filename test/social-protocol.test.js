@@ -79,6 +79,20 @@ check('friend codes: format, parsing from links and chat, typo-tolerant', () => 
   assert.equal(P.friendLink(code), 'https://bellocccyt.github.io/cleanmusic/f/#F1-0123-4567-89AZ');
 });
 
+check('2.8: friend code options – one person by default, 2–30 people, 1 or 7 days, ohne Nachfrage', () => {
+  assert.deepEqual(P.friendCodeOptions(undefined), { max: 1, days: 1, auto: false });
+  assert.deepEqual(P.friendCodeOptions({ requests: true }), { max: 1, days: 1, auto: false });
+  assert.deepEqual(P.friendCodeOptions({ uses: 20, days: 7 }), { max: 20, days: 7, auto: false });
+  assert.deepEqual(P.friendCodeOptions({ uses: 99, days: 3, auto: true }), { max: 30, days: 1, auto: true });
+  assert.deepEqual(P.friendCodeOptions({ uses: -5, days: 7 }), { max: 1, days: 1, auto: false }, '7 Tage nur für mehrere');
+  assert.deepEqual(P.friendCodeOptions({ uses: '5', auto: 'ja' }), { max: 5, days: 1, auto: false });
+  assert.equal(P.LIMITS.multiCodeUses, 30);
+  assert.equal(P.LIMITS.multiCodeTtlMs, 7 * 24 * 3600 * 1000);
+  assert.ok(P.LIMITS.openRequestsIn >= P.LIMITS.openMultiCodes * P.LIMITS.multiCodeUses, 'ein voller Satz Mehrfach-Codes passt in die Anfragen');
+  assert.ok(P.CODE_ID_RE.test('abcdEFGH_-123456'));
+  assert.equal(P.CODE_ID_RE.test('abc'), false);
+});
+
 check('song references: same rules as share links, no local files or radio', () => {
   assert.deepEqual(P.cleanRef({ src: 'deezer', id: '3135553', title: ' One  More Time ', artist: 'Daft Punk' }), {
     src: 'deezer', id: '3135553', title: 'One More Time', artist: 'Daft Punk',

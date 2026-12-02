@@ -13,6 +13,7 @@
  *   routes.js     endpoint table
  *   admin.js      operator endpoints (ADMIN_TOKEN)
  *   cleanup.js    the 10-minute housekeeping job
+ *   codes.js      friend codes for one or several people (2.8)
  *   groups.js, requests.js, presence.js, rooms.js – feature modules
  *   sync.js, vault.js – Konto & Abgleich (Name + Passwort, Ende-zu-Ende, Tresor je Konto)
  *
@@ -21,13 +22,15 @@
  * reports (30 days), nonces (10 min), rate-limit counters (IP prefixes only
  * as a daily-salted hash, at most 24 h). Inactive accounts go after 12 months.
  * 2.1: friend requests (7 days) and – only with the switch "Mir online zeigen" –
- * one minute-rounded presence.
+ * one minute-rounded presence. 2.8: friend codes for several people (up to
+ * 7 days, a use counter); every "zu viele Anfragen" says which limit and when
+ * it works again (`what`, `retryAt`, Retry-After).
  */
 import { DurableObject } from 'cloudflare:workers';
 import names from '../../../lib/social-names.js';
 import proto from '../../../lib/social-protocol.js';
-import { json, fail, TOO_MANY } from './http.js';
-import { SCHEMA, RATE, MIN, HOUR, NEW_ACCOUNT_MS } from './config.js';
+import { json, fail, tooMany } from './http.js';
+import { SCHEMA, RATE, MIN, HOUR, NEW_ACCOUNT_MS, IP_LIMIT } from './config.js';
 import * as security from './security.js';
 import * as accounts from './accounts.js';
 import * as adminTools from './admin.js';
@@ -35,6 +38,7 @@ import * as routes from './routes.js';
 import * as cleanup from './cleanup.js';
 import * as groups from './groups.js';
 import * as requests from './requests.js';
+import * as codes from './codes.js';
 import * as presence from './presence.js';
 import * as rooms from './rooms.js';
 import * as sync from './sync.js';
@@ -54,9 +58,11 @@ export class SocialHub extends DurableObject {
       friends: Number(test.friends) || proto.LIMITS.friends,
       activityTtlMs: Number(test.activityTtlMs) || proto.LIMITS.activityTtlMs,
       codeTtlMs: Number(test.codeTtlMs) || proto.LIMITS.codeTtlMs,
+      weekCodeTtlMs: Number(test.weekCodeTtlMs) || proto.LIMITS.multiCodeTtlMs,
       accountsPerIp: Number(test.accountsPerIp) || 3,
       requestTtlMs: Number(test.requestTtlMs) || proto.LIMITS.requestTtlMs,
       openRequests: Number(test.openRequests) || proto.LIMITS.openRequests,
+      openRequestsIn: Number(test.openRequestsIn) || proto.LIMITS.openRequestsIn,
       onlineTtlMs: Number(test.onlineTtlMs) || proto.LIMITS.onlineTtlMs,
     };
     this.roomLimits = Object.assign({}, proto.LIMITS, {
@@ -74,6 +80,7 @@ export class SocialHub extends DurableObject {
         (statement) => this.sql.exec(statement)
       );
       requests.migrateRequests(this);
+      codes.migrateCodes(this);
       rooms.migrateRooms(this);
       if (!(await ctx.storage.getAlarm())) await ctx.storage.setAlarm(Date.now() + 10 * MIN);
     });
@@ -118,26 +125,51 @@ export class SocialHub extends DurableObject {
       enabled: this.enabled(),
       sync: sync.enabled(this),
       pow: this.powBits(),
-      limits: { friends: this.limits.friends, activityTtl: this.limits.activityTtlMs, codeTtl: this.limits.codeTtlMs },
+      limits: {
+        friends: this.limits.friends,
+        activityTtl: this.limits.activityTtlMs,
+        codeTtl: this.limits.codeTtlMs,
+        multiCodes: { uses: proto.LIMITS.multiCodeUses, days: [1, 7] },
+      },
       emojis: proto.EMOJIS,
     };
   }
 
   /* --- rate limits (fixed windows) -------------------------------------- */
-  hit(bucket, limit, windowMs, now) {
+  // `what` names the limit for the 429 answer (2.8): a refused hit remembers
+  // it in this.blocked together with the end of the window.
+  hit(bucket, limit, windowMs, now, what) {
     const win = Math.floor(now / windowMs);
     const key = `${bucket}:${win}`;
     const row = this.one('SELECT n FROM limits WHERE bucket = ?', key);
-    if (row && row.n >= limit) return false;
+    if (row && row.n >= limit) {
+      if (what) this.blocked = { what, retryAt: (win + 1) * windowMs };
+      return false;
+    }
     if (row) this.run('UPDATE limits SET n = n + 1 WHERE bucket = ?', key);
     else this.run('INSERT INTO limits (bucket, n, exp) VALUES (?, 1, ?)', key, (win + 1) * windowMs);
     return true;
   }
 
-  limit(account, name, now) {
+  rate(account, name, now) {
     const [normal, fresh, windowMs] = RATE[name];
     const isNew = now - account.created < NEW_ACCOUNT_MS;
-    return this.hit(`k:${account.id}:${name}`, isNew ? fresh : normal, windowMs, now);
+    return { bucket: `k:${account.id}:${name}`, limit: isNew ? fresh : normal, windowMs };
+  }
+
+  limit(account, name, now) {
+    const { bucket, limit, windowMs } = this.rate(account, name, now);
+    return this.hit(bucket, limit, windowMs, now, name);
+  }
+
+  /** Is there room left in this limit? Counts nothing (2.8: wrong codes only count when they miss). */
+  peek(account, name, now) {
+    const { bucket, limit, windowMs } = this.rate(account, name, now);
+    const win = Math.floor(now / windowMs);
+    const row = this.one('SELECT n FROM limits WHERE bucket = ?', `${bucket}:${win}`);
+    if (!row || row.n < limit) return true;
+    this.blocked = { what: name, retryAt: (win + 1) * windowMs };
+    return false;
   }
 
   /* --- request entry ---------------------------------------------------- */
@@ -154,7 +186,7 @@ export class SocialHub extends DurableObject {
       if (!proto.isEndpoint(method, path)) return fail(404, 'unbekannt', 'Diese Adresse gibt es nicht.');
 
       const ip = await security.ipHash(this, request.headers.get('cm-ip') || 'unbekannt', now);
-      if (!this.hit(`ip:${ip}:all`, 600, 10 * MIN, now)) return TOO_MANY();
+      if (!this.hit(`ip:${ip}:all`, IP_LIMIT, 10 * MIN, now, 'ip')) return tooMany(this.blocked, now);
 
       const declared = Number(request.headers.get('content-length') || 0);
       if (declared > proto.BODY_MAX) return fail(413, 'zu-gross', 'Die Anfrage ist zu groß.');
@@ -211,7 +243,10 @@ export class SocialHub extends DurableObject {
         extra.codeHash = proto.toBase64Url(await security.sha256(extra.code));
       }
 
-      return this.ctx.storage.transactionSync(() => {
+      // Synchronous from here: this.blocked belongs to this request only.
+      this.blocked = null;
+      const response = this.ctx.storage.transactionSync(() => {
+        this.blocked = null;
         if (!security.useNonce(this, auth.id, request.headers.get(proto.HEADERS.nonce), now)) {
           return fail(401, 'wiederholt', 'Diese Anfrage wurde schon einmal gesendet.');
         }
@@ -227,6 +262,8 @@ export class SocialHub extends DurableObject {
         if (!deleting) presence.touchPresence(this, account.id, now);
         return routes.dispatch(this, method, path, account, data, extra, now);
       });
+      // 2.8: every TOO_MANY says which limit and when it works again.
+      return response.status === 429 && this.blocked ? tooMany(this.blocked, now) : response;
     } catch (error) {
       console.error('social', path, error && error.message);
       return fail(500, 'fehler', 'Serverfehler – bitte später noch einmal.');

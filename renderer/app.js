@@ -94,6 +94,9 @@
   const CMMixes = window.CMMixes;
   if (!CMMixes) throw new Error('renderer/core/mixes.js fehlt');
 
+  const CMMatch = window.CMMatch;
+  if (!CMMatch) throw new Error('renderer/core/match.js fehlt');
+
   const CMStudio = window.CMStudio || null;
 
   const ICONS = {
@@ -127,6 +130,8 @@
       '<svg class="ic" viewBox="0 0 24 24"><path d="M4 7h9"></path><path d="M4 12h9"></path><path d="M4 17h5"></path><path d="M15 9.5v9l6-4.5z"></path></svg>',
     list:
       '<svg class="ic" viewBox="0 0 24 24"><path d="M4 6h11"></path><path d="M4 11h11"></path><path d="M4 16h6"></path><path d="M18 18.5V8l3-1"></path><circle cx="16" cy="18.5" r="2"></circle></svg>',
+    album:
+      '<svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"></circle><circle cx="12" cy="12" r="2.6"></circle><path d="M12 5.5a6.5 6.5 0 0 1 6.5 6.5"></path></svg>',
     shuffle:
       '<svg class="ic" viewBox="0 0 24 24"><path d="M16 3h5v5"></path><path d="M4 20 21 3"></path><path d="M21 16v5h-5"></path><path d="M15 15l6 6"></path><path d="M4 4l5 5"></path></svg>',
     edit:
@@ -340,8 +345,11 @@
     pluginCharts: { pluginId: null, items: [], loading: false, loaded: false, error: null },
     trend: 'charts', // 'charts' | 'releases' on the home page
     radio: { stations: [], entries: [], loading: false, loaded: false, error: null, tag: '', query: '' },
+    radioMeta: null, // ICY "now playing" of the current radio stream: { url, title, artist, song, at }
     plugins: { list: [], dirs: [], loading: false, loaded: false },
     pluginSearch: { pluginId: null, query: '', results: [], loading: false, error: null },
+    albumSearch: { query: '', albums: [], loading: false, errors: [] },
+    albumPage: null, // the album opened from the search: { ref, album, tracks, loading, error, from }
     recs: Object.assign(
       { tracks: [], seeds: [], loading: false, loaded: false, error: null, seedKey: '', at: 0 },
       restoreRecs()
@@ -407,6 +415,10 @@
   let toastTimer = null;
   let searchRequestId = 0;
   let pluginSearchRequestId = 0;
+  let albumSearchRequestId = 0;
+  let albumStub = null; // smoke test only: stand-in album catalogue (window.cm is frozen)
+  let radioMetaTimer = null; // polls the ICY title while a radio station plays
+  let radioMetaToken = 0; // ignores late answers after a station change
   let playToken = 0;
   let pendingSeek = null; // { token, at } – one-shot seek for a restored session
   let prefetchTimer = null;
@@ -561,6 +573,94 @@
 
   function currentItem() {
     return state.queue.items[state.queue.index] || null;
+  }
+
+  // The ICY title belongs to exactly one stream; a late answer for the
+  // previous station must never overwrite the new one.
+  function radioMetaFor(item) {
+    if (!item || item.kind !== 'radio' || !item.url) return null;
+    const meta = state.radioMeta;
+    if (!meta || meta.url !== item.url || !meta.title) return null;
+    return meta;
+  }
+
+  // What the player bar shows: the current song on the radio, the entry itself
+  // everywhere else. The station name stays visible in the artist line.
+  function displayTrack(item) {
+    if (!item) return { title: t('player.nothingSelected'), artist: '' };
+    const meta = radioMetaFor(item);
+    if (meta) {
+      return {
+        title: meta.title,
+        artist: [meta.artist, item.title].filter(Boolean).join(' \u00b7 '),
+      };
+    }
+    return { title: item.title, artist: item.artist || item.sourceLabel || '' };
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Radio: what is playing right now (ICY metadata)
+   *
+   * The stream header says when a title block follows; main.js reads it and
+   * hands back { artist, title, song }. We poll every 20 seconds while the
+   * station is selected, also when paused, so the player always names the
+   * current song. Stations without metadata simply keep their own name.
+   * ---------------------------------------------------------------- */
+
+  const RADIO_META_POLL_MS = 20000;
+
+  function stopRadioMeta() {
+    clearInterval(radioMetaTimer);
+    radioMetaTimer = null;
+    radioMetaToken += 1;
+    if (state.radioMeta) {
+      state.radioMeta = null;
+      const item = currentItem();
+      if (item) setNowPlaying(item);
+    }
+  }
+
+  async function refreshRadioMeta() {
+    const item = currentItem();
+    if (!item || item.kind !== 'radio' || !item.url) return;
+    if (!bridge || typeof bridge.radioNowPlaying !== 'function') return;
+
+    const token = ++radioMetaToken;
+    let result = null;
+    try {
+      result = await bridge.radioNowPlaying(item.url);
+    } catch {
+      result = null;
+    }
+    if (token !== radioMetaToken) return;
+    const still = currentItem();
+    if (!still || still.kind !== 'radio' || still.url !== item.url) return;
+
+    const title = result && result.ok && result.title ? String(result.title).slice(0, 200) : '';
+    const artist = result && result.ok && result.artist ? String(result.artist).slice(0, 120) : '';
+    const song = result && result.ok ? String(result.song || title).slice(0, 240) : '';
+    const before = state.radioMeta && state.radioMeta.url === item.url ? state.radioMeta : null;
+    if (!title) {
+      // No ICY support: remember the miss so we do not refetch on every tick.
+      if (!before || before.title || !before.empty) {
+        state.radioMeta = { url: item.url, title: '', artist: '', song: '', empty: true, at: Date.now() };
+        setNowPlaying(item);
+      }
+      return;
+    }
+    if (before && before.title === title && before.artist === artist) return;
+    state.radioMeta = { url: item.url, title, artist, song, at: Date.now() };
+    setNowPlaying(item);
+  }
+
+  function startRadioMeta(item) {
+    clearInterval(radioMetaTimer);
+    radioMetaTimer = null;
+    radioMetaToken += 1;
+    if (!item || item.kind !== 'radio') return;
+    state.radioMeta = { url: item.url, title: '', artist: '', song: '', pending: true, at: Date.now() };
+    refreshRadioMeta();
+    radioMetaTimer = setInterval(refreshRadioMeta, RADIO_META_POLL_MS);
   }
 
   /* ---------------------------------------------------------------- *
@@ -1638,6 +1738,7 @@
       case 'local': return visibleLocal();
       case 'artist': return artistList('artist');
       case 'album': return artistList('album');
+      case 'albumview': return state.albumPage ? state.albumPage.tracks : [];
       case 'shared': return state.sharedList || [];
       case 'review': return reviewEntries();
       case 'resume': return resumeEntries();
@@ -1718,6 +1819,10 @@
     if (entry.kind === 'radio') return '<span class="song-preview live">LIVE</span>';
 
     if (entry.kind === 'preview') {
+      // No full title found lately – say so instead of the full length.
+      if (previewOnlyEntry(entry)) {
+        return `<span class="song-preview miss" title="${t('row.previewOnly')}">30 s</span>`;
+      }
       return fullMode()
         ? `<span class="song-preview full" title="${t('row.fullVia', {
             source: esc(matchPlugin().source.label),
@@ -1800,6 +1905,13 @@
           )}</span>
           ${licenseBadge(entry)}
           ${aiBadge(entry)}
+          ${
+            options.tracklist
+              ? `<button class="long-badge" data-act="tracklist" title="${esc(t('albums.longTitle'))}">${ICONS.list} ${t(
+                  'albums.findTracklist'
+                )}</button>`
+              : ''
+          }
         </span>
         ${bpmBadge(entry)}
         ${lengthBadge(entry)}
@@ -2579,7 +2691,15 @@
             <button class="service-menu-item" data-ctx-later>
               <span class="menu-ic">${ICONS.clock}</span>
               <span class="menu-text">${isLater(entries[0].id) ? t('menu.laterRemove') : t('menu.laterAdd')}</span>
-            </button>`
+            </button>
+            ${
+              previewOnlyEntry(entries[0])
+                ? `<button class="service-menu-item" data-ctx-retry-full>
+                    <span class="menu-ic">${ICONS.search}</span>
+                    <span class="menu-text">${t('menu.retryFull')}</span>
+                  </button>`
+                : ''
+            }`
           : ''
       }
       ${
@@ -5549,8 +5669,10 @@
 
     if (state.query) {
       fetchCatalog(state.query);
+      fetchAlbums(state.query);
       if (searchPlugin()) fetchPluginSearch(state.query);
     } else {
+      fetchAlbums('');
       renderSearchResults();
       if (!state.charts.loaded) loadCharts();
     }
@@ -5601,6 +5723,12 @@
           </div>`
         : '';
 
+    // Albums & soundtracks: before the single titles for "OST", "Soundtrack" …,
+    // otherwise after them (with a jump link at the top).
+    const albumLib = albumsLib();
+    const albumsFirst = Boolean(term && albumLib && albumLib.albumsFirst(term));
+    const albumBlock = '<div id="album-results" class="search-results album-search" hidden></div>';
+
     const local = term ? localSearchEntries(term) : [];
     const localSection = local.length
       ? `<div class="panel search-local">
@@ -5642,9 +5770,15 @@
 
         ${pluginHint}
 
+        <div id="album-jump" class="album-jump" hidden></div>
+
+        ${albumsFirst ? albumBlock : ''}
+
         <div id="plugin-results" class="search-results" hidden></div>
 
         <div id="search-results" class="search-results"></div>
+
+        ${albumsFirst ? '' : albumBlock}
 
         <div class="panel">
           <h3>${t('search.moreTitle')}</h3>
@@ -5668,6 +5802,7 @@
       </div>`;
 
     renderPluginResults();
+    renderAlbumResults();
   }
 
   async function fetchCatalog(query) {
@@ -5776,6 +5911,8 @@
       return;
     }
 
+    const rows = result.results.map((entry, index) => pluginRowHtml(entry, index));
+    const longHits = rows.filter((html) => html.includes('data-act="tracklist"')).length;
     host.innerHTML = `
       <div class="results-head">
         <span class="results-title">${ICONS.plug} ${esc(plugin.source.label)}</span>
@@ -5784,9 +5921,18 @@
           name: esc(plugin.name),
         })}</span>
       </div>
+      ${longHits ? `<p class="muted small album-long-note">${t('albums.longNote')}</p>` : ''}
       <div class="song-list">
-        ${result.results.map((entry, index) => songRow(entry, index, 'ext')).join('')}
+        ${rows.join('')}
       </div>`;
+  }
+
+  // A plugin hit of 20+ minutes is probably the whole OST in one video – it
+  // gets a "Titelliste suchen" button that opens the album instead.
+  function pluginRowHtml(entry, index) {
+    const lib = albumsLib();
+    const long = Boolean(lib && albumsAvailable() && lib.isLongVideo(entry));
+    return songRow(entry, index, 'ext', { tracklist: long });
   }
 
   function renderSearchResults() {
@@ -5858,6 +6004,331 @@
         ${tracks.map((entry, index) => songRow(entry, index, listKey)).join('')}
       </div>
       ${errorText ? `<p class="muted small">Teilweise fehlgeschlagen: ${esc(errorText)}</p>` : ''}`;
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Albums & soundtracks in the search (core/albums.js)
+   *
+   * Game soundtracks are often only one hours-long video in a plugin
+   * search. The catalogues (Apple entity=album, Deezer search/album) know
+   * the album with its titles: cards in the search, a track list view
+   * (#view-album) with play/queue/save, and "Titelliste suchen" on long
+   * plugin hits.
+   * ---------------------------------------------------------------- */
+
+  function albumsLib() {
+    return window.CMAlbums || null;
+  }
+
+  function albumsAvailable() {
+    return Boolean(albumsLib() && (albumStub || (bridge.searchAlbums && bridge.albumTracks)));
+  }
+
+  function albumSearchCall(term) {
+    return albumStub ? albumStub.searchAlbums(term) : bridge.searchAlbums(term);
+  }
+
+  function albumTracksCall(ref) {
+    return albumStub ? albumStub.albumTracks(ref) : bridge.albumTracks(ref);
+  }
+
+  async function fetchAlbums(query) {
+    const term = String(query || '').trim();
+    const lib = albumsLib();
+    const requestId = ++albumSearchRequestId;
+    if (!term || !albumsAvailable()) {
+      state.albumSearch = { query: term, albums: [], loading: false, errors: [] };
+      renderAlbumResults();
+      return;
+    }
+    state.albumSearch = { query: term, albums: [], loading: true, errors: [] };
+    renderAlbumResults();
+    let result;
+    try {
+      result = await albumSearchCall(term);
+    } catch (error) {
+      result = { albums: [], errors: [{ source: t('albums.title'), message: error.message }] };
+    }
+    if (requestId !== albumSearchRequestId) return;
+    state.albumSearch = {
+      query: term,
+      albums: (result && Array.isArray(result.albums) ? result.albums : [])
+        .filter((album) => album && album.id && (album.source === 'deezer' || album.source === 'apple'))
+        .slice(0, lib.LIMITS.results),
+      loading: false,
+      errors: result && Array.isArray(result.errors) ? result.errors : [],
+    };
+    renderAlbumResults();
+  }
+
+  function albumCountText(count) {
+    if (!count) return '';
+    return count === 1 ? t('albums.oneTrack') : t('albums.tracks', { count });
+  }
+
+  function albumCardHtml(album, index) {
+    const meta = [album.artist, albumCountText(album.tracks), album.year].filter(Boolean).join(' · ');
+    return `
+      <button class="artist-album album-card" data-search-album="${index}" title="${esc(
+        [album.title, album.artist].filter(Boolean).join(' – ')
+      )}">
+        <span class="album-card-art">
+          ${
+            album.cover
+              ? `<img src="${esc(album.cover)}" alt="" loading="lazy" draggable="false" />`
+              : '<span class="artist-album-blank">♪</span>'
+          }
+          ${album.soundtrack ? `<span class="album-tag">${t('albums.soundtrack')}</span>` : ''}
+        </span>
+        <strong>${esc(album.title)}</strong>
+        <small>${esc(meta)}</small>
+      </button>`;
+  }
+
+  function renderAlbumResults() {
+    const host = $('#album-results');
+    const jump = $('#album-jump');
+    if (!host) return;
+    const lib = albumsLib();
+    const term = state.query;
+    const result = state.albumSearch;
+    const first = Boolean(term && lib && lib.albumsFirst(term));
+    const hide = () => {
+      host.hidden = true;
+      host.innerHTML = '';
+      if (jump) {
+        jump.hidden = true;
+        jump.innerHTML = '';
+      }
+    };
+    if (!term || !lib || result.query !== term) return hide();
+    if (result.loading) {
+      // Only a soundtrack search waits visibly for its albums.
+      if (!first) return hide();
+      host.hidden = false;
+      host.innerHTML = `
+        <div class="search-status">
+          <span class="spinner small"></span>
+          <span>${t('albums.searching')}</span>
+        </div>`;
+      return;
+    }
+    if (!result.albums.length) return hide();
+    host.hidden = false;
+    host.innerHTML = `
+      <div class="results-head">
+        <span class="results-title">${ICONS.album} ${t('albums.title')}</span>
+        <span class="muted small">${t('albums.sub')}</span>
+      </div>
+      <div class="artist-albums album-results">${result.albums.map(albumCardHtml).join('')}</div>`;
+    if (jump) {
+      jump.hidden = first;
+      jump.innerHTML = first
+        ? ''
+        : `<button class="link-btn" data-search-action="albums">${ICONS.album} ${t('albums.jump', {
+            count: result.albums.length,
+          })}</button>`;
+    }
+  }
+
+  async function openSearchAlbum(album) {
+    if (!album || !album.id || !albumsAvailable()) return null;
+    if (state.selection.ids.size) clearSelection();
+    const ref = `${album.source}:${album.id}`;
+    const from = state.view === 'album' ? (state.albumPage && state.albumPage.from) || 'search' : state.view;
+    state.albumPage = { ref, album: Object.assign({}, album), tracks: [], loading: true, error: null, from };
+    if (state.fullscreen) closeFullscreen();
+    showView('album');
+    renderAlbumPage();
+    let result;
+    try {
+      result = await albumTracksCall(ref);
+    } catch (error) {
+      result = { tracks: [], error: error.message };
+    }
+    const page = state.albumPage;
+    if (!page || page.ref !== ref) return null;
+    page.loading = false;
+    page.tracks = (result && Array.isArray(result.tracks) ? result.tracks : []).map(previewEntry);
+    page.error = page.tracks.length ? null : (result && result.error) || 'empty';
+    if (result) {
+      ['title', 'artist', 'cover', 'year', 'link'].forEach((key) => {
+        if (result[key]) page.album[key] = result[key];
+      });
+      if (result.artistId) page.album.artistId = result.artistId;
+      if (result.total) page.album.tracks = result.total;
+    }
+    renderAlbumPage();
+    updatePlayingHighlights();
+    return page;
+  }
+
+  function albumErrorText(error) {
+    if (error === 'not-found') return t('albums.notFound');
+    if (error === 'empty') return t('albums.empty');
+    return error ? `${t('albums.failed')} ${error}` : t('albums.failed');
+  }
+
+  function renderAlbumPage() {
+    const host = $('#view-album');
+    if (!host) return;
+    const page = state.albumPage;
+    if (!page) {
+      host.innerHTML = '';
+      return;
+    }
+    const album = page.album;
+    const lib = albumsLib();
+    if (page.loading) {
+      host.innerHTML = `<div class="page"><div class="search-status"><span class="spinner small"></span><span>${t(
+        'albums.loading',
+        { name: esc(album.title) }
+      )}</span></div></div>`;
+      return;
+    }
+    const list = page.tracks;
+    const count = list.length;
+    const seconds = lib ? lib.totalSeconds(list) : 0;
+    const kind = album.soundtrack
+      ? t('albums.soundtrack')
+      : album.type === 'single'
+        ? t('artist.kindSingle')
+        : album.type === 'ep'
+          ? t('artist.kindEp')
+          : album.type === 'compile'
+            ? t('artist.kindCompilation')
+            : t('artist.kindAlbum');
+    const artist = album.artist
+      ? `<span class="artist-link" data-artist="${esc(album.artist)}"${
+          album.source === 'deezer' && album.artistId ? ` data-artist-deezer="${esc(album.artistId)}"` : ''
+        } title="${t('row.openArtist')}">${esc(album.artist)}</span>`
+      : '';
+    const meta = [artist, esc(albumCountText(count)), esc(album.year || ''), seconds ? esc(fmtLong(seconds)) : '', esc(album.sourceLabel || '')]
+      .filter(Boolean)
+      .join(' · ');
+    const partial =
+      count && album.tracks > count
+        ? `<p class="muted small album-partial">${t('albums.partial', { count, total: album.tracks })}</p>`
+        : '';
+    host.innerHTML = `
+      <div class="page album-page">
+        <div class="artist-hero album-hero">
+          ${
+            album.cover
+              ? `<img class="artist-photo album-cover" src="${esc(album.cover)}" alt="" />`
+              : '<div class="artist-photo album-cover">♪</div>'
+          }
+          <div class="artist-head">
+            <button class="link-btn artist-back" data-album-action="back">${t('artist.back')}</button>
+            <div class="eyebrow">${esc(kind)}</div>
+            <h2>${esc(album.title)}</h2>
+            <p>${meta}</p>
+            ${
+              count
+                ? `<div class="row">
+                    <button class="btn primary" data-album-action="play">${ICONS.play} ${t('albums.playAll')}</button>
+                    <button class="btn ghost" data-album-action="shuffle">${ICONS.shuffle} ${t('player.shuffle')}</button>
+                    <button class="btn ghost" data-album-action="queue">${ICONS.queueNext} ${t('albums.queue')}</button>
+                    <button class="btn ghost" data-album-action="save">${ICONS.plus} ${t('albums.save')}</button>
+                    ${
+                      album.link
+                        ? `<button class="btn ghost small" data-album-action="link" title="${t('row.openInService')}">↗</button>`
+                        : ''
+                    }
+                  </div>`
+                : ''
+            }
+          </div>
+        </div>
+        ${partial}
+        ${
+          count
+            ? `<div class="song-list">${list.map((entry, index) => songRow(entry, index, 'albumview')).join('')}</div>`
+            : `<div class="panel empty-search">
+                <h3>${esc(album.title)}</h3>
+                <p>${esc(albumErrorText(page.error))}</p>
+                <div class="row"><button class="btn ghost small" data-album-action="retry">${t('home.reload')}</button></div>
+              </div>`
+        }
+        <p class="muted small artist-note">${t('albums.note', { source: esc(album.sourceLabel || 'Deezer') })}</p>
+      </div>`;
+  }
+
+  async function saveAlbumAsPlaylist() {
+    const page = state.albumPage;
+    const lib = albumsLib();
+    if (!page || !page.tracks.length || !lib) return null;
+    const name = await askText({
+      title: t('albums.save'),
+      text: t('albums.saveText', { count: page.tracks.length, name: page.album.title }),
+      value: uniquePlaylistName(lib.playlistName(page.album), t('artist.kindAlbum')),
+      confirm: t('playlist.create'),
+    });
+    if (!name || state.albumPage !== page) return null;
+    const playlist = createPlaylist(name);
+    addToPlaylist(playlist.id, page.tracks);
+    return playlist;
+  }
+
+  // "Titelliste suchen" on a long plugin hit: open the best album straight
+  // away, otherwise show the album search for it.
+  async function findTracklist(entry) {
+    const lib = albumsLib();
+    if (!lib || !entry || !albumsAvailable()) return null;
+    const query = lib.albumQueryFor(entry);
+    if (!query) {
+      toast(t('albums.noTracklist'));
+      return null;
+    }
+    toast(t('albums.searchingTracklist'));
+    let result = null;
+    try {
+      result = await albumSearchCall(query);
+    } catch {
+      result = null;
+    }
+    const best = lib.bestMatch(result && result.albums, query);
+    if (best) return openSearchAlbum(best);
+    toast(t('albums.noTracklist'));
+    const input = $('#global-search');
+    if (input) input.value = query;
+    buildSearch(query);
+    showView('search');
+    return null;
+  }
+
+  function wireAlbumPage() {
+    const view = $('#view-album');
+    if (!view) return;
+    view.addEventListener('click', (event) => {
+      const action = event.target.closest('[data-album-action]');
+      if (!action) return;
+      const page = state.albumPage;
+      switch (action.dataset.albumAction) {
+        case 'back':
+          showView(page && page.from && page.from !== 'album' ? page.from : 'search');
+          return;
+        case 'play':
+          playList('albumview', 0);
+          return;
+        case 'shuffle':
+          playListShuffled('albumview');
+          return;
+        case 'queue':
+          enqueue(listEntries('albumview'), 'end');
+          return;
+        case 'save':
+          saveAlbumAsPlaylist();
+          return;
+        case 'link':
+          if (page && page.album.link) bridge.openExternal(page.album.link);
+          return;
+        case 'retry':
+          if (page) openSearchAlbum(page.album);
+          return;
+        default:
+      }
+    });
   }
 
   /* ---------------------------------------------------------------- *
@@ -6166,26 +6637,93 @@
     return item.url || null;
   }
 
-  // Matches that only played silence (e.g. a re-upload whose sound was muted
-  // over a copyright claim). The plugin is asked to skip them next time.
-  const silentRefs = new Set(
-    (readJSON(STORAGE.silentRefs, []) || []).filter((ref) => typeof ref === 'string' && ref).slice(-300)
-  );
+  /* Full titles for previews (core/match.js). Remembered with an expiry:
+   *  - refs: uploads that played only silence (14 days, e.g. a re-upload muted
+   *    over a copyright claim) or did not resolve (2 days, removed/blocked) –
+   *    the plugin is asked to skip them;
+   *  - misses: titles without a full version (12 h → 2 days → 7 days; network
+   *    or plugin trouble only 15 min). The row then says "30 s".
+   * The old silent list (cleanmusic.silentrefs.v1, no time stamps) is imported
+   * once and runs out 14 days later. */
+  const legacySilentRefs = readJSON(STORAGE.silentRefs, []);
+  let matchMemory = CMMatch.normalizeMemory(readJSON(STORAGE.matchMemory, null), legacySilentRefs, Date.now());
+  if (Array.isArray(legacySilentRefs) && legacySilentRefs.length) {
+    writeJSON(STORAGE.matchMemory, matchMemory);
+    writeJSON(STORAGE.silentRefs, []);
+  }
+  const fullInflight = new Map(); // key → { promise, quick } – prefetch and play share one attempt
+  let fullNoticeAt = 0; // last "no full title" toast
+  const fullToldKeys = new Set(); // titles that had their toast in this session
+
+  function persistMatchMemory() {
+    matchMemory = CMMatch.prune(matchMemory, Date.now());
+    writeJSON(STORAGE.matchMemory, matchMemory);
+  }
+
+  function markBadRef(refId, why) {
+    if (!refId) return;
+    matchMemory = CMMatch.markRef(matchMemory, refId, why, Date.now());
+    persistMatchMemory();
+  }
 
   function markSilentRef(refId) {
-    if (!refId) return;
-    silentRefs.delete(refId);
-    silentRefs.add(refId);
-    writeJSON(STORAGE.silentRefs, Array.from(silentRefs).slice(-300));
+    markBadRef(refId, 'silent');
+  }
+
+  function fullKey(item, plugin = matchPlugin()) {
+    return plugin && item ? `${plugin.id}|${matchKey(item)}` : '';
+  }
+
+  // A preview whose full title was clearly not found lately: the row shows
+  // "30 s" instead of the full length. Render code may run early – never throw.
+  function previewOnlyEntry(entry) {
+    try {
+      if (!entry || entry.kind !== 'preview' || !fullMode()) return false;
+      return CMMatch.previewOnly(matchMemory, fullKey(entry), Date.now());
+    } catch {
+      return false;
+    }
+  }
+
+  // Updates the length badge of every visible row with the same title.
+  function refreshRowLength(item) {
+    const key = fullKey(item);
+    if (!key) return;
+    $$('#content .song-row[data-list][data-index]').forEach((row) => {
+      const entry = entryAt(row.dataset.list, Number(row.dataset.index));
+      if (!entry || entry.kind !== 'preview' || fullKey(entry) !== key) return;
+      const badge = row.querySelector('.song-preview');
+      if (badge) badge.outerHTML = lengthBadge(entry);
+    });
+  }
+
+  // "Vollen Titel erneut suchen" (track menu): forget the miss; the playing
+  // title is loaded again right away.
+  function retryFullTitle(entry) {
+    if (!entry) return;
+    const key = fullKey(entry);
+    if (key) {
+      matchMemory = CMMatch.clearMiss(matchMemory, key);
+      persistMatchMemory();
+      refreshRowLength(entry);
+    }
+    const current = currentItem();
+    if (current && fullKey(current) === key) {
+      toast(t('tst.retryFull'));
+      playFromQueue(state.queue.index, { force: true, retry: true });
+    } else {
+      toast(t('tst.retryFullNext'));
+    }
+  }
+
+  function dropMatch(key) {
+    if (!key || !state.matches[key]) return;
+    delete state.matches[key];
+    writeJSON(STORAGE.matches, state.matches);
   }
 
   function forgetMatch(item) {
-    const plugin = matchPlugin();
-    if (!plugin || !item) return;
-    const key = `${plugin.id}|${matchKey(item)}`;
-    if (!state.matches[key]) return;
-    delete state.matches[key];
-    writeJSON(STORAGE.matches, state.matches);
+    dropMatch(fullKey(item));
   }
 
   function rememberMatch(key, refId) {
@@ -6197,40 +6735,246 @@
     writeJSON(STORAGE.matches, state.matches);
   }
 
-  async function resolveFull(item, force) {
+  // Time limits around plugin calls (the plugin's own may be minutes).
+  const MATCH_TIMEOUT_MS = 45000;
+  const SEARCH_TIMEOUT_MS = 20000;
+  const RESOLVE_TIMEOUT_MS = 25000;
+
+  function withTimeout(promise, ms) {
+    let timer;
+    return Promise.race([
+      Promise.resolve(promise),
+      new Promise((_resolve, reject) => {
+        timer = setTimeout(() => reject(Object.assign(new Error(t('status.fullTimeout')), { timeout: true })), ms);
+      }),
+    ]).finally(() => clearTimeout(timer));
+  }
+
+  function pluginErrorText(result, fallback) {
+    return String((result && result.error) || fallback || t('status.streamUnavailable')).slice(0, 300);
+  }
+
+  /**
+   * The full title for a catalogue preview. One attempt follows
+   * CMMatch.decide(): the remembered upload → the plugin's own match (told to
+   * skip unusable uploads) → a second try before the preview: search variants
+   * (loose title + main artist, + album) scored here, up to three candidates
+   * resolved – or, without a search capability, the plugin's match with the
+   * loose title. `quick` (hover prefetch) stops after the plugin's match and
+   * remembers nothing. A miss throws an error with `fullMiss`.
+   */
+  async function resolveFull(item, force, options = {}) {
     const plugin = matchPlugin();
     if (!plugin) throw new Error(t('status.noPluginFull'));
-
-    const key = `${plugin.id}|${matchKey(item)}`;
-    const known = state.matches[key];
-    const label = plugin.source.label;
-
-    if (known && plugin.capabilities.resolve && !silentRefs.has(known)) {
-      const result = await bridge.pluginResolve(plugin.id, known, force);
-      if (result && result.ok) {
-        return { url: result.stream.url, mode: 'matched', stream: result.stream, label };
+    const key = fullKey(item, plugin);
+    const quick = Boolean(options.quick);
+    const running = fullInflight.get(key);
+    if (!force && running) {
+      if (!running.quick || quick) return running.promise;
+      // A hover prefetch is still on its way: use it, or do the whole attempt.
+      try {
+        return await running.promise;
+      } catch {
+        /* go on with the full attempt */
       }
     }
+    const promise = findFull(item, plugin, key, Boolean(force), quick);
+    const entry = { promise, quick };
+    fullInflight.set(key, entry);
+    try {
+      return await promise;
+    } finally {
+      if (fullInflight.get(key) === entry) fullInflight.delete(key);
+    }
+  }
 
-    const result = await bridge.pluginMatch(plugin.id, {
-      title: item.title,
-      artist: item.artist,
-      album: item.album,
-      duration: item.duration,
-      force: Boolean(force && (!known || silentRefs.has(known))),
-      exclude: Array.from(silentRefs).slice(-100),
+  async function findFull(item, plugin, key, force, quick, api = bridge) {
+    const label = plugin.source.label;
+    const caps = plugin.capabilities || {};
+    const wanted = { title: item.title, artist: item.artist, album: item.album, duration: item.duration };
+    const queries = CMMatch.queries(wanted);
+    const loose = CMMatch.looseTrack(wanted);
+    const missBefore = CMMatch.missFor(matchMemory, key, Date.now());
+    const done = [];
+    const log = [];
+    const tried = new Set();
+    let known = state.matches[key] || '';
+    let resolves = 0;
+    let started = 0;
+    let best = null;
+
+    const found = (stream, ref) => {
+      const refId = stream.refId || ref || '';
+      if (refId) rememberMatch(key, refId);
+      if (missBefore) {
+        matchMemory = CMMatch.clearMiss(matchMemory, key);
+        persistMatchMemory();
+        if (!quick) refreshRowLength(item);
+      }
+      return { url: stream.url, mode: 'matched', stream: Object.assign({}, stream, { refId }), label };
+    };
+    const usable = (ref) => !ref || !CMMatch.isBad(matchMemory, ref, Date.now());
+
+    for (let guard = 0; guard < 16; guard += 1) {
+      const next = CMMatch.decide({
+        now: Date.now(),
+        started,
+        force,
+        miss: missBefore,
+        known,
+        knownBad: !usable(known),
+        canResolve: Boolean(caps.resolve),
+        canMatch: Boolean(caps.match),
+        canSearch: Boolean(caps.search && api.pluginSearch),
+        done,
+        queries,
+        resolves,
+        loose: Boolean(loose),
+        timedOut: log.some((row) => row.step === 'match' && row.timeout),
+      });
+
+      if (next.step === 'preview') {
+        throw fullMiss(item, key, { why: next.why, log, best, known: Boolean(missBefore), quick });
+      }
+      if (quick && (next.step === 'search' || next.step === 'loose')) {
+        throw new Error(t('status.noFullFound'));
+      }
+
+      if (next.step === 'known') {
+        done.push('known');
+        const result = await withTimeout(api.pluginResolve(plugin.id, known, force), RESOLVE_TIMEOUT_MS).catch(
+          (error) => ({ ok: false, error: error.message, timeout: error.timeout })
+        );
+        if (result && result.ok) return found(result.stream, known);
+        log.push({ step: 'known', error: pluginErrorText(result), timeout: Boolean(result && result.timeout) });
+        // The remembered upload is gone (removed, blocked …): the plugin's
+        // match gets told to skip it, otherwise it would bring it back.
+        if (!(result && result.timeout)) markBadRef(known, 'failed');
+        dropMatch(key);
+        known = '';
+        continue;
+      }
+
+      if (next.step === 'match' || next.step === 'loose') {
+        done.push(next.step);
+        const track = next.step === 'loose' ? loose : wanted;
+        const result = await withTimeout(
+          api.pluginMatch(
+            plugin.id,
+            Object.assign({}, track, {
+              // A new search when asked to, for the loose title, or when the
+              // remembered upload did not work (the plugin caches its own match).
+              force: Boolean(force || next.step === 'loose' || log.some((row) => row.step === 'known')),
+              exclude: CMMatch.excludeList(matchMemory, Date.now()),
+            })
+          ),
+          MATCH_TIMEOUT_MS
+        ).catch((error) => ({ ok: false, error: error.message, timeout: error.timeout }));
+        if (!started) started = Date.now();
+        if (result && result.ok) {
+          // An older plugin ignores `exclude` and may hand an unusable upload back.
+          if (usable(result.stream.refId)) return found(result.stream);
+          tried.add(result.stream.refId);
+          log.push({ step: next.step, error: t('status.noFullAudible') });
+        } else {
+          log.push({
+            step: next.step,
+            error: pluginErrorText(result, t('status.noFullFound')),
+            timeout: Boolean(result && result.timeout),
+          });
+        }
+        continue;
+      }
+
+      if (next.step === 'search') {
+        done.push(`q${next.index}`);
+        const answer = await withTimeout(
+          api.pluginSearch(plugin.id, next.query, { limit: CMMatch.LIMITS.perQuery }),
+          SEARCH_TIMEOUT_MS
+        ).catch((error) => ({ results: [], error: error.message, timeout: error.timeout }));
+        const results = answer && Array.isArray(answer.results) ? answer.results : [];
+        // An upload the plugin's match named in its error ("abc123: not
+        // available") was tried already – skip it here and next time.
+        log.forEach((row) => {
+          if (row.step === 'search' || row.step === 'resolve' || !row.error || row.timeout) return;
+          CMMatch.mentionedRefs(row.error, results).forEach((ref) => {
+            if (tried.has(ref)) return;
+            tried.add(ref);
+            markBadRef(ref, 'failed');
+          });
+        });
+        const ranked = CMMatch.rank(results, wanted, { exclude: CMMatch.excludeList(matchMemory, Date.now()), tried });
+        const top = CMMatch.bestScore(results, wanted);
+        if (top !== null && (best === null || top > best)) best = top;
+        log.push({
+          step: 'search',
+          results: results.length,
+          found: ranked.length,
+          error: answer && answer.error ? String(answer.error).slice(0, 300) : '',
+          timeout: Boolean(answer && answer.timeout),
+        });
+        for (const row of ranked) {
+          if (resolves >= CMMatch.LIMITS.resolves) break;
+          if (started && Date.now() - started >= CMMatch.LIMITS.budgetMs) break;
+          const ref = String(row.candidate.id);
+          tried.add(ref);
+          resolves += 1;
+          const result = await withTimeout(api.pluginResolve(plugin.id, ref, false), RESOLVE_TIMEOUT_MS).catch(
+            (error) => ({ ok: false, error: error.message, timeout: error.timeout })
+          );
+          if (result && result.ok) return found(result.stream, ref);
+          log.push({ step: 'resolve', error: pluginErrorText(result), timeout: Boolean(result && result.timeout) });
+          if (!(result && result.timeout)) markBadRef(ref, 'failed');
+        }
+      }
+    }
+    throw fullMiss(item, key, { why: 'exhausted', log, best, known: Boolean(missBefore), quick });
+  }
+
+  // The error of a failed attempt: remembers the miss (not for quick or
+  // already remembered ones) and carries what the diagnosis needs.
+  function fullMiss(item, key, info) {
+    const reason = info.why === 'known-miss' ? 'known-miss' : CMMatch.outcome(info.log, info.why);
+    if (reason !== 'known-miss' && !info.quick) {
+      matchMemory = CMMatch.recordMiss(matchMemory, key, reason, Date.now());
+      persistMatchMemory();
+      refreshRowLength(item);
+    }
+    const error = new Error(reason === 'timeout' ? t('status.fullTimeout') : t('status.noFullFound'));
+    error.fullMiss = {
+      reason,
+      key,
+      known: Boolean(info.known) || reason === 'known-miss',
+      text: CMMatch.problemText({ reason, log: info.log, best: info.best }),
+      detail: CMMatch.problemDetail({ log: info.log }),
+    };
+    return error;
+  }
+
+  // Diagnosis ("Wiedergabe-Probleme") and the toast – the toast only when the
+  // title was not known as preview-only and not more than once in 10 minutes.
+  function fullMissNotice(item, error) {
+    const miss = error && error.fullMiss;
+    playbackProblems.push({
+      at: new Date().toISOString(),
+      art: miss ? miss.text : CMMatch.problemText({ reason: 'error', log: [] }),
+      detail: miss ? miss.detail : CMMatch.hostsOnly(String((error && error.message) || '')).slice(0, 120),
+      mode: 'preview',
+      readyState: 0,
+      networkState: 0,
+      host: '',
+      title: String((item && item.title) || '').slice(0, 120),
     });
+    if (playbackProblems.length > 10) playbackProblems.splice(0, playbackProblems.length - 10);
+    syncDiagnosticState();
 
-    if (!result || !result.ok) {
-      throw new Error((result && result.error) || t('status.noFullFound'));
-    }
-    // An older plugin ignores `exclude` and may hand the muted upload back.
-    if (result.stream.refId && silentRefs.has(result.stream.refId)) {
-      throw new Error(t('status.noFullAudible'));
-    }
-
-    if (result.stream.refId) rememberMatch(key, result.stream.refId);
-    return { url: result.stream.url, mode: 'matched', stream: result.stream, label };
+    const key = miss && miss.key ? miss.key : '';
+    const decision = CMMatch.notice({ known: Boolean(key && fullToldKeys.has(key)), lastAt: fullNoticeAt, now: Date.now() });
+    if (decision !== 'toast') return null;
+    fullNoticeAt = Date.now();
+    if (key) fullToldKeys.add(key);
+    if (miss && miss.reason === 'timeout') return t('status.noFullTimeout');
+    return miss && miss.reason === 'notfound' ? t('status.noFullTrackMarked') : t('status.noFullTrack');
   }
 
   async function resolveSource(item, force) {
@@ -6290,7 +7034,7 @@
       try {
         return await resolveFull(item, force);
       } catch (error) {
-        notice = t('status.noFullTrack');
+        notice = fullMissNotice(item, error);
       }
     }
 
@@ -6308,14 +7052,15 @@
     );
   }
 
-  function prefetchPluginEntry(entry) {
+  // `quick` (hover): only the remembered upload and the plugin's own match.
+  function prefetchPluginEntry(entry, options = {}) {
     if (entry.kind === 'plugin') {
       if (roomPreviewOnly()) return null;
       const plugin = pluginById(entry.pluginId);
       if (!isPluginReady(plugin) || !plugin.capabilities.resolve) return null;
       return Promise.resolve(bridge.pluginResolve(plugin.id, entry.refId, false));
     }
-    if (entry.kind === 'preview' && fullMode()) return resolveFull(entry, false);
+    if (entry.kind === 'preview' && fullMode()) return resolveFull(entry, false, options);
     return null;
   }
 
@@ -6387,7 +7132,9 @@
     if (!options.retry) state.retry = { id: item.id, count: 0 };
     const token = ++playToken;
 
+    stopRadioMeta();
     const live = item.kind === 'radio';
+    if (live) startRadioMeta(item);
     const seek = $('#seek');
     seek.disabled = live;
     seek.max = '0';
@@ -6395,7 +7142,8 @@
     setSeekFill(seek, 0, 1);
     $('#t-cur').textContent = live ? 'LIVE' : '0:00';
     if (live) $('#t-dur').textContent = 'LIVE';
-    else updateDurationLabel(item.duration);
+    // A title known as preview-only shows 0:30 right away, not its full length.
+    else updateDurationLabel(previewOnlyEntry(item) ? 30 : item.duration);
 
     const seekRow = seek.closest('.seek-row');
     if (seekRow) seekRow.hidden = live;
@@ -6527,7 +7275,7 @@
   function prefetchEntry(entry) {
     if (!entry || hoverPrefetched.has(entry.id) || hoverRunning >= 2) return;
 
-    const task = prefetchPluginEntry(entry);
+    const task = prefetchPluginEntry(entry, { quick: true });
     if (!task) return;
 
     hoverPrefetched.add(entry.id);
@@ -6621,9 +7369,10 @@
       preview: t('player.preview'),
     };
 
-    $('#np-title').textContent = item ? item.title : t('player.nothingSelected');
+    const shown = displayTrack(item);
+    $('#np-title').textContent = shown.title;
     $('#np-artist').textContent = item
-      ? item.artist || fallbackArtist[item.kind] || ''
+      ? shown.artist || fallbackArtist[item.kind] || ''
       : t('player.localPlayback');
 
     const letter = $('#np-art-letter');
@@ -6638,7 +7387,7 @@
       image.hidden = true;
       letter.hidden = false;
       letter.textContent = item
-        ? (item.title || '♪').trim().charAt(0).toUpperCase() || '♪'
+        ? (displayTrack(item).title || '♪').trim().charAt(0).toUpperCase() || '♪'
         : '♪';
     }
 
@@ -6693,6 +7442,38 @@
     const on = Boolean(item && favIds.has(item.id));
     fav.classList.toggle('on', on);
     fav.title = on ? t('player.favoriteRemove') : t('player.favorite');
+
+    const meta = radioMetaFor(item);
+    add.title = meta ? t('player.addRadioSong') : t('player.addToPlaylist');
+  }
+
+  // The current song on the radio is not the station entry: find it in the
+  // catalogue (or via the source plugin) and add that to the playlist.
+  async function addNowPlaying(anchor) {
+    const item = currentItem();
+    if (!item) return;
+    const meta = radioMetaFor(item);
+    if (!meta) {
+      openAddMenu(anchor, [item]);
+      return;
+    }
+    const query = [meta.artist, meta.title].filter(Boolean).join(' ').trim();
+    if (!query) {
+      openAddMenu(anchor, [item]);
+      return;
+    }
+    toast(t('radio.lookingUpSong', { title: meta.title }));
+    let entry = null;
+    try {
+      entry = await findRequestTrack(query, 'auto', 0);
+    } catch {
+      entry = null;
+    }
+    if (!entry || entry.tooLong) {
+      toast(t('radio.songNotFound', { title: meta.title }));
+      return;
+    }
+    openAddMenu(anchor, [entry]);
   }
 
   function whyOrigin(item) {
@@ -6713,6 +7494,9 @@
     }
     if (kind === 'charts') return t('why.charts');
     if (kind === 'search') return t('why.search');
+    if (kind === 'albumview' || kind === 'album') {
+      return item.album ? t('why.fromAlbum', { name: item.album }) : t('why.album');
+    }
     if (kind === 'radio') return t('why.radio');
     if (kind === 'creator') return t('why.creator');
     if (kind === 'local') return t('why.local');
@@ -6739,6 +7523,13 @@
       [t('why.license'), license || t('why.noLicense')],
       [t('why.streamSafe'), safe ? t('why.safeYes') : t('why.safeNo')],
     ];
+    const nowOnRadio = radioMetaFor(item);
+    if (nowOnRadio) {
+      rows.splice(1, 0, [
+        t('radio.nowPlaying'),
+        [nowOnRadio.artist, nowOnRadio.title].filter(Boolean).join(' \u2013 '),
+      ]);
+    }
     const recipeList = String(state.queue.kind || '').startsWith('playlist:')
       ? playlistById(state.queue.kind.slice('playlist:'.length))
       : null;
@@ -7169,8 +7960,7 @@
     $('#btn-np-fav').addEventListener('click', () => toggleFavorite(currentItem()));
     $('#btn-np-add').addEventListener('click', (event) => {
       event.stopPropagation();
-      const item = currentItem();
-      if (item) openAddMenu(event.currentTarget, [item]);
+      addNowPlaying(event.currentTarget);
     });
 
     audio.addEventListener('play', () => {
@@ -7362,6 +8152,15 @@
    * ---------------------------------------------------------------- */
 
   const WHATS_NEW = {
+    '2.8.0': [
+      'Alben & Soundtracks in der Suche: Neben den Einzeltiteln gibt es Album-Karten aus Apple Music und Deezer mit Cover, Artist und Titelzahl. Ein Klick öffnet die Titelliste – alle abspielen, zur Warteschlange oder als Playlist speichern. Bei „OST“, „Soundtrack“, „Original Score“ oder „Game Music“ stehen die Alben ganz oben.',
+      'Ganzes OST als ein Video? Plugin-Treffer über 20 Minuten bekommen den Knopf „Titelliste suchen“, der das passende Album mit einzelnen Titeln öffnet. Lange Alben (über 25 Titel) sind jetzt auch auf Künstlerseiten vollständig.',
+      'Freunde einladen – ein Code für alle: Unter Freunde → „Freund hinzufügen“ wählst du „Für mehrere“ (24 Stunden oder 7 Tage, bis zu 30 Personen) – einmal in den Discord posten reicht. Du siehst, wie oft er benutzt wurde, und ziehst jeden Code einzeln zurück. Wer einlöst, schickt dir eine Anfrage („Alle annehmen“ für viele auf einmal) – oder du wählst „Ohne Nachfrage annehmen“.',
+      '„Zu viele Anfragen“ kommt beim normalen Einladen nicht mehr: Die Grenzen für Codes, Einlösen, Annehmen und das Laden der Freundesliste sind deutlich höher. Greift doch einmal eine, sagt CleanMusic genau, welche es ist und wann es wieder geht.',
+      'Volle Titel öfter gefunden: Klappt der erste Abgleich mit deinem Quellen-Plugin nicht, sucht CleanMusic vor der Vorschau noch einmal selbst – mit Titel ohne „feat.“, Klammern und „- Remastered“, mit dem Haupt-Artist und mit dem Album, mit Toleranz bei der Länge. Ein früher gefundener Upload, der inzwischen weg ist, blockiert den Titel nicht mehr, und gemerkte Fehlschläge laufen nach Stunden bis Tagen ab statt für immer.',
+      'Ehrlich markiert: Gibt es für einen Titel gerade keinen vollen Upload, steht in der Liste „30 s“ statt der vollen Länge. Der Hinweis „Kein voller Titel gefunden“ kommt nur noch einmal pro Titel und höchstens alle 10 Minuten; per Rechtsklick → „Vollen Titel erneut suchen“ probierst du es sofort noch einmal. Die Diagnose nennt gescheiterte Abgleiche kurz unter „Wiedergabe-Probleme“.',
+      'Radio sagt, was läuft: Viele Sender schicken den aktuellen Titel mit – CleanMusic liest ihn aus dem Stream und zeigt Song und Artist im Player, im Vollbild, im Mini-Player und in der Windows-Medienanzeige, dazu den Sendernamen. Mit dem + landet der laufende Song direkt in einer Playlist (CleanMusic sucht ihn dafür kurz im Katalog).',
+    ],
     '2.7.0': [
       'Vier neue Motion-Songtexte: Filmstreifen (Perforation, Countdown-Vorspann, Filmkorn und deine Bilder in den Seitenzellen), Kassette (drehende Spulen, handbeschriebenes Einlegeblatt, Zählwerk), Polaroid (Sofortfoto aus deinem Bilderordner mit Beschriftung) und VHS (Tracking-Band, Zeitstempel, Farbsaum, PLAY/PAUSE). Damit gibt es 27 Stile.',
       'Weltraum, Platte und Party sind lebendiger: Sterne in drei Tiefen mit Hyperspace-Strichen, eine Platte mit Katalognummer, Tracklist und Tonarm, der bei Pause hochgeht, und Luftschlangen und Ballons auf der Party.',
@@ -7683,6 +8482,15 @@
   // part of the app (2.0.0). Older entries fall back to German – they describe
   // versions that only ever existed in German.
   const WHATS_NEW_EN = {
+    '2.8.0': [
+      'Albums & soundtracks in the search: next to the single tracks you get album cards from Apple Music and Deezer with cover, artist and track count. One click opens the track list – play all, add to the queue or save as a playlist. For “OST”, “Soundtrack”, “Original Score” or “Game Music” the albums come first.',
+      'The whole OST as one video? Plugin hits longer than 20 minutes get a “Find track list” button that opens the matching album with single tracks. Long albums (more than 25 tracks) are now complete on artist pages too.',
+      'Invite friends – one code for everyone: under Friends → “Add a friend” pick “For several people” (24 hours or 7 days, up to 30 people) – posting it once in Discord is enough. You see how often it was used and can take back each code on its own. Whoever redeems it sends you a request (“Accept all” for many at once) – or you choose “Accept without asking”.',
+      '“Too many requests” no longer shows up when you invite people normally: the limits for codes, redeeming, accepting and loading the friends list are much higher. If one does apply, CleanMusic says exactly which one and when it works again.',
+      'Full tracks are found more often: if the first match with your source plugin fails, CleanMusic searches once more on its own before the preview – the title without “feat.”, brackets and “- Remastered”, the main artist and the album, with some tolerance for the length. An upload found earlier that is gone now no longer blocks the track, and remembered failures run out after hours to days instead of staying forever.',
+      'Honestly marked: when there is currently no full upload of a track, the list says “30 s” instead of the full length. The “No full track found” hint shows only once per track and at most every 10 minutes; right-click → “Search full track again” tries again right away. The diagnosis lists failed matches briefly with the playback problems.',
+      'Radio says what is playing: many stations send the current song with the stream – CleanMusic reads it and shows song and artist in the player, full screen, mini player and the Windows media overlay, next to the station name. The + adds the running song straight to a playlist (CleanMusic looks it up in the catalogue for a moment).',
+    ],
     '2.7.0': [
       'Four new motion lyric styles: Film strip (perforation, countdown leader, film grain and your own pictures in the side frames), Cassette (spinning reels, handwritten J-card, tape counter), Polaroid (an instant photo from your picture folder with a caption) and VHS (tracking band, timestamp, colour fringing, PLAY/PAUSE). That makes 27 styles.',
       'Space, Vinyl and Party come more alive: stars in three layers with hyperspace streaks, a record with catalogue number, track list and a tonearm that lifts on pause, plus streamers and balloons at the party.',
@@ -11658,7 +12466,9 @@
     blocked: [],
     requests: [], // 2.1: friend requests to you
     sent: [], // 2.1: your requests that still wait
-    features: { requests: false, presence: false }, // what the server knows (older servers: neither)
+    features: { requests: false, presence: false, codes: false }, // what the server knows (older servers: none)
+    codes: [], // 2.8: your open friend codes with counters (server list; the text lives in socialLocal.codes)
+    friendIds: null, // 2.8: friend ids of the last poll – "neu dabei" via a code without asking
     onlineSeen: null, // { id: online } of the last poll – null until the first one (no toasts on start)
     onlineNotified: {},
     requestIds: null,
@@ -11707,6 +12517,21 @@
     return socialRt.info;
   }
 
+  // 2.8: "zu viele Anfragen" in plain words – which limit and when it works again
+  // (older servers send neither; then their own message stays).
+  function socialRateText(result) {
+    const info = SOC && SOC.rateInfo ? SOC.rateInfo(result, Date.now()) : null;
+    if (!info) return '';
+    const local = new Date(Date.now() + info.seconds * 1000);
+    const when = info.seconds < 90
+      ? t('soc.rate.inSeconds', { n: info.seconds })
+      : t('soc.rate.inMinutes', {
+          n: Math.ceil(info.seconds / 60),
+          time: local.toLocaleTimeString(CMI18n.locale(), { hour: '2-digit', minute: '2-digit' }),
+        });
+    return t(`soc.rate.${info.what}`, { when });
+  }
+
   async function socialCall(method, path, body, options = {}) {
     if (!socialAvailable()) return null;
     let result;
@@ -11716,7 +12541,7 @@
       result = null;
     }
     if (!result || !result.ok) {
-      const message = (result && result.message) || t('soc.callFailed');
+      const message = socialRateText(result) || (result && result.message) || t('soc.callFailed');
       socialRt.error = message;
       if (result && result.error === 'kein-konto') {
         // The server no longer knows this key (deleted after 12 months without use).
@@ -11820,8 +12645,26 @@
     }
     const clean = SOC.normalizeFriends(data, Date.now());
     const newReqs = SOC.newRequests(socialRt.requestIds, clean.requests);
+    const joined = SOC.newFriends(socialRt.friendIds, clean.friends);
     const notices = SOC.onlineNotices({ prev: socialRt.onlineSeen, friends: clean.friends, now: Date.now(), notified: socialRt.onlineNotified });
-    Object.assign(socialRt, clean, { loaded: Date.now(), onlineSeen: notices.seen, onlineNotified: notices.notified, requestIds: clean.requests.map((row) => row.from.id) });
+    Object.assign(socialRt, clean, {
+      loaded: Date.now(),
+      onlineSeen: notices.seen,
+      onlineNotified: notices.notified,
+      requestIds: clean.requests.map((row) => row.from.id),
+      friendIds: clean.friends.map((row) => row.id),
+    });
+    // 2.8: keep the text of own codes only while the server still lists them.
+    const kept = SOC.rememberCodes(socialLocal.codes, null, clean.features.codes ? clean.codes.map((row) => row.id) : null, Date.now() + socialRt.skew);
+    if (kept.length !== socialLocal.codes.length) {
+      socialLocal.codes = kept;
+      persistSocial();
+    }
+    if (joined.length && joined.length <= 3) {
+      joined.forEach((friend) => socialNote(t('soc.joinedFriend', { name: SOC.display(friend) })));
+    } else if (joined.length) {
+      socialNote(t('soc.joinedFriends', { count: joined.length }));
+    }
     // The server is the truth for "Mir online zeigen" (null = older server without it).
     if (clean.me && typeof clean.me.showOnline === 'boolean' && clean.me.showOnline !== socialLocal.showOnline) {
       socialLocal.showOnline = clean.me.showOnline;
@@ -12001,16 +12844,108 @@
     return true;
   }
 
-  async function createFriendCode() {
-    // 2.1: ask for a code that needs a "yes" (older servers ignore the flag – then it stays instant).
-    const data = await socialCall('POST', '/v1/friend-code', { requests: true });
-    if (!data || !SOC.CODE_RE.test(String(data.code || ''))) return null;
-    socialRt.code = { code: data.code, link: data.link || SOC.friendLink(data.code), qr: data.qr || '', expires: Number(data.expires) || 0, requests: data.requests === true };
+  // 2.8: the invite choice ("Für eine Person" / "Für mehrere", 24 h / 7 Tage, how many, ohne Nachfrage).
+  function setInviteOption(key, value) {
+    socialLocal.invite = SOC.normalizeInvite(Object.assign({}, socialLocal.invite, { [key]: value }));
+    persistSocial();
     renderFriends();
-    const text = t('soc.inviteText', { link: socialRt.code.link, code: data.code });
-    const copied = await bridge.copyText(text);
-    toast(copied ? t('soc.copiedCode') : t('soc.createdCode'));
+  }
+
+  // A friend id the app already knows about (own accept/redeem) – no extra "neu dabei" note for it.
+  function knownFriend(id) {
+    if (Array.isArray(socialRt.friendIds) && id && !socialRt.friendIds.includes(id)) socialRt.friendIds.push(id);
+  }
+
+  function codeUntil(expires) {
+    return new Date(expires).toLocaleString(CMI18n.locale(), { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function inviteText(code) {
+    if (!code.multi) return t('soc.inviteText', { link: code.link, code: code.code });
+    return t('soc.inviteTextMulti', { link: code.link, code: code.code, max: code.max, until: codeUntil(code.expires) });
+  }
+
+  async function createFriendCode(options = {}) {
+    // 2.1: ask for a code that needs a "yes" (older servers ignore the flag – then it stays instant).
+    // 2.8: for several people / "ohne Nachfrage" from the remembered choice (older servers ignore those too).
+    const invite = SOC.normalizeInvite(Object.assign({}, socialLocal.invite, options));
+    const data = await socialCall('POST', '/v1/friend-code', SOC.codeRequest(invite));
+    if (!data || !SOC.CODE_RE.test(String(data.code || ''))) return null;
+    const max = Number(data.max) || 1;
+    const expires = Number(data.expires) || 0;
+    socialRt.code = {
+      code: data.code,
+      id: SOC.CODE_ID_RE.test(String(data.id || '')) ? data.id : '',
+      link: data.link || SOC.friendLink(data.code),
+      qr: data.qr || '',
+      expires,
+      requests: data.requests === true,
+      auto: data.auto === true,
+      max,
+      multi: max > 1,
+      // An older server answers without `max`/`auto`: the code is for one person (and asks as before).
+      oldServer: (invite.multi || invite.auto) && data.max == null,
+    };
+    if (socialRt.code.id) {
+      socialLocal.codes = SOC.rememberCodes(socialLocal.codes, { id: socialRt.code.id, code: data.code, expires }, null, Date.now() + socialRt.skew);
+      persistSocial();
+    }
+    await refreshFriends({ quiet: true, groups: false });
+    renderFriends();
+    const copied = await bridge.copyText(inviteText(socialRt.code));
+    if (socialRt.code.oldServer) toast(t('soc.code.oldServer'));
+    else if (socialRt.code.multi) toast(copied ? t('soc.copiedCodeMulti', { max }) : t('soc.createdCode'));
+    else toast(copied ? t('soc.copiedCode') : t('soc.createdCode'));
     return socialRt.code;
+  }
+
+  async function copyFriendCode(id) {
+    const row = id ? socialLocal.codes.find((code) => code.id === id) : socialRt.code;
+    if (!row) return false;
+    const server = socialRt.codes.find((code) => code.id === row.id);
+    const max = server ? server.max : socialRt.code && socialRt.code.code === row.code ? socialRt.code.max : 1;
+    const text = inviteText({ code: row.code, link: SOC.friendLink(row.code), multi: max > 1, max, expires: row.expires });
+    const copied = await bridge.copyText(text);
+    toast(copied ? t('tst.friendCodeCopied') : t('tst.copyNotPossible'));
+    return copied;
+  }
+
+  // 2.8: take back one code (`id`) or – older servers, or "Alle zurückziehen" – every open code.
+  async function revokeFriendCode(id) {
+    const body = id ? { revoke: true, id } : { revoke: true };
+    const data = await socialCall('POST', '/v1/friend-code', body);
+    if (!data) return false;
+    if (id) {
+      socialLocal.codes = socialLocal.codes.filter((code) => code.id !== id);
+      if (socialRt.code && socialRt.code.id === id) socialRt.code = null;
+      socialRt.codes = socialRt.codes.filter((code) => code.id !== id);
+    } else {
+      socialLocal.codes = [];
+      socialRt.code = null;
+      socialRt.codes = [];
+    }
+    persistSocial();
+    toast(id ? t('tst.codeRevoked') : t('tst.codesRevoked'));
+    await refreshFriends({ quiet: true, groups: false });
+    renderFriends();
+    return true;
+  }
+
+  // 2.8: a code for several people can bring many requests at once.
+  async function acceptAllRequests() {
+    const ids = socialRt.requests.map((row) => row.from.id);
+    let done = 0;
+    for (const id of ids) {
+      const data = await socialCall('POST', '/v1/friend/accept', { id });
+      if (!data) break;
+      if (data.friend) {
+        knownFriend(id);
+        done += 1;
+      }
+    }
+    if (done) toast(t('soc.acceptedAll', { count: done }));
+    await refreshFriends({ quiet: true });
+    return done;
   }
 
   async function redeemFriendCode(text, options = {}) {
@@ -12025,6 +12960,7 @@
     const data = await socialCall('POST', '/v1/friend/redeem', { code, requests: true });
     if (!data || !data.friend) return null;
     const friend = SOC.normalizeFriends({ me: data.friend }, Date.now()).me;
+    if (friend && !data.pending) knownFriend(friend.id);
     if (data.pending) {
       toast(`Anfrage an ${SOC.display(friend)} gesendet – sobald die Person annimmt, seid ihr Freunde.`);
       friend.pending = true;
@@ -12068,6 +13004,7 @@
       await refreshFriends({ quiet: true });
       return false;
     }
+    knownFriend(id);
     toast(`${SOC.display(SOC.normalizeFriends({ me: data.friend }, Date.now()).me)} ist jetzt dein Freund.`);
     await refreshFriends({ quiet: true });
     return true;
@@ -12627,6 +13564,54 @@
     updateFriendsCount();
   }
 
+  // 2.8: how the next friend code is made – for one person or several (24 h / 7 Tage, how many), ask or not.
+  function inviteFormHtml() {
+    const inv = SOC.normalizeInvite(socialLocal.invite);
+    const kind = (value, label, on) => `<label class="social-seg-opt${on ? ' on' : ''}">
+        <input type="radio" name="social-invite-kind" value="${value}" ${on ? 'checked' : ''} /><span>${label}</span></label>`;
+    const options = (list, current, label) => list.map((value) => `<option value="${value}" ${value === current ? 'selected' : ''}>${label(value)}</option>`).join('');
+    return `<div class="social-invite">
+        <div class="social-seg" role="radiogroup" aria-label="${esc(t('soc.code.kindLabel'))}">
+          ${kind('one', t('soc.code.forOne'), !inv.multi)}${kind('multi', t('soc.code.forMany'), inv.multi)}
+        </div>
+        ${inv.multi ? `<div class="social-invite-opts">
+          <label>${t('soc.code.valid')} <select id="social-invite-days">${options(SOC.INVITE_DAYS, inv.days, (days) => (days === 7 ? t('soc.code.days7') : t('soc.code.days1')))}</select></label>
+          <label>${t('soc.code.max')} <select id="social-invite-uses">${options(SOC.INVITE_USES, inv.uses, (uses) => t('soc.code.people', { n: uses }))}</select></label>
+        </div>
+        <p class="muted small">${t('soc.code.multiHint')}</p>` : ''}
+        <label class="toggle-row">
+          <span><strong>${t('soc.code.autoTitle')}</strong><small>${t('soc.code.autoText')}</small></span>
+          <input type="checkbox" id="social-invite-auto" ${inv.auto ? 'checked' : ''} />
+        </label>
+        <div class="row"><button class="btn primary small" data-social="code">${inv.multi ? t('soc.code.createMulti') : t('soc.createCode')}</button></div>
+      </div>`;
+  }
+
+  // 2.8: "Deine offenen Codes" – counter from the server, the code text from this device.
+  function ownCodesHtml(now) {
+    const server = socialRt.features.codes ? socialRt.codes : null;
+    const rows = SOC.ownCodes({ server, local: socialLocal.codes, now });
+    if (!rows.length) return '';
+    const perCode = Boolean(server);
+    const items = rows.map((row) => {
+      const facts = [];
+      if (row.max) facts.push(row.multi ? t('soc.code.forMany') : t('soc.code.forOne'));
+      if (row.multi) facts.push(row.usedUp ? t('soc.code.usedUp', { max: row.max }) : t('soc.code.uses', { uses: row.uses, max: row.max }));
+      if (row.requests === false) facts.push(t('soc.code.autoShort'));
+      facts.push(SOC.expiresIn(row.expires, now));
+      return `<li class="social-friend compact social-code-row${row.usedUp ? ' used-up' : ''}" data-code-row="${esc(row.id)}">
+          <span class="social-friend-name"><strong class="social-code-mono"${row.code ? '' : ` title="${esc(t('soc.code.noText'))}"`}>${row.code ? esc(row.code) : 'F1-••••-••••-••••'}</strong>
+            <small>${facts.map(esc).join(' · ')}</small></span>
+          <span class="social-friend-actions">${
+            row.code && !row.usedUp ? `<button class="btn ghost small" data-social="copy-code" data-code-id="${esc(row.id)}">${t('soc.code.copy')}</button>` : ''
+          }${perCode ? `<button class="btn ghost small" data-social="revoke-code" data-code-id="${esc(row.id)}">${t('soc.withdraw')}</button>` : ''}</span>
+        </li>`;
+    }).join('');
+    const all = !perCode || rows.length > 1 ? `<button class="btn ghost small" data-social="revoke">${t('soc.revoke')}</button>` : '';
+    return `<div class="home-section-head social-codes-head"><h4 class="social-sub">${t('soc.code.openTitle', { count: rows.length })}</h4>${all}</div>
+      <ul class="social-list social-codes">${items}</ul>`;
+  }
+
   function friendsHtml() {
     const info = socialRt.info || {};
     const head = `<div class="page-head"><div><div class="eyebrow">${t('soc.eyebrow')}</div><h2>${t('soc.title')}</h2>
@@ -12704,7 +13689,9 @@
       </li>`).join('');
     const requestsPanel = requestRows
       ? `<div class="panel social-requests">
-          <h3>${t('soc.requests')} <span class="social-count">${socialRt.requests.length}</span></h3>
+          <div class="home-section-head"><h3>${t('soc.requests')} <span class="social-count">${socialRt.requests.length}</span></h3>${
+            socialRt.requests.length > 1 ? `<button class="btn primary small" data-social="accept-all">${t('soc.acceptAll')}</button>` : ''
+          }</div>
           <p class="muted small">${t('soc.requestsHint')}</p>
           <ul class="social-list">${requestRows}</ul>
         </div>`
@@ -12775,17 +13762,26 @@
 
       <div class="panel" id="social-add">
         <h3>${t('soc.addTitle')}</h3>
-        <p class="muted small">${t('soc.addHint')}</p>
-        <div class="row">
-          <button class="btn primary small" data-social="code">${t('soc.createCode')}</button>
-          ${code ? `<button class="btn ghost small" data-social="copy-code">${t('soc.copyCode')}</button><button class="btn ghost small" data-social="revoke">${t('soc.revoke')}</button>` : ''}
-        </div>
+        <p class="muted small">${t('soc.addHintMulti')}</p>
+        ${inviteFormHtml()}
         ${code ? `<div class="social-code">${code.qr ? `<img src="${esc(code.qr)}" alt="${esc(t('soc.qrAlt'))}" width="132" height="132" />` : ''}
           <div><strong class="social-code-text">${esc(code.code)}</strong><p class="small"><a href="${esc(code.link)}" target="_blank" rel="noreferrer">${esc(code.link)}</a></p>
-          <p class="muted small">${t('soc.validUntil', {
-            time: esc(new Date(code.expires).toLocaleString(CMI18n.locale(), { weekday: 'short', hour: '2-digit', minute: '2-digit' })),
-          })}${code.requests ? '' : t('soc.noRequestsYet')}</p></div></div>` : ''}
-        <div class="rv-group-row" style="margin-top:10px">
+          <p class="muted small">${
+            code.multi
+              ? t('soc.code.multiInfo', { max: code.max, until: esc(codeUntil(code.expires)) })
+              : t('soc.validUntil', {
+                  time: esc(new Date(code.expires).toLocaleString(CMI18n.locale(), { weekday: 'short', hour: '2-digit', minute: '2-digit' })),
+                })
+          }${code.auto ? ` ${t('soc.code.autoInfo')}` : ''}${code.oldServer ? ` ${t('soc.code.oldServer')}` : ''}${
+            code.requests || code.auto || code.oldServer ? '' : t('soc.noRequestsYet')
+          }</p>
+          <div class="row"><button class="btn ghost small" data-social="copy-code" data-code-id="${esc(code.id || '')}">${t('soc.copyCode')}</button>${
+            // An older server knows no single codes: there is only "take back all".
+            code.id ? '' : `<button class="btn ghost small" data-social="revoke">${t('soc.revoke')}</button>`
+          }</div></div></div>` : ''}
+        ${ownCodesHtml(now)}
+        <h4 class="social-sub">${t('soc.redeemTitle')}</h4>
+        <div class="rv-group-row">
           <input id="social-redeem" type="text" placeholder="${esc(t('soc.redeemPlaceholder'))}" spellcheck="false" />
           <button class="btn ghost small" data-social="redeem">${t('soc.redeem')}</button>
         </div>
@@ -12902,14 +13898,16 @@
           createFriendCode();
           break;
         case 'copy-code':
-          if (socialRt.code) toast((await bridge.copyText(`${socialRt.code.link}\n${socialRt.code.code}`)) ? t('tst.friendCodeCopied') : t('tst.copyNotPossible'));
+          copyFriendCode(button.dataset.codeId || '');
+          break;
+        case 'revoke-code':
+          revokeFriendCode(button.dataset.codeId || '');
           break;
         case 'revoke':
-          if (await socialCall('POST', '/v1/friend-code', { revoke: true })) {
-            socialRt.code = null;
-            toast(t('tst.codesRevoked'));
-            renderFriends();
-          }
+          revokeFriendCode('');
+          break;
+        case 'accept-all':
+          acceptAllRequests();
           break;
         case 'redeem': {
           const field = $('#social-redeem');
@@ -13048,6 +14046,11 @@
       if (event.target && event.target.id === 'social-online-toasts') setOnlineToasts(event.target.checked);
       if (event.target && event.target.id === 'social-room-noauto') setRoomNoAuto(event.target.checked);
       if (event.target && event.target.id === 'social-room-preview') setRoomPreviewOnly(event.target.checked);
+      // 2.8: invite choice for the next friend code.
+      if (event.target && event.target.name === 'social-invite-kind') setInviteOption('multi', event.target.value === 'multi');
+      if (event.target && event.target.id === 'social-invite-days') setInviteOption('days', Number(event.target.value));
+      if (event.target && event.target.id === 'social-invite-uses') setInviteOption('uses', Number(event.target.value));
+      if (event.target && event.target.id === 'social-invite-auto') setInviteOption('auto', event.target.checked);
     });
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Enter' || !event.target) return;
@@ -16000,14 +17003,15 @@
       const nowDur = Number.isFinite(audio.duration) ? audio.duration : 0;
       const nowPos = Number(audio.currentTime) || 0;
       const nowPercent = nowDur ? Math.min(100, (nowPos / nowDur) * 100) : 0;
+      const nowShown = displayTrack(current);
       body += `<div class="queue-now-card">
         <div class="queue-now-top">
           <span class="queue-now-cover">${
             current.artwork ? `<img src="${esc(current.artwork)}" alt="" />` : '♪'
           }</span>
           <span class="queue-now-meta">
-            <strong>${esc(current.title)}</strong>
-            <small>${esc(current.artist || current.sourceLabel || '')}</small>
+            <strong>${esc(nowShown.title)}</strong>
+            <small>${esc(nowShown.artist || current.sourceLabel || '')}</small>
           </span>
           <span class="queue-now-actions">
             ${favButton(current, 'icon-btn queue-now-fav')}
@@ -17884,8 +18888,9 @@
     if (modeSelect) modeSelect.value = mode;
 
     const item = currentItem();
-    $('#fs-title').textContent = item ? item.title : t('player.nothingSelected');
-    $('#fs-artist').textContent = item ? item.artist || item.sourceLabel || '' : t('fs.nothingSelected');
+    const shown = displayTrack(item);
+    $('#fs-title').textContent = item ? shown.title : t('player.nothingSelected');
+    $('#fs-artist').textContent = item ? shown.artist || item.sourceLabel || '' : t('fs.nothingSelected');
 
     const badge = $('#np-badge');
     const fsBadge = $('#fs-badge');
@@ -17913,7 +18918,7 @@
       image.removeAttribute('src');
       image.hidden = true;
       letter.hidden = false;
-      letter.textContent = item ? (item.title || '♪').trim().charAt(0).toUpperCase() || '♪' : '♪';
+      letter.textContent = item ? (displayTrack(item).title || '♪').trim().charAt(0).toUpperCase() || '♪' : '♪';
       background.removeAttribute('src');
       background.hidden = true;
     }
@@ -17923,6 +18928,7 @@
     fav.classList.toggle('on', on);
     fav.disabled = !item;
     $('#fs-add').disabled = !item;
+    $('#fs-add').title = radioMetaFor(item) ? t('player.addRadioSong') : t('player.addToPlaylist');
     $('#fs-play').classList.toggle('playing', !audio.paused);
     $('#fs-play').classList.toggle('loading', $('#btn-play').classList.contains('loading'));
     updateVolumeUi();
@@ -18323,10 +19329,11 @@
       }
 
       const duration = Number.isFinite(audio.duration) ? audio.duration : item.duration || 0;
+      const shown = displayTrack(item);
       bridge.discordUpdate({
-        title: item.title,
-        artist: item.artist,
-        album: item.album,
+        title: shown.title,
+        artist: shown.artist,
+        album: radioMetaFor(item) ? item.title : item.album,
         source: item.sourceLabel,
         artwork: item.artwork,
         link: item.link,
@@ -18592,10 +19599,12 @@
       return;
     }
     try {
+      const shown = displayTrack(item);
+      const meta = radioMetaFor(item);
       session.metadata = new MediaMetadata({
-        title: item.title || 'CleanMusic',
-        artist: item.artist || item.sourceLabel || '',
-        album: item.album || (item.kind === 'radio' ? 'Live Radio' : 'CleanMusic'),
+        title: shown.title || 'CleanMusic',
+        artist: shown.artist || item.sourceLabel || '',
+        album: meta ? item.title || 'Live Radio' : item.album || (item.kind === 'radio' ? 'Live Radio' : 'CleanMusic'),
         ...(item.artwork ? { artwork: [{ src: item.artwork, sizes: '512x512' }] } : {}),
       });
     } catch {
@@ -19057,18 +20066,22 @@
   function playerSnapshot() {
     const item = currentItem();
     const hasSource = Boolean(audio.getAttribute('src'));
+    const shown = displayTrack(item);
+    const shownMeta = radioMetaFor(item);
     return {
       track: item
         ? {
             id: item.id,
-            title: item.title || '',
-            artist: item.artist || '',
-            album: item.album || '',
+            title: shown.title || '',
+            artist: shown.artist || '',
+            album: shownMeta ? item.title || '' : item.album || '',
             source: item.sourceLabel || '',
             kind: item.kind || '',
             artwork: item.artwork || '',
             link: item.link || '',
             license: item.license || '',
+            radio: Boolean(item.kind === 'radio'),
+            station: item.kind === 'radio' ? item.title || '' : '',
             colors: state.coverColors || [],
           }
         : null,
@@ -21291,6 +22304,9 @@ ${updatePanel()}
       case 'project':
         addEntryToCutProject(entry);
         return;
+      case 'tracklist':
+        findTracklist(entry);
+        return;
       case 'download':
         downloadEntry(entry);
         return;
@@ -21529,6 +22545,13 @@ ${updatePanel()}
         return;
       }
 
+      if (event.target.closest('[data-ctx-retry-full]')) {
+        const entry = ctxEntries[0];
+        hideMenus();
+        retryFullTitle(entry);
+        return;
+      }
+
       const radioItem = event.target.closest('[data-ctx-radio]');
       if (radioItem) {
         const entry = ctxEntries[0];
@@ -21672,7 +22695,21 @@ ${updatePanel()}
       if (event.target.closest('#btn-refresh-search')) {
         const term = state.search.query || state.query;
         fetchCatalog(term);
+        fetchAlbums(term);
         if (searchPlugin()) fetchPluginSearch(term);
+        return;
+      }
+
+      const albumCard = event.target.closest('[data-search-album]');
+      if (albumCard) {
+        const album = state.albumSearch.albums[Number(albumCard.dataset.searchAlbum)];
+        if (album) openSearchAlbum(album);
+        return;
+      }
+
+      if (event.target.closest('[data-search-action="albums"]')) {
+        const albums = $('#album-results');
+        if (albums) albums.scrollIntoView({ block: 'start', behavior: 'smooth' });
         return;
       }
 
@@ -22989,8 +24026,7 @@ ${updatePanel()}
           return;
         case 'add': {
           event.stopPropagation();
-          const item = currentItem();
-          if (item) openAddMenu(act, [item]);
+          addNowPlaying(act);
           return;
         }
         default:
@@ -23141,6 +24177,7 @@ ${updatePanel()}
     wireSupport();
     wireLocalExtras();
     wireArtistPage();
+    wireAlbumPage();
     wireCutterExtras();
     wireDownloadsView();
     wireLyricsTools();
@@ -23323,6 +24360,42 @@ ${updatePanel()}
     openSettings,
     search: (query) => buildSearch(query),
     playList,
+    // Smoke only: put a radio entry in the player and wait for its ICY title.
+    radioMetaDemo: async (url, name = 'Smoke Radio') => {
+      const previousQueue = state.queue;
+      const previousMeta = state.radioMeta;
+      const entry = {
+        id: 'radio:smoke-meta',
+        kind: 'radio',
+        source: 'radio',
+        sourceLabel: 'Radio',
+        title: name,
+        artist: 'Smoke',
+        artwork: '',
+        duration: 0,
+        url,
+        meta: '',
+      };
+      state.queue = queueSlice.replace([entry], 0, 'radio', { shuffleBase: null });
+      state.queue.index = 0;
+      startRadioMeta(entry);
+      const started = Date.now();
+      while (Date.now() - started < 5000) {
+        if (state.radioMeta && state.radioMeta.title) break;
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+      const result = {
+        meta: state.radioMeta,
+        title: $('#np-title').textContent,
+        artist: $('#np-artist').textContent,
+        addTitle: $('#btn-np-add').title,
+      };
+      stopRadioMeta();
+      state.queue = previousQueue;
+      state.radioMeta = previousMeta;
+      setNowPlaying(currentItem());
+      return result;
+    },
     // Smoke only: fill "Continue listening" with two long local files, check
     // the cards/progress and restore the real list.
     resumeDemo: () => {
@@ -23458,14 +24531,21 @@ ${updatePanel()}
       features: socialRt.features,
       notes: socialRt.notes,
       groups: socialRt.groups,
-      code: socialRt.code ? { code: socialRt.code.code, link: socialRt.code.link, qr: Boolean(socialRt.code.qr) } : null,
+      codes: socialRt.codes,
+      error: socialRt.error,
+      code: socialRt.code
+        ? { code: socialRt.code.code, id: socialRt.code.id, link: socialRt.code.link, qr: Boolean(socialRt.code.qr), max: socialRt.code.max, auto: socialRt.code.auto, oldServer: socialRt.code.oldServer }
+        : null,
     })),
     socialRefresh: () => refreshFriends({ quiet: true }),
     socialTick: () => socialTick(),
     socialName: (name) => saveSocialName(name),
     socialRandomName: () => randomSocialName(),
     socialShowActivity: (on) => setShowActivity(on),
-    socialCode: () => createFriendCode(),
+    socialCode: (options) => createFriendCode(options || {}),
+    socialInvite: (key, value) => setInviteOption(key, value),
+    socialRevokeCode: (id) => revokeFriendCode(id || ''),
+    socialAcceptAll: () => acceptAllRequests(),
     socialRedeem: (code) => redeemFriendCode(code, { confirm: true }),
     socialFriendLink: (code) => importFriendLink(code, { confirm: true }),
     socialPlay: (id) => playFriend(id),
@@ -23601,8 +24681,344 @@ ${updatePanel()}
         return { imported: 0, requested: sample.tracks.length, created: false, deleted: true, error: String(error && error.message || error) };
       }
     },
+    // Albums & soundtracks in the search (core/albums.js): the real catalogues
+    // once (tolerated offline), then a stand-in catalogue for cards, order,
+    // track list view, play/queue/save and "Titelliste suchen".
+    searchAlbumsSmoke: async () => {
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const waitFor = async (test, tries = 80) => {
+        for (let i = 0; i < tries; i += 1) {
+          const value = test();
+          if (value) return value;
+          await wait(100);
+        }
+        return null;
+      };
+      const lib = albumsLib();
+      const out = { module: Boolean(lib), bridge: Boolean(bridge.searchAlbums && bridge.albumTracks) };
+      if (!lib || !out.bridge) return out;
+      const before = queueSnapshot();
+      const stop = () => {
+        playToken += 1;
+        audio.pause();
+        audio.removeAttribute('src');
+        try {
+          audio.load();
+        } catch {
+          /* nothing loaded */
+        }
+      };
+      try {
+        // 1) Real catalogues: Hollow Knight has its soundtrack on both.
+        try {
+          const real = await bridge.searchAlbums('Hollow Knight Soundtrack');
+          const albums = (real && real.albums) || [];
+          out.real = {
+            albums: albums.length,
+            errors: ((real && real.errors) || []).length,
+            first: albums[0] ? albums[0].title : '',
+            offline: !albums.length && ((real && real.errors) || []).length >= 2,
+          };
+          if (albums[0]) {
+            const loaded = await bridge.albumTracks(`${albums[0].source}:${albums[0].id}`);
+            out.real.tracks = ((loaded && loaded.tracks) || []).length;
+          }
+          // Deezer's album object carries only 25 titles – longer albums must be
+          // complete. Apple usually wins the duplicate, so fall back to Deezer's
+          // Hollow Knight soundtrack (26 titles); skipped if it ever vanishes.
+          const long = albums.find((album) => album.source === 'deezer' && album.tracks > 25);
+          const loaded = await bridge.albumTracks(long ? `deezer:${long.id}` : 'deezer:800592941');
+          if (loaded && !loaded.error && Number(loaded.total) > 25) {
+            out.real.longAlbum = Number(loaded.total);
+            out.real.longTracks = ((loaded && loaded.tracks) || []).length;
+          }
+        } catch (error) {
+          out.real = { offline: true, error: String((error && error.message) || error) };
+        }
+
+        // 2) Stand-in catalogue.
+        const fakeAlbums = lib.merge(
+          [],
+          lib.fromDeezer({
+            data: [
+              { id: 9300002, title: 'Smoke Quest (Piano Covers)', nb_tracks: 12, record_type: 'album', artist: { id: 2, name: 'Cover Band' }, type: 'album' },
+              { id: 9300001, title: 'Smoke Quest (Original Soundtrack)', nb_tracks: 30, record_type: 'album', artist: { id: 1, name: 'Smoke Composer' }, type: 'album' },
+            ],
+          }),
+          'Smoke Quest OST'
+        );
+        const fakeTracks = Array.from({ length: 30 }, (_, i) => ({
+          id: `deezer:${9200000 + i}`,
+          source: 'deezer',
+          sourceLabel: 'Deezer',
+          title: `Smoke Track ${i + 1}`,
+          artist: 'Smoke Composer',
+          album: 'Smoke Quest (Original Soundtrack)',
+          artwork: '',
+          duration: 90,
+          preview: 'https://cdnt-preview.dzcdn.net/smoke-album.mp3',
+          link: '',
+        }));
+        const asked = [];
+        albumStub = {
+          searchAlbums: async (query) => {
+            asked.push(query);
+            return { query, albums: fakeAlbums, errors: [], sources: { apple: 0, deezer: fakeAlbums.length } };
+          },
+          albumTracks: async (ref) => ({
+            title: 'Smoke Quest (Original Soundtrack)',
+            artist: 'Smoke Composer',
+            total: ref === 'deezer:9300001' ? 30 : 0,
+            tracks: ref === 'deezer:9300001' ? fakeTracks : [],
+            error: ref === 'deezer:9300001' ? null : 'not-found',
+          }),
+        };
+
+        // Soundtrack search: albums come before the single titles.
+        showView('search');
+        buildSearch('Smoke Quest OST');
+        out.cards = (await waitFor(() => document.querySelectorAll('#album-results .album-card').length)) || 0;
+        out.firstSoundtrack = Boolean(
+          document.querySelector('#album-results [data-search-album="0"] .album-tag') &&
+            (document.querySelector('#album-results [data-search-album="0"] strong') || {}).textContent ===
+              'Smoke Quest (Original Soundtrack)'
+        );
+        const order = (a, b) => Boolean(a && b && a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+        out.albumsFirst = order($('#album-results'), $('#search-results'));
+        out.jumpHiddenFirst = $('#album-jump').hidden;
+
+        // Normal search: albums after the titles, with a jump link on top.
+        buildSearch('Smoke Quest');
+        await waitFor(() => document.querySelectorAll('#album-results .album-card').length);
+        out.afterTracks = order($('#search-results'), $('#album-results'));
+        out.jump = !$('#album-jump').hidden && Boolean($('#album-jump [data-search-action="albums"]'));
+
+        // Open the soundtrack: 30 rows in the track list view.
+        buildSearch('Smoke Quest OST');
+        await waitFor(() => document.querySelectorAll('#album-results .album-card').length);
+        document.querySelector('#album-results [data-search-album="0"]').click();
+        out.rows = (await waitFor(() => document.querySelectorAll('#view-album .song-row[data-list="albumview"]').length)) || 0;
+        out.viewOpen = $('#view-album').classList.contains('active');
+        out.title = ($('#view-album h2') || {}).textContent || '';
+
+        // Play all → the whole album is the queue. Titles queued earlier stay
+        // queued (playList keeps them), so only the album's titles are counted.
+        const fromAlbum = (item) => Boolean(item && item.album === 'Smoke Quest (Original Soundtrack)');
+        document.querySelector('#view-album [data-album-action="play"]').click();
+        await wait(150);
+        out.playKind = state.queue.kind;
+        out.playCount = state.queue.items.filter((item) => fromAlbum(item) && !item.queued).length;
+        out.playIndex = state.queue.index;
+        out.playFirst = (state.queue.items[state.queue.index] || {}).title || '';
+        out.why = whyOrigin(state.queue.items[state.queue.index] || {});
+        // Add to queue → 30 more, marked as queued.
+        document.querySelector('#view-album [data-album-action="queue"]').click();
+        await wait(150);
+        out.queued = state.queue.items.filter((item) => fromAlbum(item) && item.queued).length;
+        stop();
+
+        // Save as playlist (dialog with the album name).
+        const dropPlaylists = (name) => {
+          state.collection.playlists = state.collection.playlists.filter((item) => !item.name.startsWith(name));
+          onCollectionChanged({ playlists: true });
+        };
+        dropPlaylists('Smoke Quest');
+        document.querySelector('#view-album [data-album-action="save"]').click();
+        await waitFor(() => !$('#dialog').hidden);
+        out.saveName = $('#dialog-input').value;
+        $('#dialog-ok').click();
+        const saved = await waitFor(() => state.collection.playlists.find((item) => item.name === out.saveName));
+        out.playlistItems = saved ? saved.items.length : 0;
+        dropPlaylists('Smoke Quest');
+        out.playlistDeleted = !state.collection.playlists.some((item) => item.name.startsWith('Smoke Quest'));
+
+        // A whole OST in one plugin video: "Titelliste suchen" opens the album.
+        const plugin = { id: 'smoke-albums', name: 'Smoke', source: { id: 'smoke', label: 'Smoke' } };
+        const longHit = pluginEntry(plugin, { id: 'smokelongost', title: 'Smoke Quest - Full OST [HQ] | 3 Hours', artist: 'Some Channel', duration: 3 * 3600 });
+        const shortHit = pluginEntry(plugin, { id: 'smokeshort01', title: 'Smoke Quest Main Theme', artist: 'Some Channel', duration: 200 });
+        out.longButton = pluginRowHtml(longHit, 0).includes('data-act="tracklist"');
+        out.shortButton = pluginRowHtml(shortHit, 1).includes('data-act="tracklist"');
+        const savedPluginSearch = Object.assign({}, state.pluginSearch);
+        showView('search');
+        buildSearch('Smoke Quest OST');
+        state.pluginSearch.results = [longHit, shortHit];
+        const host = $('#plugin-results');
+        host.hidden = false;
+        host.innerHTML = `<div class="song-list">${[longHit, shortHit].map((entry, index) => pluginRowHtml(entry, index)).join('')}</div>`;
+        state.albumPage = null;
+        host.querySelector('[data-act="tracklist"]').click();
+        out.tracklistOpened = Boolean(
+          await waitFor(() => state.albumPage && !state.albumPage.loading && state.albumPage.tracks.length === 30 && state.view === 'album')
+        );
+        out.tracklistQuery = asked[asked.length - 1] || '';
+        Object.assign(state.pluginSearch, savedPluginSearch);
+      } catch (error) {
+        out.error = String((error && error.stack) || error).slice(0, 300);
+      } finally {
+        albumStub = null;
+        stop();
+        restoreQueueSnapshot(before);
+        state.albumSearch = { query: '', albums: [], loading: false, errors: [] };
+        state.albumPage = null;
+        renderAlbumPage();
+        const input = $('#global-search');
+        if (input) input.value = '';
+        buildSearch('');
+        showView('home');
+      }
+      return out;
+    },
     // Similar titles (import + shared link) with stand-in lookups: the review
     // lists "ähnlich" rows, an unticked one never lands in the playlist.
+    // Full titles for previews (core/match.js): the app's own attempt against a
+    // stub plugin – a remembered upload that is gone, a plugin match whose best
+    // upload does not resolve, nothing found (remembered, "30 s", quiet and
+    // instant the next time, forced retry), the loose title without search,
+    // and the diagnosis line (hosts only).
+    fullMatchSmoke: async () => {
+      const savedMemory = matchMemory;
+      const savedMatches = Object.assign({}, state.matches);
+      const savedNoticeAt = fullNoticeAt;
+      const savedTold = Array.from(fullToldKeys);
+      const savedProblems = playbackProblems.slice();
+      const savedPlugins = state.plugins.list;
+      const fake = {
+        id: 'smoke-match',
+        name: 'Smoke',
+        enabled: true,
+        loaded: true,
+        status: { ready: true },
+        source: { id: 'smoke', label: 'Smoke' },
+        capabilities: { match: true, search: true, resolve: true },
+      };
+      const calls = [];
+      const stream = (refId) => ({ ok: true, stream: { refId, url: `https://cdn.smoke.invalid/${refId}.m4a`, duration: 101 } });
+      const api = (handlers) => ({
+        pluginResolve: async (_id, ref) => {
+          calls.push(`resolve:${ref}`);
+          return handlers.resolve ? handlers.resolve(ref) : { ok: false, error: 'nicht verfügbar' };
+        },
+        pluginMatch: async (_id, track) => {
+          calls.push(`match:${track.title}`);
+          return handlers.match ? handlers.match(track) : { ok: false, error: 'Kein passender voller Titel' };
+        },
+        pluginSearch:
+          handlers.search === null
+            ? undefined
+            : async (_id, query) => {
+                calls.push(`search:${query}`);
+                return { results: handlers.search ? handlers.search(query) : [], error: null };
+              },
+      });
+      const run = async (item, handlers, options = {}) => {
+        calls.length = 0;
+        const plugin = options.plugin || fake;
+        const key = `${plugin.id}|${matchKey(item)}`;
+        try {
+          const result = await findFull(item, plugin, key, Boolean(options.force), false, api(handlers));
+          return { ok: true, ref: result.stream.refId, calls: calls.slice(), key };
+        } catch (error) {
+          const notice = fullMissNotice(item, error);
+          return { ok: false, miss: error.fullMiss || null, calls: calls.slice(), key, notice };
+        }
+      };
+      const entry = (title, artist) => ({ id: `smoke:${title}`, kind: 'preview', title, artist, album: '', duration: 101, url: '' });
+      const out = {};
+      try {
+        matchMemory = CMMatch.emptyMemory();
+        fullNoticeAt = 0;
+        fullToldKeys.clear();
+
+        // 1. A remembered upload that is gone (before: preview every time).
+        const dead = entry('Eine kleine Nachtmusik', 'Amadeus Kinder Klassik');
+        state.matches[`${fake.id}|${matchKey(dead)}`] = 'dead1';
+        const a = await run(dead, {
+          resolve: (ref) => (ref === 'dead1' ? { ok: false, error: 'This video is not available' } : stream(ref)),
+          match: (track) =>
+            track.exclude.includes('dead1') ? stream('alive1') : { ok: false, error: 'dead1: This video is not available' },
+        });
+        out.deadKnown = {
+          ok: a.ok && a.ref === 'alive1',
+          excluded: CMMatch.excludeList(matchMemory, Date.now()).includes('dead1'),
+          remembered: state.matches[a.key] === 'alive1',
+          calls: a.calls,
+        };
+
+        // 2. The plugin's best upload does not resolve: the app's own search
+        //    takes the next acceptable result (never the karaoke version).
+        const b = await run(entry('Smoke Lied', 'Smoke Band'), {
+          match: () => ({ ok: false, error: 'gone1: This video is not available' }),
+          search: () => [
+            { id: 'gone1', title: 'Smoke Lied', artist: 'Smoke Band', duration: 101 },
+            { id: 'karaoke1', title: 'Smoke Lied (Karaoke)', artist: 'Sing Along', duration: 101 },
+            { id: 'next1', title: 'Smoke Lied (Official Audio)', artist: 'Smoke Band', duration: 103 },
+          ],
+          resolve: (ref) => (ref === 'gone1' ? { ok: false, error: 'nicht verfügbar' } : stream(ref)),
+        });
+        out.secondTry = {
+          ok: b.ok && b.ref === 'next1',
+          goneBad: CMMatch.isBad(matchMemory, 'gone1', Date.now()),
+          karaokeTried: b.calls.includes('resolve:karaoke1'),
+          calls: b.calls,
+        };
+
+        // 3. Nothing anywhere: remembered, one toast; the next play is instant
+        //    and quiet; a forced retry searches again.
+        const none = entry('Gibt Es Nicht', 'Niemand');
+        const c1 = await run(none, {
+          match: () => ({ ok: false, error: 'Kein Treffer (https://cdn.smoke.invalid/suche?q=geheim&k=1)' }),
+          search: () => [{ id: 'x1', title: 'Ganz anderes Lied', artist: 'Jemand', duration: 101 }],
+        });
+        const problem = playbackProblems[playbackProblems.length - 1] || {};
+        const c2 = await run(none, {});
+        const missKey = c1.key;
+        out.notFound = {
+          reason: c1.miss && c1.miss.reason,
+          toast: c1.notice === t('status.noFullTrackMarked'),
+          previewOnly: CMMatch.previewOnly(matchMemory, missKey, Date.now()),
+          again: { reason: c2.miss && c2.miss.reason, calls: c2.calls.length, toast: Boolean(c2.notice) },
+          diagnosis: { art: problem.art || '', detail: problem.detail || '' },
+        };
+
+        // 4. Row and menu show it while a match plugin is ready: "30 s".
+        state.plugins.list = [fake].concat(savedPlugins || []);
+        const fakeEntry = Object.assign({}, none, { id: 'smoke:none-row' });
+        const badge = lengthBadge(fakeEntry);
+        const fullBadge = lengthBadge(entry('Smoke Lied', 'Smoke Band'));
+        openAddMenu(document.body, [fakeEntry]);
+        const retryItem = Boolean(document.querySelector('#ctx-menu [data-ctx-retry-full]'));
+        hideMenus();
+        out.row = { badge: /song-preview miss/.test(badge) && /30 s/.test(badge), fullBadge: /song-preview full/.test(fullBadge), retryItem };
+        state.plugins.list = savedPlugins;
+
+        const c3 = await run(none, { match: () => stream('found3') }, { force: true });
+        out.notFound.forced = c3.ok && c3.ref === 'found3' && !CMMatch.missFor(matchMemory, missKey, Date.now());
+
+        // 5. Without search: the plugin's match gets the loose title once.
+        const d = await run(
+          entry('Smoke Song (feat. Gast) - Remastered 2011', 'Smoke Band, Gast'),
+          {
+            search: null,
+            match: (track) =>
+              track.title === 'Smoke Song' && track.artist === 'Smoke Band' ? stream('loose1') : { ok: false, error: 'kein Treffer' },
+          },
+          { plugin: Object.assign({}, fake, { id: 'smoke-match-nosearch', capabilities: { match: true, resolve: true } }) }
+        );
+        out.loose = { ok: d.ok && d.ref === 'loose1', calls: d.calls };
+      } finally {
+        state.plugins.list = savedPlugins;
+        matchMemory = savedMemory;
+        state.matches = savedMatches;
+        writeJSON(STORAGE.matches, state.matches);
+        persistMatchMemory();
+        fullNoticeAt = savedNoticeAt;
+        fullToldKeys.clear();
+        savedTold.forEach((key) => fullToldKeys.add(key));
+        // The main process keeps the last synced problems for its diagnosis check.
+        playbackProblems.splice(0, playbackProblems.length, ...savedProblems);
+      }
+      return out;
+    },
     importSimilarSmoke: async () => {
       const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       const waitFor = async (test, tries = 80) => {
@@ -25243,7 +26659,7 @@ ${updatePanel()}
       }
       return result;
     },
-    silentRefs: () => Array.from(silentRefs),
+    silentRefs: () => CMMatch.excludeList(matchMemory, Date.now()),
     visualizer: () => ({
       enabled: window.CMVisualizer.isEnabled(),
       analysing: window.CMVisualizer.isAnalysing(),

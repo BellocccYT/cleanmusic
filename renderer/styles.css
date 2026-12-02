@@ -2845,6 +2845,15 @@ body.is-dragging #sidebar [data-drop] {
   color: var(--accent-2);
 }
 
+/* No full title found lately: the row says "30 s" (core/match.js). */
+.song-preview.miss {
+  color: color-mix(in srgb, var(--warn) 70%, var(--text));
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(var(--warn-rgb), 0.12);
+  cursor: help;
+}
+
 .song-preview.live {
   color: color-mix(in srgb, var(--danger) 75%, var(--text));
   font-weight: 700;
@@ -6278,6 +6287,76 @@ html.bg-hidden .fs-glow { animation-play-state: paused !important; }
   }
 }
 
+/* Albums & soundtracks in the search (core/albums.js) ---------------- */
+.album-jump {
+  margin: -2px 0 12px;
+}
+.album-jump .link-btn,
+.album-search .results-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.album-jump .ic,
+.album-search .results-title .ic {
+  width: 15px;
+  height: 15px;
+}
+.album-search {
+  margin-bottom: 18px;
+}
+.album-results {
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+}
+.album-card-art {
+  position: relative;
+  display: block;
+}
+.album-tag {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--on-accent);
+  background: rgba(var(--accent-rgb), 0.88);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+}
+.artist-photo.album-cover {
+  border-radius: var(--radius);
+}
+.album-partial {
+  margin: -8px 0 12px;
+}
+.album-long-note {
+  margin: 0 2px;
+}
+.long-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--accent);
+  background: rgba(var(--accent-rgb), 0.12);
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.35);
+}
+.long-badge:hover,
+.long-badge:focus-visible {
+  background: rgba(var(--accent-rgb), 0.22);
+}
+.long-badge .ic {
+  width: 12px;
+  height: 12px;
+}
+
 /* ------------------------------------------------------------------ *
  * 1.7: review, tempo, waveform
  * ------------------------------------------------------------------ */
@@ -7975,6 +8054,20 @@ html.cover-vinyl .np-art::after {
 .social-online-list { margin-top: 10px; }
 .social-sub { margin: 14px 0 4px; font-size: 13px; color: var(--muted); }
 .social-empty { padding: 4px 2px; }
+/* 2.8: friend codes for one or several people, "Deine offenen Codes" */
+.social-invite { display: flex; flex-direction: column; gap: 10px; margin: 10px 0 4px; }
+.social-seg { display: inline-flex; align-self: flex-start; gap: 4px; padding: 4px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--border-soft); }
+.social-seg-opt { position: relative; display: inline-flex; align-items: center; padding: 6px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--muted); cursor: pointer; }
+.social-seg-opt input { position: absolute; opacity: 0; pointer-events: none; }
+.social-seg-opt.on { color: var(--on-accent); background: var(--accent); }
+.social-seg-opt:focus-within { outline: 2px solid rgba(var(--accent-rgb), 0.6); outline-offset: 1px; }
+.social-invite-opts { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; font-size: 13px; }
+.social-invite-opts label { display: inline-flex; align-items: center; gap: 6px; }
+.social-invite .muted.small { margin: 0; }
+.social-codes-head { margin-top: 10px; }
+.social-codes-head .social-sub { margin: 0; }
+.social-code-mono { font: 700 14px/1.3 ui-monospace, Consolas, monospace; letter-spacing: 0.04em; }
+.social-code-row.used-up .social-friend-name { opacity: 0.6; }
 .nav-count.requests { min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; display: inline-grid; place-items: center; font-weight: 700; color: var(--on-accent); background: var(--accent); }
 .nav-count.requests:empty { display: none; }
 .service-menu-item.danger .menu-text { color: color-mix(in srgb, var(--danger) 55%, var(--text)); }

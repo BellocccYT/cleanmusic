@@ -13,8 +13,10 @@
  *   a 409 with a readable message ("Anfrage gesendet …"), which 2.0.x shows
  *   as a toast. 2.1 clients send `requests: true` and get 202 + `pending`.
  *
- * Requests expire after 7 days, at most 20 wait per direction. A decline is
- * silent: the sender keeps seeing "wartet" until the request expires.
+ * Requests expire after 7 days; you may have 20 open requests out, and up to
+ * 100 may wait for you (2.8: a code for several people brings many at once).
+ * A decline is silent: the sender keeps seeing "wartet" until the request
+ * expires. The friend-code side of redeeming lives in codes.js.
  * Blocking deletes the requests of both sides; deleting the account too.
  *
  * All functions run synchronously inside the hub's transaction (src/hub.js).
@@ -34,7 +36,7 @@ export const REQUEST_SCHEMA = [
 
 // [limit, limit for accounts younger than 24 h, window in ms]
 export const REQUEST_RATE = {
-  answer: [60, 20, HOUR], // accept, decline, withdraw
+  answer: [150, 60, HOUR], // accept, decline, withdraw (2.8: a code for several people brings many at once)
 };
 
 /** Additive column on the S1 table `codes` (also for existing databases). */
@@ -58,33 +60,43 @@ function openCount(hub, column, id, now) {
   return hub.one(`SELECT COUNT(*) AS n FROM requests WHERE ${column} = ? AND expires > ?${extra}`, id, now).n;
 }
 
+/** Your own request to `to` that still waits (also a declined one – declining is silent). */
+export function openRequest(hub, from, to, now) {
+  return hub.one('SELECT expires, declined FROM requests WHERE from_id = ? AND to_id = ? AND expires > ?', from, to, now);
+}
+
+/** The answer for "your request waits": 2.1+ apps get 202 + pending, 2.0.x apps a readable 409. */
+export function pendingAnswer(hub, other, expires, data) {
+  if (data.requests === true) return json({ friend: hub.person(other), pending: true, expires }, 202);
+  // 2.0.x clients: no "pending" – a message they show as a toast.
+  return fail(409, 'anfrage-gesendet', `Anfrage an ${other.name} · ${names.tagOf(other.id)} gesendet – sobald die Person annimmt, seid ihr Freunde.`);
+}
+
 /**
- * Called by the hub's redeem after the code, block and "already friends"
- * checks. Returns a response when the code asks first, or null for the old
- * instant friendship (codes without the flag, or the owner already asked you).
+ * Before a code makes a request: too many already wait for the owner (100,
+ * 2.8 – a code for several people fills it) or from you (20)? Returns the
+ * refusal or null. Nothing is used up when this refuses.
  */
-export function redeemAsRequest(hub, account, other, code, data, now) {
-  // The owner already sent you a request (or you declined one): redeeming
-  // their code says yes – friends right away.
-  if (hub.one('SELECT 1 AS x FROM requests WHERE from_id = ? AND to_id = ? AND expires > ?', other.id, account.id, now)) return null;
-  if (!code.ask) return null;
-  const max = hub.limits.openRequests;
-  if (openCount(hub, 'to_id', other.id, now) >= max) {
-    return fail(409, 'voll', `Bei ${other.name} warten schon zu viele Anfragen – bitte später noch einmal.`);
+export function requestBlocked(hub, account, other, now) {
+  if (openCount(hub, 'to_id', other.id, now) >= hub.limits.openRequestsIn) {
+    return fail(409, 'voll', `Bei ${other.name} warten schon sehr viele Anfragen – bitte in ein paar Tagen noch einmal.`);
   }
+  const max = hub.limits.openRequests;
   if (openCount(hub, 'from_id', account.id, now) >= max) {
     return fail(409, 'voll', `Du hast schon ${max} offene Anfragen – warte, bis sie angenommen werden oder ablaufen.`);
   }
+  return null;
+}
+
+/** A redeemed ask-code: the request to the code owner (a new one, or yours again with a fresh code from them). */
+export function makeRequest(hub, account, other, data, now) {
   const expires = now + hub.limits.requestTtlMs;
   hub.run(
     `INSERT INTO requests (from_id, to_id, at, expires, declined) VALUES (?, ?, ?, ?, 0)
      ON CONFLICT (from_id, to_id) DO UPDATE SET at = excluded.at, expires = excluded.expires, declined = 0`,
     account.id, other.id, now, expires
   );
-  hub.run('DELETE FROM codes WHERE hash = ?', code.hash);
-  if (data.requests === true) return json({ friend: hub.person(other), pending: true, expires }, 202);
-  // 2.0.x clients: no "pending" – a message they show as a toast.
-  return fail(409, 'anfrage-gesendet', `Anfrage an ${other.name} · ${names.tagOf(other.id)} gesendet – sobald die Person annimmt, seid ihr Freunde.`);
+  return pendingAnswer(hub, other, expires, data);
 }
 
 export function acceptRequest(hub, account, data, now) {
@@ -128,14 +140,14 @@ export function listRequests(hub, account, now) {
   const requests = hub
     .all(
       `SELECT r.from_id AS id, a.name, r.at, r.expires FROM requests r JOIN accounts a ON a.id = r.from_id
-       WHERE r.to_id = ? AND r.expires > ? AND r.declined = 0 ORDER BY r.at DESC LIMIT 50`,
+       WHERE r.to_id = ? AND r.expires > ? AND r.declined = 0 ORDER BY r.at DESC LIMIT 100`,
       account.id, now
     )
     .map((row) => ({ from: hub.person(row), at: row.at, expires: row.expires }));
   const sent = hub
     .all(
       `SELECT r.to_id AS id, a.name, r.at, r.expires FROM requests r JOIN accounts a ON a.id = r.to_id
-       WHERE r.from_id = ? AND r.expires > ? ORDER BY r.at DESC LIMIT 50`,
+       WHERE r.from_id = ? AND r.expires > ? ORDER BY r.at DESC LIMIT 100`,
       account.id, now
     )
     .map((row) => ({ to: hub.person(row), at: row.at, expires: row.expires }));

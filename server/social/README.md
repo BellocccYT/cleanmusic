@@ -14,8 +14,10 @@ mit dem CleanMusic-Cloudflare-Konto – vorher mit `npx wrangler whoami` prüfen
   im Ablauf, Rate-Limits, WebSocket-Weiterleitung, Alarm alle 10 Minuten.
 - `src/config.js` – gemeinsame Konstanten, Basisschema und Rate-Tabelle.
 - `src/security.js` – ECDSA-Prüfung, Nonces, Proof-of-Work, IP-Präfix-Hash.
-- `src/accounts.js` – Konten, Namen, Freundescodes, Freunde, Aktivität, Reaktionen,
-  Melden, Blockieren, Kontolöschung.
+- `src/accounts.js` – Konten, Namen, Freunde, Aktivität, Reaktionen, Melden, Blockieren,
+  Kontolöschung.
+- `src/codes.js` (2.8) – Freundescodes für eine Person oder für mehrere (Zähler, einzeln
+  zurückziehen, „ohne Nachfrage“), Einlösen, Bremse für falsche Codes.
 - `src/routes.js` – Endpunkt-Tabelle (welche Funktion welchen Pfad bedient).
 - `src/admin.js` – Betreiber-Endpunkte (`ADMIN_TOKEN`).
 - `src/cleanup.js` – Aufräumlauf (Nonces, Limits, Codes, Aktivität, Reaktionen,
@@ -41,12 +43,12 @@ und die Feature-Module sind ohne Cloudflare-Abhängigkeit testbar.
 | POST | `/v1/account` | Konto anlegen (Proof-of-Work), Zufallsname |
 | DELETE | `/v1/account` | alles sofort löschen (geht auch bei Not-Aus) |
 | POST | `/v1/name` | eigener Name (Filter, 1×/Tag) oder `{ random: true }` |
-| POST | `/v1/friend-code` | Code (24 h, einmal nutzbar, max. 5 offen); `{ revoke: true }` widerruft; 2.1: `{ requests: true }` = Einlösen schickt eine Anfrage |
-| POST | `/v1/friend/redeem` | Code einlösen (max. 200 Freunde); Frage-Code → Anfrage (2.1: 202 `pending` mit `requests: true`, sonst 409 `anfrage-gesendet`) |
-| POST | `/v1/friend/accept` · `/v1/friend/decline` | 2.1: Anfrage annehmen bzw. still ablehnen, `{ withdraw: true }` zieht die eigene zurück (7 Tage, max. 20 offen) |
+| POST | `/v1/friend-code` | Code für eine Person (24 h, max. 10 offen – ein 11. verdrängt den ältesten); 2.1: `{ requests: true }` = Einlösen schickt eine Anfrage; 2.8: `{ uses: 2–30, days: 1\|7, auto }` = Code für mehrere (max. 3 offen, sonst 409 `zu-viele-codes`), `auto` = ohne Nachfrage; Antwort mit `id`, `max`, `uses`; `{ revoke: true }` zieht alle zurück, `{ revoke: true, id }` einen |
+| POST | `/v1/friend/redeem` | Code einlösen (max. 200 Freunde); Frage-Code → Anfrage (2.1: 202 `pending` mit `requests: true`, sonst 409 `anfrage-gesendet`); Mehrfach-Codes zählen je Person einmal und öffnen keine abgelehnte Anfrage neu |
+| POST | `/v1/friend/accept` · `/v1/friend/decline` | 2.1: Anfrage annehmen bzw. still ablehnen, `{ withdraw: true }` zieht die eigene zurück (7 Tage, max. 20 eigene offen, bis 100 warten bei dir) |
 | POST | `/v1/presence` | 2.1: „Mir online zeigen“ `{ show }` (Standard aus, nur Minuten-Zeitstempel, 6 min) |
 | POST | `/v1/friend/remove` | Freundschaft beenden |
-| GET | `/v1/friends` | Freunde, Aktivität (10 min), `online`, Reaktionen (24 h), Blockierte, 2.1: `requests`/`sent` |
+| GET | `/v1/friends` | Freunde, Aktivität (10 min), `online`, Reaktionen (24 h), Blockierte, 2.1: `requests`/`sent`, 2.8: `codes` (eigene offene Codes mit Zähler) |
 | POST | `/v1/activity` | eigener Song als Referenz oder `{ clear: true }` |
 | POST | `/v1/react` | 🔥 ❤️ 😂 🎧 👀 auf den aktuellen Song eines Freundes |
 | POST | `/v1/report` | Melden (`name`/`spam`/`other`); 3× Name → Zufallsname |
@@ -65,10 +67,13 @@ Jede Anfrage außer `/v1/status` ist signiert: ECDSA P-256 über
 `CM-SOCIAL-1 · Methode · Pfad · Zeit (±5 min) · Nonce · SHA-256(Body)` in den Headern
 `cm-key`, `cm-time`, `cm-nonce`, `cm-sig`. Nonces werden 10 Minuten gemerkt.
 
-Rate-Limits je Schlüssel (neue Konten < 24 h enger): Code einlösen 20/h (5/h),
-Codes erzeugen 10/h (3/h), Aktivität 1/15 s, Reaktionen 30/min (10/min), Meldungen 10/Tag
-(3/Tag). Je Netz (gehashtes IP-Präfix, Salz wechselt täglich): 600 Anfragen/10 min,
-3 neue Konten pro Tag.
+Rate-Limits je Schlüssel (neue Konten < 24 h enger, seit 2.8 deutlich lockerer): Codes
+erzeugen 30/h (15/h), Code einlösen 60/h (30/h), davon falsche/abgelaufene Codes 20/h (10/h),
+Anfragen beantworten 150/h (60/h), Freundesliste 60/min, Aktivität 1/15 s, Reaktionen 30/min
+(10/min), Meldungen 10/Tag (3/Tag). Je Netz (gehashtes IP-Präfix, Salz wechselt täglich):
+1200 Anfragen/10 min, 3 neue Konten pro Tag. Jede 429 lautet `{ error: 'zu-oft', what,
+retryAt, message }` mit `Retry-After` – `what` ist der Name der Grenze (z. B. `code`,
+`redeemMiss`, `ip`), `retryAt` das Fensterende in Serverzeit.
 
 ## Testen (ohne Cloudflare-Konto)
 

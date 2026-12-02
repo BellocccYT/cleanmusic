@@ -69,6 +69,7 @@
     kofiHint: 'object',
     perfHint: 'object',
     silentRefs: 'array',
+    matchMemory: 'object',
     social: 'object',
     room: 'object',
     lyricPicker: 'object',

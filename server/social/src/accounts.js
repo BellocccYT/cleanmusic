@@ -1,6 +1,7 @@
 /**
- * Account lifecycle and the everyday social actions: profile/name, friend
- * codes, friends list, activity, reactions, reports and blocking.
+ * Account lifecycle and the everyday social actions: profile/name, friends
+ * list, activity, reactions, reports and blocking. Friend codes (making and
+ * redeeming, one or several people) live in codes.js since 2.8.
  *
  * Every handler runs synchronously inside the hub's transaction and only uses
  * the hub's SQL/limit helpers (same pattern as groups.js, rooms.js, …).
@@ -12,6 +13,7 @@ import * as requests from './requests.js';
 import * as presence from './presence.js';
 import * as rooms from './rooms.js';
 import * as groups from './groups.js';
+import * as codes from './codes.js';
 import { DAY, INBOX_MAX, NAME_REPORTS } from './config.js';
 
 export function befriend(hub, a, b, now) {
@@ -82,44 +84,6 @@ export function setName(hub, account, data, now) {
   });
 }
 
-export function friendCode(hub, account, data, extra, now) {
-  if (data.revoke) return json({ revoked: hub.run('DELETE FROM codes WHERE owner = ?', account.id) });
-  if (!hub.limit(account, 'code', now)) return TOO_MANY();
-  const open = hub.all('SELECT hash FROM codes WHERE owner = ? AND expires > ? ORDER BY expires DESC', account.id, now);
-  open.slice(proto.LIMITS.openCodes - 1).forEach((row) => hub.run('DELETE FROM codes WHERE hash = ?', row.hash));
-  const expires = now + hub.limits.codeTtlMs;
-  // 2.1 clients ask for codes that need a "yes" (friend requests); 2.0.x codes stay instant.
-  const ask = data.requests === true ? 1 : 0;
-  hub.run('INSERT INTO codes (hash, owner, expires, ask) VALUES (?, ?, ?, ?)', extra.codeHash, account.id, expires, ask);
-  return json({ code: extra.code, expires, requests: Boolean(ask) }, 201);
-}
-
-export function redeem(hub, account, data, extra, now) {
-  if (!hub.limit(account, 'redeem', now)) return TOO_MANY();
-  if (!extra.codeHash) return fail(400, 'code', 'Das ist kein gültiger Freundescode.');
-  const row = hub.one('SELECT hash, owner, expires, ask FROM codes WHERE hash = ?', extra.codeHash);
-  const gone = () => fail(404, 'code', 'Der Code ist abgelaufen, schon benutzt oder ungültig.');
-  if (!row || row.expires <= now) return gone();
-  if (row.owner === account.id) return fail(400, 'eigener-code', 'Das ist dein eigener Code.');
-  const other = hub.one('SELECT * FROM accounts WHERE id = ?', row.owner);
-  if (!other || hub.blockedEither(account.id, other.id)) return gone();
-  if (hub.isFriend(account.id, other.id)) {
-    hub.run('DELETE FROM codes WHERE hash = ?', extra.codeHash);
-    return json({ friend: hub.person(other), already: true });
-  }
-  if (
-    hub.friendCount(account.id) >= hub.limits.friends ||
-    hub.friendCount(other.id) >= hub.limits.friends
-  ) {
-    return fail(409, 'voll', `Eine der beiden Freundeslisten ist voll (höchstens ${hub.limits.friends}).`);
-  }
-  const asked = requests.redeemAsRequest(hub, account, other, row, data, now);
-  if (asked) return asked;
-  befriend(hub, account.id, other.id, now);
-  hub.run('DELETE FROM codes WHERE hash = ?', extra.codeHash);
-  return json({ friend: hub.person(other) }, 201);
-}
-
 export function removeFriend(hub, account, data, now) {
   const id = String(data.id || '');
   if (!names.validId(id)) return fail(400, 'id', 'Unbekannte Person.');
@@ -169,7 +133,9 @@ export function friends(hub, account, now) {
     )
     .map((row) => hub.person(row));
   const me = Object.assign(hub.me(account), { showOnline: presence.showsOnline(hub, account.id) });
-  return json(Object.assign({ me, friends: list, reactions, blocked, now }, requests.listRequests(hub, account, now)));
+  // 2.8: your open friend codes with their counters (codes.js) – older apps ignore the field.
+  const own = codes.listCodes(hub, account, now);
+  return json(Object.assign({ me, friends: list, reactions, blocked, codes: own, now }, requests.listRequests(hub, account, now)));
 }
 
 export function activity(hub, account, data, now) {
@@ -199,7 +165,7 @@ export function react(hub, account, data, now) {
   if (!hub.isFriend(account.id, to)) return fail(404, 'kein-freund', 'Diese Person ist nicht in deiner Freundesliste.');
   const act = hub.one('SELECT ref FROM activity WHERE id = ? AND at > ?', to, now - hub.limits.activityTtlMs);
   if (!act) return fail(409, 'keine-aktivitaet', 'Dein Freund hört gerade nichts.');
-  if (!hub.limit(account, 'react', now) || !hub.hit(`pair:${account.id}:${to}`, 10, 10 * 60 * 1000, now)) {
+  if (!hub.limit(account, 'react', now) || !hub.hit(`pair:${account.id}:${to}`, 10, 10 * 60 * 1000, now, 'react')) {
     return TOO_MANY();
   }
   const title = String(JSON.parse(act.ref).title || '').slice(0, 80);

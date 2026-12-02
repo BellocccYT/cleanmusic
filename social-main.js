@@ -171,11 +171,15 @@ function createSocial(deps) {
         data = null;
       }
       if (!response.ok || !data || typeof data !== 'object') {
-        return {
+        const failed = {
           error: (data && data.error) || `http-${response.status}`,
           message: (data && typeof data.message === 'string' && data.message.slice(0, 200)) || `Der Social-Server antwortet mit HTTP ${response.status}.`,
           status: response.status,
         };
+        // 2.8: "zu viele Anfragen" says which limit and when it works again (older servers: neither).
+        if (data && Number.isFinite(data.retryAt)) failed.retryAt = data.retryAt;
+        if (data && typeof data.what === 'string') failed.what = data.what.slice(0, 20);
+        return failed;
       }
       return { ok: true, status: response.status, data };
     } catch (error) {
@@ -419,7 +423,9 @@ function createSocial(deps) {
 function createFakeServer() {
   const accounts = new Map(); // id -> { id, pub, name, random }
   const friends = new Map(); // id -> Set(id)
-  const codes = new Map(); // code -> { owner, ask }
+  const codes = new Map(); // code -> { owner, ask, id, max, uses, expires, created } (2.8: max > 1 = for several)
+  const throttled = new Map(); // "METHOD path" -> what (2.8: the next such request answers 429 with retryAt)
+  let legacyCodes = false; // 2.8: act like a server before 2.8 (no codes for several, no counters)
   const requests = new Map(); // "from>to" -> { from, to, at, declined } (2.1)
   const presence = new Map(); // id -> last request (2.1, only with "Mir online zeigen")
   const activity = new Map(); // id -> { ref, playing, at }
@@ -603,27 +609,60 @@ function createFakeServer() {
       }
       case 'POST /v1/friend-code': {
         if (data.revoke) {
-          Array.from(codes.entries()).forEach(([code, row]) => row.owner === auth.id && codes.delete(code));
-          return [200, { revoked: 1 }];
+          let revoked = 0;
+          Array.from(codes.entries()).forEach(([code, row]) => {
+            if (row.owner !== auth.id || (data.id != null && row.id !== String(data.id))) return;
+            codes.delete(code);
+            revoked += 1;
+          });
+          return [200, { revoked }];
+        }
+        // A server before 2.8: one person, no id/counter – the app must cope.
+        if (legacyCodes) {
+          const code = proto.friendCodeFrom(crypto.randomBytes(12));
+          const id = crypto.createHash('sha256').update(code).digest('base64url').slice(0, 16);
+          codes.set(code, { owner: auth.id, ask: data.requests === true, id, max: 1, uses: 0, expires: Date.now() + proto.LIMITS.codeTtlMs, created: Date.now() });
+          return [201, { code, expires: Date.now() + proto.LIMITS.codeTtlMs, requests: data.requests === true }];
+        }
+        // 2.8 (simplified: no rate limits): one person or several, 1 or 7 days, ask or "ohne Nachfrage".
+        const options = proto.friendCodeOptions(data);
+        const open = Array.from(codes.values()).filter((row) => row.owner === auth.id && row.max > 1 && row.uses < row.max);
+        if (options.max > 1 && open.length >= proto.LIMITS.openMultiCodes) {
+          return [409, { error: 'zu-viele-codes', message: 'Zu viele offene Codes für mehrere – zieh einen zurück.' }];
         }
         const code = proto.friendCodeFrom(crypto.randomBytes(12));
-        codes.set(code, { owner: auth.id, ask: data.requests === true });
-        return [201, { code, expires: Date.now() + proto.LIMITS.codeTtlMs, requests: data.requests === true }];
+        const id = crypto.createHash('sha256').update(code).digest('base64url').slice(0, 16);
+        const ask = data.requests === true && !options.auto;
+        const expires = Date.now() + (options.days === 7 ? proto.LIMITS.multiCodeTtlMs : proto.LIMITS.codeTtlMs);
+        codes.set(code, { owner: auth.id, ask, id, max: options.max, uses: 0, expires, created: Date.now() });
+        return [201, { code, id, expires, requests: ask, auto: options.auto, max: options.max, uses: 0 }];
       }
       case 'POST /v1/friend/redeem': {
         const code = proto.parseFriendCode(data.code);
         const row = codes.get(code);
-        const owner = row && row.owner;
+        const owner = row && row.uses < row.max && row.owner;
         if (!owner || owner === auth.id || blocks.has(`${owner}>${auth.id}`) || blocks.has(`${auth.id}>${owner}`)) {
           return [404, { error: 'code', message: 'Der Code ist abgelaufen, schon benutzt oder ungültig.' }];
         }
-        codes.delete(code);
+        const multi = row.max > 1;
+        if (set(auth.id).has(owner)) return [200, { friend: person(owner), already: true }];
+        const pendingReply = () => (data.requests === true
+          ? [202, { friend: person(owner), pending: true }]
+          : [409, { error: 'anfrage-gesendet', message: `Anfrage an ${person(owner).name} gesendet.` }]);
+        // 2.8: a code for several people never re-opens your waiting (or declined) request – no extra use.
+        const mine = multi ? liveRequest(auth.id, owner) : null;
+        if (mine && (row.ask || mine.declined)) return pendingReply();
+        const use = () => {
+          row.uses += 1;
+          if (!multi) codes.delete(code);
+        };
         // 2.1: an ask-code leaves a request (unless the owner already asked you).
-        if (row.ask && !liveRequest(owner, auth.id) && !set(auth.id).has(owner)) {
+        if (row.ask && !liveRequest(owner, auth.id)) {
+          use();
           requests.set(`${auth.id}>${owner}`, { from: auth.id, to: owner, at: Date.now(), declined: false });
-          if (data.requests === true) return [202, { friend: person(owner), pending: true }];
-          return [409, { error: 'anfrage-gesendet', message: `Anfrage an ${person(owner).name} gesendet.` }];
+          return pendingReply();
         }
+        use();
         forget(auth.id, owner);
         link(auth.id, owner);
         return [201, { friend: person(owner) }];
@@ -663,6 +702,11 @@ function createFakeServer() {
             });
           }),
           requests: open.filter((row) => row.to === auth.id && !row.declined).map((row) => ({ from: person(row.from), at: row.at, expires: row.at + proto.LIMITS.requestTtlMs })),
+          codes: legacyCodes
+            ? undefined
+            : Array.from(codes.values())
+                .filter((row) => row.owner === auth.id && row.expires > now)
+                .map((row) => ({ id: row.id, max: row.max, uses: row.uses, expires: row.expires, requests: row.ask, created: row.created })),
           sent: open.filter((row) => row.from === auth.id).map((row) => ({ to: person(row.to), at: row.at, expires: row.at + proto.LIMITS.requestTtlMs })),
           reactions: reactions.filter((r) => r.to === auth.id).map((r) => ({ from: person(r.from), emoji: r.emoji, title: r.title, at: r.at })),
           blocked: Array.from(blocks).filter((pair) => pair.startsWith(`${auth.id}>`)).map((pair) => person(pair.split('>')[1])),
@@ -825,7 +869,13 @@ function createFakeServer() {
       let out;
       if (method === 'GET' && pathname === '/v1/status') out = { ok: true, version: 1, enabled, pow: POW, emojis: proto.EMOJIS };
       else if (!proto.isEndpoint(method, pathname)) [status, out] = [404, { error: 'unbekannt', message: 'Unbekannt.' }];
-      else {
+      else if (throttled.has(`${method} ${pathname}`)) {
+        // 2.8: a simulated rate limit – which one and when it works again.
+        const what = throttled.get(`${method} ${pathname}`);
+        throttled.delete(`${method} ${pathname}`);
+        [status, out] = [429, { error: 'zu-oft', message: 'Zu viele Anfragen in kurzer Zeit – wieder möglich in 3 Minuten.', what, retryAt: Date.now() + 3 * 60 * 1000 }];
+        log.push({ method, path: pathname, signed: true, status });
+      } else {
         const auth = verify(req, method, pathname, body);
         let data = {};
         try {
@@ -940,6 +990,13 @@ function createFakeServer() {
     setEnabled: (value) => {
       enabled = Boolean(value);
     },
+    // 2.8: the next request to `method path` answers 429 with `what` and `retryAt`.
+    throttle: (method, pathname, what) => {
+      throttled.set(`${method} ${pathname}`, what);
+    },
+    setLegacyCodes: (value) => {
+      legacyCodes = Boolean(value);
+    },
     state: () => ({
       accounts: accounts.size,
       log: log.slice(),
@@ -948,6 +1005,7 @@ function createFakeServer() {
       activity: Array.from(activity.entries()).map(([id, act]) => ({ id, ref: act.ref })),
       reactions: reactions.slice(),
       requests: Array.from(requests.values()).map((row) => Object.assign({}, row)),
+      codes: Array.from(codes.values()).map((row) => ({ owner: row.owner, id: row.id, max: row.max, uses: row.uses, ask: row.ask })),
       presence: Array.from(presence.keys()),
       groups: Array.from(groups.values()).map((group) => ({ id: group.id, owner: group.owner, members: group.members.length, tracks: group.tracks.length })),
       weeks: Array.from(weeks.keys()),

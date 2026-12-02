@@ -7,7 +7,7 @@
   "scripts": {
     "test": "node --test --test-concurrency=1 test/worker.test.js test/sync.test.js test/ip.test.js",
     "test:watch": "node --test --watch --test-concurrency=1 test/worker.test.js test/sync.test.js test/ip.test.js",
-    "check": "node --check src/index.js && node --check src/hub.js && node --check src/config.js && node --check src/security.js && node --check src/accounts.js && node --check src/routes.js && node --check src/admin.js && node --check src/cleanup.js && node --check src/http.js && node --check src/ip.js && node --check src/groups.js && node --check src/requests.js && node --check src/presence.js && node --check src/rooms.js && node --check src/sync.js && node --check src/vault.js",
+    "check": "node --check src/index.js && node --check src/hub.js && node --check src/config.js && node --check src/security.js && node --check src/accounts.js && node --check src/routes.js && node --check src/admin.js && node --check src/cleanup.js && node --check src/http.js && node --check src/ip.js && node --check src/groups.js && node --check src/requests.js && node --check src/codes.js && node --check src/presence.js && node --check src/rooms.js && node --check src/sync.js && node --check src/vault.js",
     "dev": "wrangler dev --local --port 8787 --var LOCAL_DEV:true",
     "deploy:dry": "wrangler deploy --dry-run",
     "deploy": "wrangler deploy"

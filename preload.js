@@ -14,8 +14,10 @@ contextBridge.exposeInMainWorld('cm', {
   playlistImportFile: () => ipcRenderer.invoke('playlist-import-file'),
   playlistMatch: (tracks) => ipcRenderer.invoke('playlist-match', tracks),
   searchCatalog: (query) => ipcRenderer.invoke('search-catalog', query),
+  searchAlbums: (query) => ipcRenderer.invoke('search-albums', query),
   topTracks: () => ipcRenderer.invoke('top-tracks'),
   radioStations: (options) => ipcRenderer.invoke('radio-stations', options),
+  radioNowPlaying: (url) => ipcRenderer.invoke('radio-now-playing', String(url || '')),
   refreshPreview: (id, meta) => ipcRenderer.invoke('refresh-preview', id, meta),
   recommendations: (seeds) => ipcRenderer.invoke('recommendations', seeds),
 

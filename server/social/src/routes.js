@@ -4,6 +4,7 @@
  */
 import { json, fail } from './http.js';
 import * as accounts from './accounts.js';
+import * as codes from './codes.js';
 import * as groups from './groups.js';
 import * as requests from './requests.js';
 import * as presence from './presence.js';
@@ -18,9 +19,9 @@ export function dispatch(hub, method, path, account, data, extra, now) {
     case '/v1/name':
       return accounts.setName(hub, account, data, now);
     case '/v1/friend-code':
-      return accounts.friendCode(hub, account, data, extra, now);
+      return codes.friendCode(hub, account, data, extra, now);
     case '/v1/friend/redeem':
-      return accounts.redeem(hub, account, data, extra, now);
+      return codes.redeem(hub, account, data, extra, now);
     case '/v1/friend/accept':
       return requests.acceptRequest(hub, account, data, now);
     case '/v1/friend/decline':

@@ -30,9 +30,87 @@ const A = 'K7Q2ABCDEFGHJKMNPQRSTVWX';
 const B = 'Z9Z9ABCDEFGHJKMNPQRSTVWX';
 const ref = { src: 'deezer', id: '3135553', title: 'One More Time', artist: 'Daft Punk' };
 
+const INVITE = { multi: false, days: 1, uses: 20, auto: false };
+
 check('local state: off by default, only booleans count', () => {
-  assert.deepEqual(plain(S.normalizeState(null)), { enabled: false, showActivity: false, showOnline: false, onlineToasts: true, seenReactions: 0 });
-  assert.deepEqual(plain(S.normalizeState({ enabled: 'yes', showActivity: true, showOnline: 1, onlineToasts: false, seenReactions: 5 })), { enabled: false, showActivity: true, showOnline: false, onlineToasts: false, seenReactions: 5 });
+  assert.deepEqual(plain(S.normalizeState(null)), { enabled: false, showActivity: false, showOnline: false, onlineToasts: true, seenReactions: 0, invite: INVITE, codes: [] });
+  assert.deepEqual(plain(S.normalizeState({ enabled: 'yes', showActivity: true, showOnline: 1, onlineToasts: false, seenReactions: 5 })), { enabled: false, showActivity: true, showOnline: false, onlineToasts: false, seenReactions: 5, invite: INVITE, codes: [] });
+});
+
+check('2.8 invite choice and the code request: one person by default, several with uses/days, ohne Nachfrage', () => {
+  assert.deepEqual(plain(S.normalizeInvite({ multi: true, days: 7, uses: 30, auto: true })), { multi: true, days: 7, uses: 30, auto: true });
+  assert.deepEqual(plain(S.normalizeInvite({ multi: 'ja', days: 3, uses: 99 })), INVITE, 'nur angebotene Werte');
+  assert.deepEqual(plain(S.codeRequest(null)), { requests: true });
+  assert.deepEqual(plain(S.codeRequest({ multi: true, days: 7, uses: 10 })), { requests: true, uses: 10, days: 7 });
+  assert.deepEqual(plain(S.codeRequest({ auto: true })), { requests: true, auto: true });
+  // The body always fits the server's rules (lib/social-protocol.js).
+  for (const uses of S.INVITE_USES) {
+    for (const days of S.INVITE_DAYS) {
+      const body = S.codeRequest({ multi: true, uses, days, auto: true });
+      assert.deepEqual(proto.friendCodeOptions(body), { max: uses, days, auto: true });
+    }
+  }
+});
+
+check('2.8 own codes: server counters joined with the code text on this device, newest first, forget what is gone', () => {
+  const now = 1795500000000;
+  const id1 = 'AAAAbbbbCCCCdddd';
+  const id2 = 'EEEEffffGGGGhhhh';
+  const id3 = 'IIIIjjjjKKKKmmmm';
+  const local = [
+    { id: id1, code: 'F1-AAAA-BBBB-CCCC', expires: now + 1000 },
+    { id: id3, code: 'F1-DDDD-EEEE-FFFF', expires: now + 5000 },
+    { id: 'kaputt', code: 'F1-AAAA-BBBB-CCCC', expires: now + 1000 },
+    { id: id2, code: 'nein', expires: now + 1000 },
+  ];
+  const state = S.normalizeState({ codes: local });
+  assert.deepEqual(plain(state.codes.map((row) => row.id)), [id1, id3], 'nur gültige Einträge');
+  const server = [
+    { id: id1, max: 20, uses: 3, expires: now + 1000, requests: true, created: now - 10 },
+    { id: id2, max: 5, uses: 5, expires: now + 2000, requests: false, created: now - 5 },
+  ];
+  const rows = S.ownCodes({ server, local: state.codes, now });
+  assert.deepEqual(plain(rows.map((row) => [row.id, row.code, row.multi, row.usedUp, row.uses])), [
+    [id2, '', true, true, 5],
+    [id1, 'F1-AAAA-BBBB-CCCC', true, false, 3],
+  ]);
+  // Older server without a list: only what this device remembers.
+  assert.deepEqual(plain(S.ownCodes({ server: null, local: state.codes, now }).map((row) => row.id)), [id3, id1]);
+  // Remember a new one; drop expired and those the server no longer lists.
+  const added = { id: id2, code: 'F1-GGGG-HHHH-JJJJ', expires: now + 9000 };
+  assert.deepEqual(plain(S.rememberCodes(state.codes, added, null, now).map((row) => row.id)), [id2, id1, id3]);
+  assert.deepEqual(plain(S.rememberCodes(state.codes, null, [id1], now).map((row) => row.id)), [id1]);
+  assert.deepEqual(plain(S.rememberCodes(state.codes, null, null, now + 2000).map((row) => row.id)), [id3]);
+});
+
+check('2.8 friends payload: own codes with counters are cleaned, older servers have none', () => {
+  const now = 1795500000000;
+  const data = S.normalizeFriends({ now, codes: [
+    { id: 'AAAAbbbbCCCCdddd', max: 20, uses: 2, expires: now + 1000, requests: true, created: now },
+    { id: 'zu-kurz', max: 5, uses: 0, expires: now + 1000 },
+    { id: 'EEEEffffGGGGhhhh', max: 5, uses: 1, expires: now - 1 },
+  ] }, now);
+  assert.equal(data.features.codes, true);
+  assert.deepEqual(plain(data.codes), [{ id: 'AAAAbbbbCCCCdddd', max: 20, uses: 2, expires: now + 1000, requests: true, created: now }]);
+  const old = S.normalizeFriends({ now, friends: [] }, now);
+  assert.deepEqual(plain([old.features.codes, old.codes.length]), [false, 0]);
+});
+
+check('2.8 "zu viele Anfragen": which limit and when (older servers: null → their own message)', () => {
+  const now = 1795500000000;
+  assert.deepEqual(plain(S.rateInfo({ error: 'zu-oft', what: 'code', retryAt: now + 125000 }, now)), { what: 'code', at: now + 125000, seconds: 125 });
+  assert.equal(S.rateInfo({ error: 'zu-oft', what: 'redeemMiss', retryAt: now - 5 }, now).seconds, 1);
+  assert.equal(S.rateInfo({ error: 'zu-oft', what: 'irgendwas', retryAt: now + 1000 }, now).what, 'other');
+  assert.equal(S.rateInfo({ error: 'zu-oft', message: 'Zu viele Anfragen – bitte kurz warten.' }, now), null);
+  assert.equal(S.rateInfo({ error: 'voll', retryAt: now + 1 }, now), null);
+  assert.equal(S.rateInfo(null, now), null);
+});
+
+check('2.8 new friends between two polls (none on the first load)', () => {
+  const friends = [{ id: A }, { id: B }];
+  assert.deepEqual(plain(S.newFriends(null, friends)), []);
+  assert.deepEqual(plain(S.newFriends([A], friends)).map((row) => row.id), [B]);
+  assert.deepEqual(plain(S.newFriends([A, B], friends)), []);
 });
 
 check('friends payload is cleaned: ids, names, refs, stale activity, unknown emojis', () => {
@@ -184,12 +262,12 @@ check('2.1 requests + online: payload, old servers, sorting, notices once per 30
     sent: [{ to: { id: B, name: 'Rob' }, at: now - 2000, expires: now + 5000 }],
   }, now);
   assert.equal(data.me.showOnline, true);
-  assert.deepEqual(plain(data.features), { requests: true, presence: true });
+  assert.deepEqual(plain(data.features), { requests: true, presence: true, codes: false });
   assert.deepEqual(plain(data.friends.map((f) => f.online)), [true, false, false], 'nur echtes true');
   assert.deepEqual(plain(data.requests.map((r) => r.from.name)), ['Anna'], 'abgelaufen und kaputt raus');
   assert.equal(data.sent[0].to.id, B);
   const old = S.normalizeFriends({ now, me: { id: A, name: 'Ich' }, friends: [] }, now);
-  assert.deepEqual(plain(old.features), { requests: false, presence: false }, 'Server vor 2.1');
+  assert.deepEqual(plain(old.features), { requests: false, presence: false, codes: false }, 'Server vor 2.1');
   assert.equal(old.me.showOnline, null);
   assert.deepEqual(plain(old.requests), []);
   assert.deepEqual(plain(S.sortFriends(data.friends, now).map((f) => f.name)), ['Anna', 'Rob', 'Bert'], 'hört gerade, online, Rest');

@@ -57,8 +57,8 @@ Ein kleiner eigener Dienst, aber so gebaut, dass fast nichts schiefgehen kann:
 | --- | --- |
 | Massen-Konten | Proof-of-Work beim Anlegen (Hashcash, 2–5 s im Hintergrund, Schwierigkeit serverseitig regelbar), maximal 3 Konten pro Tag und IP-Präfix |
 | Gefälschte Anfragen | Signatur mit ECDSA P-256 über Zeitstempel (±5 min), Nonce und Body-Hash |
-| Spam | Rate-Limits je Schlüssel: Freundescode einlösen 20/h, Aktivität 1/15 s, Reaktionen 30/min; neue Konten (< 24 h) enger |
-| Fremdkontakt | Nur per Code; Codes laufen nach 24 h ab oder werden widerrufen |
+| Spam | Rate-Limits je Schlüssel: Freundescode erzeugen 30/h, einlösen 60/h, davon falsche/abgelaufene Codes 20/h (seit 2.8), Aktivität 1/15 s, Reaktionen 30/min; neue Konten (< 24 h) enger; jede 429 nennt Grenze und Zeitpunkt (`what`, `retryAt`, `Retry-After`) |
+| Fremdkontakt | Nur per Code; Codes laufen nach 24 h (Codes für mehrere: 24 h oder 7 Tage) ab oder werden zurückgezogen |
 | Belästigung | Blockieren (sofort, einseitig) und Melden in jeder Freundeszeile |
 | Notfall | `GET /v1/status` mit Not-Aus (`social.enabled`), Sperrliste für Schlüssel |
 | Ausgabe | Namen nur als Text (`esc`), nie HTML |
@@ -151,6 +151,67 @@ Die Seitenleiste zählt offene Anfragen (vor „hören gerade“). Im Smoke werd
 **Reihenfolge beim Veröffentlichen:** erst den Worker deployen (`cd server/social && npm run
 deploy`, CleanMusic-Konto), dann die App 2.1.0 veröffentlichen. Umgekehrt ginge es auch (die App
 fällt auf das alte Verhalten zurück), aber dann gäbe es bis zum Deploy keine Anfragen.
+
+### 2.8 – Codes für mehrere und klare Grenzen (gebaut 02.12.2026, Worker noch nicht deployt)
+
+**Anlass.** Beim Einladen mehrerer Freunde kam es zu Blockaden und „Zu viele Anfragen“. Ursachen:
+ein Code galt nur für eine Person (die App zeigte immer nur den letzten), neue Konten durften nur
+3 Codes pro Stunde erzeugen und 5 Codes einlösen (auch falsche zählten), ab dem 6. offenen Code
+verschwand still der älteste, höchstens 20 Anfragen durften beim Code-Inhaber warten, Annehmen war
+auf 20/h (neue Konten) begrenzt, die Freundesliste auf 30 Abrufe/min, und alle signierten Anfragen
+eines Netz-Präfixes teilten sich 600 je 10 Minuten (mehrere Geräte im selben Netz, die pollen).
+
+**Codes für mehrere.** `POST /v1/friend-code { requests, uses, days, auto }`: `uses` 2–30 macht
+einen Mehrfach-Code, `days` 1 oder 7, `auto: true` = „Ohne Nachfrage annehmen“ (gespeichert als
+`ask = 0`, also wie ein 2.0.x-Code). Reine Regel: `proto.friendCodeOptions`. Die Tabelle `codes`
+bekommt per `ALTER TABLE` (`migrateCodes` in `server/social/src/codes.js`) die Spalten `max_uses`
+(1 = für eine Person), `uses` und `created`. Antwort: `{ code, id, expires, requests, auto, max, uses }`
+– `id` sind die ersten 16 Zeichen des gespeicherten Hashs (der Klartext-Code bleibt beim Ersteller).
+Jede Einlösung zählt hoch; jede erzeugt wie bei 2.1 eine Anfrage (bzw. sofort Freunde bei `auto`).
+Ein Mehrfach-Code öffnet nie eine schon wartende Anfrage neu – auch keine abgelehnte (Ablehnen
+bleibt still, niemand fragt zweimal) – und zählt dabei nicht hoch; „schon befreundet“ zählt ebenfalls
+nicht. Nur ein Code „ohne Nachfrage“ macht aus einer noch offenen (nicht abgelehnten) Anfrage
+sofort eine Freundschaft. Aufgebrauchte Mehrfach-Codes bleiben bis zum Ablauf gelistet (Zähler sichtbar), lassen sich
+aber nicht mehr einlösen. `GET /v1/friends` liefert `codes: [{ id, max, uses, expires, requests,
+created }]`; `POST /v1/friend-code { revoke: true, id }` zieht einen einzelnen Code zurück,
+`{ revoke: true }` wie bisher alle.
+
+**Grenzen (neu).** Offen: 10 Codes für eine Person (ein 11. verdrängt den ältesten, wie bisher)
+plus höchstens 3 Mehrfach-Codes (ein 4. wird mit 409 `zu-viele-codes` abgelehnt, nie still
+gelöscht – er steht vielleicht in einem Discord-Post). Rate-Limits: `code` 30/h (neue Konten 15/h,
+vorher 10/3), `redeem` 60/h (30/h, vorher 20/5), dazu `redeemMiss` 20/h (10/h) – zählt nur falsche,
+abgelaufene oder aufgebrauchte Codes (Bremse gegen Raten), `answer` 150/h (60/h, vorher 60/20),
+`friends` 60/min (vorher 30), alle Anfragen je Netz-Präfix 1200 je 10 min (vorher 600). Anfragen:
+bis zu 100 dürfen beim Code-Inhaber warten (`LIMITS.openRequestsIn`, vorher 20), eigene ausgehende
+bleiben bei 20. **Jede 429** heißt jetzt `{ error: 'zu-oft', what, retryAt, message }` plus
+`Retry-After` (`tooMany` in `src/http.js`; der Hub merkt sich in `hit`/`peek` die greifende Grenze
+in `this.blocked` und baut daraus die Antwort). Die Meldung nennt auf Deutsch, welche Grenze und
+wann es wieder geht – ältere Apps zeigen genau diesen Text.
+
+**Kompatibilität.** 2.0.x-Apps lösen jeden Code ein: Frage-Codes antworten wie in 2.1 mit 409
+`anfrage-gesendet` (lesbare Meldung), „ohne Nachfrage“-Codes machen sofort Freunde (201). 2.1–2.7
+schicken nie `uses`/`auto` und ignorieren die neuen Felder (`id`, `max`, `codes`) – für sie ändert
+sich nichts außer den höheren Grenzen. Ein Server vor 2.8 ignoriert `uses`/`days`/`auto`: die App
+erkennt das am fehlenden `max`, sagt „dieser Code gilt wie bisher für eine Person“ und bietet nur
+„Alle zurückziehen“ an (kein `codes` in `GET /v1/friends` → `features.codes = false`).
+
+**App.** `renderer/core/social.js`: `normalizeInvite`/`codeRequest` (Auswahl „Für eine Person“ /
+„Für mehrere“, 24 h / 7 Tage, 5/10/20/30 Personen, „Ohne Nachfrage annehmen“, gemerkt in
+`cleanmusic.social.v1` als `invite`), `rememberCodes`/`ownCodes` (der Klartext eigener Codes bleibt
+lokal in `codes`, max. 20, verschwindet, sobald der Server ihn nicht mehr listet oder er abläuft),
+`rateInfo` (Grenze + Sekunden aus der 429), `newFriends` (Hinweis „X ist jetzt in deiner
+Freundesliste“, z. B. über einen Code ohne Nachfrage). `renderer/app.js`: `inviteFormHtml`,
+`ownCodesHtml` („Deine offenen Codes“ mit „3/20 benutzt“, Kopieren, Zurückziehen, „Alle
+zurückziehen“), `createFriendCode(options)`, `copyFriendCode`, `revokeFriendCode`,
+`acceptAllRequests` („Alle annehmen“ ab zwei Anfragen), `socialRateText` (Texte `soc.rate.*`).
+`social-main.js` reicht `what`/`retryAt` durch; der Fake-Server kennt Mehrfach-Codes, `throttle()`
+(simulierte 429) und `setLegacyCodes()` (Server vor 2.8). Tests: Worker „2.8 …“ (drei Tests),
+`test/social.test.js`, `test/social-protocol.test.js`, Smoke `SMOKE_SOCIAL_SERVER.multiCodes`.
+
+**Deploy.** `cd server/social && npm run deploy` (CleanMusic-Konto). Reihenfolge egal: eine App
+ohne neuen Server fällt auf Codes für eine Person zurück, ein neuer Server ändert für alte Apps
+nur die Grenzen. Datenschutzseite `site/privacy/social/` ist ergänzt (Zähler, bis 7 Tage, „ohne
+Nachfrage“) und geht mit dem nächsten Push auf GitHub Pages online.
 
 ### S3 – Gemeinsam hören (Listening-Party) ✅ gebaut (25.11.2026, für 2.1.0; Worker deployt)
 
