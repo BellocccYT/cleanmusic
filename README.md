@@ -16,19 +16,21 @@
 > Inoffizielles Projekt. Nicht verbunden mit Spotify, Apple, Google/YouTube,
 > Amazon, TIDAL, Deezer oder SoundCloud.
 
-**Version 2.8.0**
+**Version 2.9.0**
 
 Ein Startpunkt für alle großen Musik-Streaming-Dienste. Jeder Dienst läuft in
 seinem **eigenen offiziellen Web-Player** in einem eingebetteten Browser-Fenster
-mit gespeichertem Login. Lokale Musik, Radio und **30-Sekunden-Vorschauen**
-spielt CleanMusic **selbst** ab – dazu kommen **Favoriten, Playlists und
-Vorschläge** über alle Quellen hinweg, ein **Cutter-Modus** mit Musik und
+mit gespeichertem Login. Lokale Musik, Radio, **30-Sekunden-Vorschauen** und
+**Podcasts** spielt CleanMusic **selbst** ab – dazu kommen **Favoriten, Playlists
+und Vorschläge** über alle Quellen hinweg, ein **Cutter-Modus** mit Musik und
 Soundeffekten für Videos und einem **Studio** für mehrteilige Schnitte, ein
 **Vollbild-Player mit Visualizer** und optional **Freunde und Gruppen** sowie
 **Discord Rich Presence**. Seit 2.4.0 lässt sich die Oberfläche unter
-*Einstellungen → System → Sprache* auf Englisch umstellen (Beta). Seit 2.8.0
-zeigt das Radio den laufenden Song und legt ihn auf Wunsch direkt in eine
-Playlist, und die Suche findet auch Alben und Soundtracks.
+*Einstellungen → System → Sprache* auf Englisch umstellen (Beta). Seit 2.9.0
+gibt es **Podcasts** (Suche, Abos, Streamen mit Weiterhören und Tempo), den
+**Jahresrückblick „Dein Jahr 2026“** im Wrapped-Stil und **mehr freie Auswahl im
+Cutter-Modus** (mehr Kategorien, Wikimedia Commons und Internet Archive, Filter
+und „Mehr laden“).
 
 Optional lassen sich **Quellen-Plugins** einbinden: einzelne Dateien, die du
 selbst in den Plugin-Ordner legst und bewusst aktivierst. Es werden **keine
