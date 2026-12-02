@@ -27,6 +27,8 @@ const fsp = require('node:fs/promises');
 const crypto = require('node:crypto');
 const http = require('node:http');
 const https = require('node:https');
+const dns = require('node:dns');
+const zlib = require('node:zlib');
 const os = require('node:os');
 const { spawn } = require('node:child_process');
 const { pathToFileURL, fileURLToPath } = require('node:url');
@@ -38,6 +40,10 @@ const mainI18n = require('./lib/main-i18n');
 const CMIcy = require('./lib/icy');
 // Albums & soundtracks in the search – pure logic shared with the renderer.
 const CMAlbums = require('./renderer/core/albums');
+// Free audio for the cutter mode (2.8): licence check and item shape for all sources.
+const CMFreeAudio = require('./renderer/core/freeaudio');
+// Podcasts: feed parser, search results and rules – pure logic shared with the renderer.
+const CMPodcasts = require('./renderer/core/podcasts');
 const mt = mainI18n.t;
 const QRCode = require('qrcode');
 const { createSocial, createFakeServer } = require('./social-main');
@@ -1897,7 +1903,15 @@ function createMainWindow() {
                 cm.setCreator(tab, category.id);
                 for (let i = 0; i < 50 && cm.creator().loading; i += 1) await wait(250);
                 const result = cm.creator();
-                return { label: category.label, items: result.items, licenses: result.licenses, error: result.error };
+                return {
+                  label: category.label,
+                  items: result.items,
+                  licenses: result.licenses,
+                  sources: result.sources,
+                  errors: result.errors,
+                  challenge: result.challenge,
+                  error: result.error,
+                };
               };
               const gameTab = window.CM_CREATOR.tabs.find((entry) => entry.id === 'games');
               const freeTab = window.CM_CREATOR.tabs.find((entry) => entry.id === 'free');
@@ -1928,6 +1942,12 @@ function createMainWindow() {
                 .map((result) => result.label);
               if (!gamingRetro.items) categoryFailures.push('Gaming & Retro (Kevin MacLeod)');
               cm.setCreator('classics', 'lustig');
+              // The fallback sources (Wikimedia Commons, Internet Archive) must
+              // contribute when online; offline they are skipped like the rest.
+              const newSourceLabels = ['Wikimedia Commons', 'Internet Archive'];
+              const sawNewSource = openverseResults.some((result) =>
+                (result.sources || []).some((source) => newSourceLabels.includes(source))
+              );
               const newCategories = {
                 gameSounds,
                 freeMusic,
@@ -1935,6 +1955,7 @@ function createMainWindow() {
                 allHit: categoryFailures.length === 0,
                 failures: categoryFailures,
                 skipped,
+                sawNewSource,
               };
 
               cm.setCreator('ncs', 'top');
@@ -2029,6 +2050,60 @@ function createMainWindow() {
           fs.rmSync(dlDir, { recursive: true, force: true });
         } catch (error) {
           console.error('SMOKE_DOWNLOAD_FAIL:', error.message);
+        }
+
+        // Download from a new free-audio source (Wikimedia Commons / Internet
+        // Archive) with its credit .txt – offline-tolerant: skipped if no such
+        // source loaded (no network).
+        try {
+          const dlNewDir = path.join(app.getPath('temp'), 'cleanmusic-smoke-downloads-new');
+          fs.rmSync(dlNewDir, { recursive: true, force: true });
+          const dlNewResult = await mainWindow.webContents.executeJavaScript(`
+            (async () => {
+              const cm = window.CleanMusic;
+              const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+              cm.setDownloads('cutting', ${JSON.stringify(dlNewDir)});
+              cm.setCreator('free', 'piano');
+              for (let i = 0; i < 60 && cm.creator().loading; i += 1) await wait(250);
+              const state = cm.creator();
+              if (!state.items) {
+                cm.setDownloads('off', '');
+                return { skipped: state.error || state.challenge || 'offline' };
+              }
+              const rows = Array.from(document.querySelectorAll('#creator-list .song-row'));
+              const row = rows.find((r) => {
+                const badge = r.querySelector('.song-source');
+                return badge && ['wikimedia', 'archive'].includes(badge.dataset.source);
+              });
+              if (!row) {
+                cm.setDownloads('off', '');
+                return { skipped: 'no-new-source', sources: state.sources };
+              }
+              const result = await cm.downloadAt('creator', Number(row.dataset.index));
+              await wait(400);
+              cm.setDownloads('off', '');
+              return {
+                ok: Boolean(result && result.ok),
+                name: result && result.name,
+                error: result && result.error,
+                source: row.querySelector('.song-source') ? row.querySelector('.song-source').dataset.source : '',
+                sources: state.sources,
+              };
+            })()
+          `);
+          const newFiles = fs.existsSync(dlNewDir) ? fs.readdirSync(dlNewDir, { recursive: true }) : [];
+          dlNewResult.files = newFiles.map(String);
+          dlNewResult.creditTxt = newFiles.some((name) => String(name).endsWith('.txt'));
+          console.log('SMOKE_DOWNLOAD_NEW:', JSON.stringify(dlNewResult));
+          if (!dlNewResult.skipped && !dlNewResult.ok) {
+            throw new Error(`Download aus neuer Quelle fehlgeschlagen: ${dlNewResult.error || 'kein Ergebnis'}`);
+          }
+          if (!dlNewResult.skipped && !dlNewResult.creditTxt) {
+            throw new Error('Keine Credit-.txt nach Download aus neuer Quelle');
+          }
+          fs.rmSync(dlNewDir, { recursive: true, force: true });
+        } catch (error) {
+          console.error('SMOKE_DOWNLOAD_NEW_FAIL:', error.message);
         }
 
         // Creator services (0.11): sidebar, cutter buttons, session downloads
@@ -4660,6 +4735,50 @@ function createMainWindow() {
           console.error('SMOKE_LYRICS_SEEK_FAIL:', error.message);
         }
 
+        // Podcasts (2.9): search (stubbed), page, subscribe, play (streamed WAV,
+        // no download), resume and speed against a local RSS feed.
+        try {
+          const pod = await smokePodcasts();
+          const ok =
+            pod &&
+            pod.search &&
+            pod.search.results === 1 &&
+            pod.search.title === 'Smoke Podcast' &&
+            pod.search.cards === 1 &&
+            pod.page &&
+            pod.page.ok &&
+            pod.page.title === 'Smoke Podcast' &&
+            pod.page.episodes === 1 &&
+            pod.page.rows === 1 &&
+            pod.subscribe &&
+            pod.subscribe.added === true &&
+            pod.subscribe.count === 1 &&
+            pod.subscribe.feed === true &&
+            pod.play &&
+            pod.play.mode === 'podcast' &&
+            pod.play.src &&
+            pod.play.playing &&
+            pod.play.podcastMode &&
+            pod.play.controls &&
+            pod.play.noDownload &&
+            pod.speed &&
+            pod.speed.changed &&
+            pod.speed.matched &&
+            pod.speed.after === 1.25 &&
+            pod.resume &&
+            pod.resume.saved &&
+            pod.resume.started &&
+            pod.resume.point > 0 &&
+            pod.rules &&
+            pod.rules.noAutoplay &&
+            pod.rules.history &&
+            pod.rules.taste;
+          if (!ok) console.error('SMOKE_PODCASTS_FAIL:', JSON.stringify(pod));
+          else console.log('SMOKE_PODCASTS:', JSON.stringify(pod));
+        } catch (error) {
+          console.error('SMOKE_PODCASTS_FAIL:', cleanText(error && error.message, 200));
+        }
+
         try {
           const engine = await mainWindow.webContents.executeJavaScript('window.CleanMusic.lyricsEngineTest()');
           const offsetOk = engine && (engine.offsetKey ? Math.abs(engine.offset - 1.5) < 0.01 : Math.abs(engine.offset - 0.5) < 0.01);
@@ -4785,6 +4904,35 @@ function createMainWindow() {
           else console.log('SMOKE_SEARCH_ALBUMS:', JSON.stringify(albums));
         } catch (error) {
           console.error('SMOKE_SEARCH_ALBUMS_FAIL:', cleanText(error && error.message, 200));
+        }
+
+        // "Dein Jahr 2026": home card + review button, story slides, keys,
+        // tap, pause, sound button, preview on the top song vs generated music,
+        // PNG share card, short version and the entry points gone after
+        // 31 Dec 2026, 23:59. Own block, so a failure above never hides it.
+        try {
+          const wrapped = await mainWindow.webContents.executeJavaScript('window.CleanMusic.wrappedSmoke()');
+          const wrappedOk = Boolean(wrapped) && !wrapped.error &&
+            wrapped.card === true && wrapped.reviewButton === true && wrapped.paletteItem === true &&
+            wrapped.opened === true && wrapped.slides >= 10 && wrapped.segments === wrapped.slides &&
+            wrapped.first === 'intro' && wrapped.music === 'synth' &&
+            wrapped.keyNext === 1 && wrapped.keyPrev === 0 && wrapped.tap === 1 && wrapped.tapBack === 0 &&
+            wrapped.paused === true && wrapped.resumed === true && wrapped.ticking === true &&
+            wrapped.soundOff === true && wrapped.soundOn === true && wrapped.synth === true &&
+            wrapped.previewMode === true && wrapped.nowChip === true && wrapped.previewSrc === true &&
+            wrapped.ducked === true && wrapped.noPreviewFallback === true && wrapped.synthBack === true &&
+            wrapped.keysBlocked === true &&
+            wrapped.last === 'share' && wrapped.png === true && wrapped.pngSize === '1080x1920' &&
+            wrapped.cardImage === true && wrapped.shareButtons === 4 && wrapped.seen === true &&
+            wrapped.closed === true && wrapped.againLabel === true &&
+            wrapped.shortIds === 'intro,short,share' && wrapped.shortText === true &&
+            wrapped.saver === true &&
+            wrapped.lastMinute === true && wrapped.goneAfter === true && wrapped.reviewGone === true &&
+            wrapped.paletteGone === true;
+          if (!wrappedOk) console.error('SMOKE_WRAPPED_FAIL:', JSON.stringify(wrapped));
+          else console.log('SMOKE_WRAPPED:', JSON.stringify(wrapped));
+        } catch (error) {
+          console.error('SMOKE_WRAPPED_FAIL:', cleanText(error && error.message, 200));
         }
 
         // Restart with stored data: the run above starts from an empty
@@ -5860,90 +6008,147 @@ ipcMain.handle('creator-playlist', async (_event, playlistId) => {
   }
 });
 
-function licenseLabel(license, version) {
-  const key = String(license || '').toLowerCase();
-  if (key === 'cc0') return 'CC0';
-  if (key === 'pdm') return 'Public Domain';
-  return `CC ${key.toUpperCase()}${version ? ` ${version}` : ''}`.trim();
+function creatorUserAgent() {
+  return `CleanMusic/${app.getVersion()} (desktop music app; +https://bellocccyt.github.io/cleanmusic/)`;
 }
 
-const OPENVERSE_SOURCES = {
-  freesound: 'Freesound',
-  jamendo: 'Jamendo',
-  ccmixter: 'ccMixter',
-  wikimedia_audio: 'Wikimedia',
-};
-const OPENVERSE_LICENSES = new Set(['cc0', 'by', 'pdm']);
+// Fetch JSON from a free-audio source. Openverse sits behind Cloudflare and
+// blocks some IPs (datacenters, VPNs) with an HTTP 403 challenge
+// ("Just a moment…") regardless of the user-agent. That is not a real answer:
+// it is surfaced as `challenge` so the cutter falls back to the other sources.
+async function fetchFreeAudio(url, timeoutMs = 15000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let response;
+  try {
+    response = await net.fetch(url, {
+      signal: controller.signal,
+      headers: { accept: 'application/json', 'user-agent': creatorUserAgent() },
+    });
+  } finally {
+    clearTimeout(timer);
+  }
+  const answer = {
+    status: response.status,
+    contentType: String(response.headers.get('content-type') || ''),
+    cfMitigated: String(response.headers.get('cf-mitigated') || ''),
+  };
+  if (CMFreeAudio.isChallenge(answer)) {
+    const error = new Error(mt('freeaudio.challenge'));
+    error.challenge = true;
+    throw error;
+  }
+  if (response.status === 429) {
+    const error = new Error(mt('openverse.limit'));
+    error.rateLimited = true;
+    throw error;
+  }
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return response.json();
+}
 
+// One page of one free-audio source. `more` tells the renderer whether the
+// source has further pages; items are already licence-checked and host-limited.
+async function searchOpenverseSource(kind, query, page) {
+  const json = await fetchFreeAudio(CMFreeAudio.openverseUrl(kind, query, page));
+  const items = (Array.isArray(json.results) ? json.results : [])
+    .map((item) => CMFreeAudio.fromOpenverse(item, kind))
+    .filter(Boolean);
+  return { items, more: page < (Number(json.page_count) || 1) };
+}
+
+async function searchCommonsSource(kind, query, page) {
+  const json = await fetchFreeAudio(CMFreeAudio.commonsUrl(kind, query, page));
+  const items = CMFreeAudio.commonsPages(json)
+    .map((entry) => CMFreeAudio.fromCommons(entry, kind))
+    .filter(Boolean);
+  return { items, more: Boolean(json && json.continue) };
+}
+
+async function searchArchiveSource(kind, query, page) {
+  const json = await fetchFreeAudio(CMFreeAudio.archiveSearchUrl(query, page));
+  const ids = CMFreeAudio.archiveIds(json);
+  // Each identifier needs one metadata request to list its (licence-checked)
+  // tracks; a single failing item must not sink the whole page.
+  const metas = await Promise.all(
+    ids.slice(0, CMFreeAudio.PAGE.archive).map(async (id) => {
+      try {
+        return await fetchFreeAudio(CMFreeAudio.archiveMetaUrl(id), 12000);
+      } catch {
+        return null;
+      }
+    })
+  );
+  const items = metas
+    .filter(Boolean)
+    .flatMap((meta) => CMFreeAudio.fromArchive(meta, kind));
+  return { items, more: CMFreeAudio.archiveMore(json, page) };
+}
+
+const SEARCH_SOURCES = {
+  openverse: searchOpenverseSource,
+  commons: searchCommonsSource,
+  archive: searchArchiveSource,
+};
+
+// The live free-audio sources. incompetech (Kevin MacLeod) is not here: those
+// tracks ship as the curated "classics" tab, not as a live catalogue search.
+const LIVE_SOURCES = ['openverse', 'commons', 'archive'];
+
+// Backwards-compatible single-source search (used by preset playlists and
+// song requests). Kept on Openverse only.
 ipcMain.handle('creator-openverse', async (_event, options) => {
   const input = options && typeof options === 'object' ? options : {};
   const kind = input.kind === 'sfx' ? 'sfx' : 'music';
   const query = String(input.query || '').trim().slice(0, 80);
   const page = Math.max(1, Math.min(10, Number(input.page) || 1));
   if (!query) return { items: [], error: null, more: false };
-
-  const params = new URLSearchParams({
-    q: query,
-    license: 'cc0,by',
-    page_size: '20', // anonymous Openverse limit
-    page: String(page),
-  });
-  if (kind === 'sfx') {
-    params.set('source', 'freesound');
-    params.set('length', 'short');
-  } else {
-    params.set('category', 'music');
-  }
-
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15000);
-    const response = await net.fetch(`https://api.openverse.org/v1/audio/?${params}`, {
-      signal: controller.signal,
-      headers: { accept: 'application/json', 'user-agent': `CleanMusic/${app.getVersion()} (desktop music app)` },
-    });
-    clearTimeout(timer);
-
-    if (response.status === 429) {
-      return {
-        items: [],
-        more: false,
-        error: mt('openverse.limit'),
-      };
-    }
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-
-    const json = await response.json();
-    const items = (Array.isArray(json.results) ? json.results : [])
-      .filter(
-        (item) =>
-          item &&
-          OPENVERSE_LICENSES.has(String(item.license || '').toLowerCase()) &&
-          /^https:\/\//i.test(item.url || '')
-      )
-      .map((item) => ({
-        id: `ov:${item.id}`,
-        source: item.source || 'openverse',
-        sourceLabel: OPENVERSE_SOURCES[item.source] || item.source || 'Openverse',
-        title: cleanText(item.title || 'Unbekannt', 200),
-        artist: cleanText(item.creator || '', 120),
-        duration: Math.round((Number(item.duration) || 0) / 1000),
-        url: item.url,
-        link: cleanUrl(item.foreign_landing_url),
-        artwork: kind === 'music' ? cleanUrl(item.thumbnail, /^https:\/\//i) : '',
-        license: licenseLabel(item.license, item.license_version),
-        licenseUrl: cleanUrl(item.license_url),
-        credit: cleanText(item.attribution || '', 600),
-        tags: (Array.isArray(item.tags) ? item.tags : [])
-          .map((tag) => cleanText(tag && tag.name, 30))
-          .filter(Boolean)
-          .slice(0, 4),
-      }));
-
-    return { items, more: page < (Number(json.page_count) || 1), error: null };
+    const { items, more } = await searchOpenverseSource(kind, query, page);
+    return { items, more, error: null };
   } catch (error) {
-    return { items: [], more: false, error: friendlyNetError(error).message || 'Openverse nicht erreichbar' };
+    return {
+      items: [],
+      more: false,
+      error: friendlyNetError(error).message || 'Openverse nicht erreichbar',
+      challenge: Boolean(error && error.challenge),
+    };
   }
+});
+
+// The cutter's unified search: Openverse, Wikimedia Commons and Internet
+// Archive, merged and deduplicated. A single blocked source never empties the
+// list; `errors` names the failed ones for the UI, `challenge` flags a
+// Cloudflare block on Openverse.
+ipcMain.handle('creator-freeaudio', async (_event, options) => {
+  const input = options && typeof options === 'object' ? options : {};
+  const kind = input.kind === 'sfx' ? 'sfx' : 'music';
+  const query = String(input.query || '').trim().slice(0, 80);
+  const page = Math.max(1, Math.min(20, Number(input.page) || 1));
+  const sources = CMFreeAudio.sourcesFor(kind, LIVE_SOURCES);
+  if (!query) return { items: [], more: false, errors: {}, challenge: false };
+
+  const lists = [];
+  const errors = {};
+  let more = false;
+  let challenge = false;
+  await Promise.all(
+    sources.map(async (id) => {
+      const search = SEARCH_SOURCES[id];
+      if (!search) return;
+      try {
+        const result = await search(kind, query, page);
+        if (result.items.length) lists.push(result.items);
+        if (result.more) more = true;
+      } catch (error) {
+        if (error && error.challenge) challenge = true;
+        errors[id] = friendlyNetError(error).message || 'nicht erreichbar';
+      }
+    })
+  );
+
+  const items = CMFreeAudio.merge(lists);
+  return { items, more, errors, challenge };
 });
 
 /* ------------------------------------------------------------------ *
@@ -5953,7 +6158,7 @@ ipcMain.handle('creator-openverse', async (_event, options) => {
  * ------------------------------------------------------------------ */
 
 const DOWNLOAD_LICENSE = /^(cc0|public domain|cc by(?: [0-9.]+)?)$/i;
-const DOWNLOAD_HOSTS = ['incompetech.com', 'freesound.org', 'jamendo.com', 'ccmixter.org', 'wikimedia.org'];
+const DOWNLOAD_HOSTS = ['incompetech.com', 'freesound.org', 'jamendo.com', 'ccmixter.org', 'wikimedia.org', 'archive.org'];
 const DOWNLOAD_TYPES = {
   'audio/mpeg': '.mp3',
   'audio/mp3': '.mp3',
@@ -6033,7 +6238,11 @@ ipcMain.handle('cutting-download', async (_event, input) => {
     fs.mkdirSync(folder, { recursive: true });
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 180000);
-    const response = await net.fetch(url, { signal: controller.signal });
+    const response = await net.fetch(url, {
+      signal: controller.signal,
+      // Wikimedia Commons requires a descriptive User-Agent for direct files.
+      headers: { 'user-agent': creatorUserAgent() },
+    });
     if (!response.ok) {
       clearTimeout(timer);
       throw new Error(`HTTP ${response.status}`);
@@ -8858,6 +9067,68 @@ async function smokeRadioMeta() {
   }
 }
 
+// Podcasts (2.9): the renderer drives search (stubbed), the feed page,
+// subscribe, play (streamed WAV, no download), resume and speed against a local
+// RSS feed and an enclosure WAV with Range support.
+async function smokePodcasts() {
+  if (!isSmoke) throw new Error('Podcast-Smoke ist nur im Smoke-Profil erlaubt.');
+  const wav = smokeToneWav(40, 8000);
+  const server = http.createServer((request, response) => {
+    const url = String(request.url || '');
+    if (url.startsWith('/feed.xml')) {
+      const feed = `<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">
+  <channel>
+    <title>Smoke Podcast</title>
+    <itunes:author>Smoke Studios</itunes:author>
+    <item>
+      <title>Folge 1: Ton</title>
+      <guid>smoke-ep-1</guid>
+      <pubDate>Tue, 02 Dec 2025 10:00:00 +0100</pubDate>
+      <itunes:duration>40</itunes:duration>
+      <enclosure url="http://127.0.0.1:${server.address().port}/episode.wav" length="${wav.length}" type="audio/wav"/>
+    </item>
+  </channel>
+</rss>`;
+      response.writeHead(200, { 'content-type': 'application/rss+xml', 'content-length': Buffer.byteLength(feed) });
+      response.end(feed);
+      return;
+    }
+    if (url.startsWith('/episode.wav')) {
+      const range = /bytes=(\d+)-(\d*)/.exec(request.headers.range || '');
+      if (range) {
+        const start = Math.min(Number(range[1]), wav.length - 1);
+        const end = range[2] ? Math.min(Number(range[2]), wav.length - 1) : wav.length - 1;
+        response.writeHead(206, {
+          'content-type': 'audio/wav',
+          'content-length': end - start + 1,
+          'content-range': `bytes ${start}-${end}/${wav.length}`,
+          'accept-ranges': 'bytes',
+        });
+        response.end(wav.subarray(start, end + 1));
+        return;
+      }
+      response.writeHead(200, { 'content-type': 'audio/wav', 'content-length': wav.length, 'accept-ranges': 'bytes' });
+      response.end(wav);
+      return;
+    }
+    response.writeHead(404, { 'content-type': 'text/plain' });
+    response.end('nicht da');
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const feedUrl = `http://127.0.0.1:${server.address().port}/feed.xml`;
+  try {
+    return await mainWindow.webContents.executeJavaScript(
+      `window.CleanMusic.podcastsSmoke(${JSON.stringify(feedUrl)})`
+    );
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
 // Start menu shortcut: portable copies have none, and without it Windows has
 // nothing to pin to Start or the taskbar. The smoke profile writes into its own
 // folder, so the real Start menu is never touched.
@@ -10593,6 +10864,242 @@ ipcMain.handle('search-albums', async (_event, query) => {
   }
 });
 
+/* --- Podcasts (2.9) ---------------------------------------------------- *
+ * Public feeds, streamed only – nothing is ever written to disk. Search goes
+ * to the iTunes Search API (media=podcast); a feed is fetched here because the
+ * renderer may only talk to 'self'. Rules for a feed request:
+ *   - http(s) only, https first (http only when https fails for an http feed),
+ *   - no local/private targets – checked on the name and on every address DNS
+ *     returns (custom lookup), also after each of at most 3 redirects,
+ *   - 15 s for the whole request, at most 10 MB after decompression,
+ *   - parsed by core/podcasts.js (no DTD, no entity expansion).
+ * Errors come back as short codes; the renderer words them. */
+
+const PODCAST_FEED_CACHE_MS = 10 * 60 * 1000;
+const podcastFeedCache = new Map(); // url → { at, payload }
+const podcastFeedPending = new Map();
+// The smoke test points the search at a local stand-in (never in normal runs).
+let podcastSearchBase = 'https://itunes.apple.com/search';
+
+function podcastLookup(hostname, options, callback) {
+  const opts = typeof options === 'object' && options ? options : {};
+  dns.lookup(hostname, { all: true, family: opts.family || 0 }, (error, addresses) => {
+    if (error) {
+      callback(error);
+      return;
+    }
+    const list = Array.isArray(addresses) ? addresses : [];
+    if (!list.length) {
+      callback(new Error('ENOTFOUND'));
+      return;
+    }
+    if (!isSmoke && list.some((item) => CMPodcasts.isPrivateHost(item.address))) {
+      const blocked = new Error('podcast-private');
+      blocked.code = 'PODCAST_PRIVATE';
+      callback(blocked);
+      return;
+    }
+    if (opts.all) callback(null, list);
+    else callback(null, list[0].address, list[0].family);
+  });
+}
+
+function podcastError(code, status = 0) {
+  const error = new Error(code);
+  error.podcastCode = code;
+  if (status) error.status = status;
+  return error;
+}
+
+function fetchPodcastFeedBytes(rawUrl, redirects = 0, deadline = Date.now() + CMPodcasts.LIMITS.timeoutMs) {
+  return new Promise((resolve, reject) => {
+    const href = CMPodcasts.feedUrlOk(rawUrl, { allowPrivate: isSmoke });
+    if (!href) {
+      reject(podcastError('adresse'));
+      return;
+    }
+    const target = new URL(href);
+    const left = deadline - Date.now();
+    if (left <= 0) {
+      reject(podcastError('timeout'));
+      return;
+    }
+    const lib = target.protocol === 'https:' ? https : http;
+    let settled = false;
+    let request = null;
+    const timer = setTimeout(() => {
+      fail(podcastError('timeout'));
+    }, left);
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const fail = (error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        if (request) request.destroy();
+      } catch {
+        /* already gone */
+      }
+      reject(error);
+    };
+
+    try {
+      request = lib.get(
+        target,
+        {
+          lookup: podcastLookup,
+          headers: {
+            'User-Agent': `CleanMusic/${app.getVersion()} (Podcasts; +https://bellocccyt.github.io/cleanmusic/)`,
+            Accept: 'application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.9, */*;q=0.5',
+            'Accept-Encoding': 'gzip, deflate, br',
+          },
+        },
+        (response) => {
+          const status = Number(response.statusCode) || 0;
+          if (status >= 300 && status < 400 && response.headers.location) {
+            response.resume();
+            if (redirects >= CMPodcasts.LIMITS.redirects) {
+              fail(podcastError('weiterleitungen'));
+              return;
+            }
+            let next = '';
+            try {
+              next = new URL(response.headers.location, target).toString();
+            } catch {
+              fail(podcastError('adresse'));
+              return;
+            }
+            settled = true;
+            clearTimeout(timer);
+            fetchPodcastFeedBytes(next, redirects + 1, deadline).then(resolve, reject);
+            return;
+          }
+          if (status < 200 || status >= 300) {
+            response.resume();
+            fail(podcastError(status === 404 || status === 410 ? 'nicht-gefunden' : 'http', status));
+            return;
+          }
+          const declared = Number(response.headers['content-length']) || 0;
+          const encoding = String(response.headers['content-encoding'] || '').toLowerCase().trim();
+          if (declared > CMPodcasts.LIMITS.feedBytes && (!encoding || encoding === 'identity')) {
+            response.resume();
+            fail(podcastError('zu-gross'));
+            return;
+          }
+          let stream = response;
+          if (encoding === 'gzip' || encoding === 'x-gzip') stream = response.pipe(zlib.createGunzip());
+          else if (encoding === 'deflate') stream = response.pipe(zlib.createInflate());
+          else if (encoding === 'br') stream = response.pipe(zlib.createBrotliDecompress());
+          const chunks = [];
+          let size = 0;
+          stream.on('data', (chunk) => {
+            size += chunk.length;
+            if (size > CMPodcasts.LIMITS.feedBytes) {
+              fail(podcastError('zu-gross'));
+              try {
+                stream.destroy();
+              } catch {
+                /* gone */
+              }
+              return;
+            }
+            chunks.push(chunk);
+          });
+          stream.on('error', () => fail(podcastError('netz')));
+          stream.on('end', () =>
+            finish({
+              bytes: Buffer.concat(chunks),
+              contentType: String(response.headers['content-type'] || ''),
+              finalUrl: target.toString(),
+            })
+          );
+        }
+      );
+    } catch {
+      fail(podcastError('adresse'));
+      return;
+    }
+    request.on('error', (error) => {
+      if (error && error.code === 'PODCAST_PRIVATE') fail(podcastError('privat'));
+      else if (error && /ENOTFOUND|EAI_AGAIN/.test(String(error.code || error.message))) fail(podcastError('offline'));
+      else fail(podcastError('netz'));
+    });
+  });
+}
+
+function decodeFeedBytes(bytes, contentType) {
+  const label = CMPodcasts.detectEncoding(bytes.subarray(0, 400).toString('latin1'), contentType);
+  try {
+    return new TextDecoder(label).decode(bytes);
+  } catch {
+    return new TextDecoder('utf-8').decode(bytes);
+  }
+}
+
+async function loadPodcastFeed(feedUrl) {
+  const candidates = CMPodcasts.candidateUrls(feedUrl, { allowPrivate: isSmoke });
+  if (!candidates.length) return { ok: false, error: 'adresse' };
+  let lastError = null;
+  for (const url of candidates) {
+    try {
+      const fetched = await fetchPodcastFeedBytes(url);
+      // The feed keeps the address it was subscribed with (ids depend on it).
+      const parsed = CMPodcasts.parseFeed(decodeFeedBytes(fetched.bytes, fetched.contentType), feedUrl);
+      if (!parsed.ok) return { ok: false, error: parsed.error, podcast: parsed.podcast };
+      return { ok: true, podcast: parsed.podcast, episodes: parsed.episodes, total: parsed.total, via: url.startsWith('https:') ? 'https' : 'http' };
+    } catch (error) {
+      lastError = error;
+      // A private target or an oversized feed will not get better over http.
+      if (error && (error.podcastCode === 'privat' || error.podcastCode === 'zu-gross')) break;
+    }
+  }
+  return {
+    ok: false,
+    error: (lastError && lastError.podcastCode) || 'netz',
+    status: (lastError && lastError.status) || 0,
+  };
+}
+
+ipcMain.handle('podcast-search', async (_event, term, country) => {
+  const query = cleanText(term, 100);
+  if (!query) return { query: '', results: [] };
+  try {
+    const json = await fetchJson(CMPodcasts.searchUrl(query, country, podcastSearchBase), 15000);
+    return { query, results: CMPodcasts.fromItunes(json, { allowPrivate: isSmoke }) };
+  } catch (error) {
+    return { query, results: [], error: friendlyNetError(error).message || 'Apple Podcasts nicht erreichbar' };
+  }
+});
+
+ipcMain.handle('podcast-feed', async (_event, rawUrl, options) => {
+  const feedUrl = CMPodcasts.feedUrlOk(rawUrl, { allowPrivate: isSmoke });
+  if (!feedUrl) return { ok: false, error: 'adresse' };
+  const force = Boolean(options && options.force);
+  const cached = podcastFeedCache.get(feedUrl);
+  if (!force && cached && Date.now() - cached.at < PODCAST_FEED_CACHE_MS) return cached.payload;
+  if (podcastFeedPending.has(feedUrl)) return podcastFeedPending.get(feedUrl);
+  const task = loadPodcastFeed(feedUrl)
+    .then((payload) => {
+      if (payload.ok) {
+        podcastFeedCache.set(feedUrl, { at: Date.now(), payload });
+        if (podcastFeedCache.size > 30) {
+          const oldest = Array.from(podcastFeedCache.entries()).sort((a, b) => a[1].at - b[1].at)[0];
+          if (oldest) podcastFeedCache.delete(oldest[0]);
+        }
+      }
+      return payload;
+    })
+    .catch(() => ({ ok: false, error: 'netz' }))
+    .finally(() => podcastFeedPending.delete(feedUrl));
+  podcastFeedPending.set(feedUrl, task);
+  return task;
+});
+
 /* --- Social (Weg B, docs/PLAN-SOCIAL.md) ------------------------------- *
  * Key, signing and the one allowed host live in social-main.js; the renderer
  * only gets account id/tag and the server's JSON answers. */
@@ -10700,7 +11207,7 @@ ipcMain.handle('audio-bytes', async (_event, url, options) => {
   try {
     const response = await net.fetch(target, {
       signal: controller.signal,
-      headers: full ? {} : { Range: `bytes=0-${limit - 1}` },
+      headers: Object.assign({ 'user-agent': creatorUserAgent() }, full ? {} : { Range: `bytes=0-${limit - 1}` }),
     });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     if (response.url && !analysisHostAllowed(response.url)) throw new Error('Weiterleitung nicht erlaubt');

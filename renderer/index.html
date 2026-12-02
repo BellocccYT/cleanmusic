@@ -10,6 +10,7 @@
   <link rel="icon" href="assets/logo-small.svg" />
   <link rel="stylesheet" href="styles.css" />
   <link rel="stylesheet" href="lyric-stage.css" />
+  <link rel="stylesheet" href="wrapped.css" />
 </head>
 <body>
   <div id="app-bg" aria-hidden="true"><canvas id="live-bg-canvas"></canvas><video id="live-bg-video" muted loop playsinline disablepictureinpicture></video><img id="live-bg-gif" alt="" /></div>
@@ -52,7 +53,7 @@
 
       <div class="topbar-actions">
         <button id="btn-open-external" class="btn ghost small" disabled data-i18n="topbar.openInBrowser">Im Browser</button>
-        <button id="btn-top-friends" class="topbar-icon topmode-only" data-top-view="friends" hidden title="Freunde" data-i18n-title="topbar.friends" aria-label="Freunde" data-i18n-aria-label="topbar.friends">
+        <button id="btn-top-friends" class="topbar-icon topmode-only" data-top-view="friends" hidden aria-haspopup="dialog" aria-expanded="false" aria-controls="friends-menu" title="Freunde" data-i18n-title="topbar.friends" aria-label="Freunde" data-i18n-aria-label="topbar.friends">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.2"></circle><path d="M3.5 19c.8-3.2 3-5 5.5-5s4.7 1.8 5.5 5"></path><circle cx="17" cy="9" r="2.4"></circle><path d="M16 14.2c2.3.2 3.9 1.8 4.5 4.3"></path></svg>
           <span class="topbar-badge" id="top-friends-count"></span>
         </button>
@@ -75,6 +76,8 @@
         <button id="btn-top-profile" class="topbar-avatar topmode-only" title="Einstellungen" data-i18n-title="topbar.settings" aria-label="Einstellungen" data-i18n-aria-label="topbar.settings">CM</button>
       </div>
     </header>
+
+    <div id="friends-menu" class="friends-menu" role="dialog" aria-label="Freunde" data-i18n-aria-label="soc.menu.label" hidden></div>
 
     <nav id="sidebar">
       <div class="nav-group">
@@ -109,6 +112,13 @@
             <svg class="ic" viewBox="0 0 24 24"><rect x="3" y="8.5" width="18" height="11.5" rx="2"></rect><path d="M7.5 8.5 16 4.5"></path><circle cx="8.2" cy="14.2" r="1.6"></circle><path d="M12.4 13.4h5"></path><path d="M12.4 16.4h5"></path></svg>
           </span>
           <span data-i18n="nav.radio">Radio</span>
+        </button>
+        <button class="nav-item" data-view="podcasts">
+          <span class="nav-ic">
+            <svg class="ic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5.5 11a6.5 6.5 0 0 0 13 0"></path><path d="M12 17.5V21"></path><path d="M8.5 21h7"></path></svg>
+          </span>
+          <span class="svc-name" data-i18n="nav.podcasts">Podcasts</span>
+          <span class="nav-count" id="podcast-count"></span>
         </button>
         <button class="nav-item" data-view="creator">
           <span class="nav-ic">
@@ -229,6 +239,7 @@
       <section id="view-downloads" class="view"></section>
       <section id="view-presets" class="view"></section>
       <section id="view-radio" class="view"></section>
+      <section id="view-podcasts" class="view"></section>
       <section id="view-creator" class="view"></section>
       <section id="view-favorites" class="view"></section>
       <section id="view-history" class="view"></section>
@@ -287,6 +298,9 @@
           <button class="icon-btn" id="btn-shuffle" title="Shuffle" data-i18n-title="player.shuffle" disabled>
             <svg class="stroke" viewBox="0 0 24 24"><path d="M16 3h5v5"></path><path d="M4 20 21 3"></path><path d="M21 16v5h-5"></path><path d="M15 15l6 6"></path><path d="M4 4l5 5"></path></svg>
           </button>
+          <button class="icon-btn pod-skip" id="btn-pod-back" title="15 Sekunden zurück" data-i18n-title="podcasts.back15" hidden>
+            <svg class="stroke" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7"></path><path d="M4 4v4h4"></path><text x="12" y="15.2" text-anchor="middle" font-size="7.5" font-weight="700" fill="currentColor" stroke="none">15</text></svg>
+          </button>
           <button class="icon-btn" id="btn-prev" title="Zurück" data-i18n-title="player.prev" disabled>
             <svg viewBox="0 0 24 24"><path d="M18 5 8 12l10 7V5Z"></path><rect x="5" y="5" width="2.2" height="14" rx="1"></rect></svg>
           </button>
@@ -296,6 +310,9 @@
           </button>
           <button class="icon-btn" id="btn-next" title="Weiter" data-i18n-title="player.next" disabled>
             <svg viewBox="0 0 24 24"><path d="M6 5l10 7-10 7V5Z"></path><rect x="16.8" y="5" width="2.2" height="14" rx="1"></rect></svg>
+          </button>
+          <button class="icon-btn pod-skip" id="btn-pod-fwd" title="30 Sekunden vor" data-i18n-title="podcasts.fwd30" hidden>
+            <svg class="stroke" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7"></path><path d="M20 4v4h-4"></path><text x="12" y="15.2" text-anchor="middle" font-size="7.5" font-weight="700" fill="currentColor" stroke="none">30</text></svg>
           </button>
           <button class="icon-btn" id="btn-repeat" title="Wiederholen" data-i18n-title="player.repeat" disabled>
             <svg class="stroke" viewBox="0 0 24 24"><path d="M17 3l3 3-3 3"></path><path d="M20 6H8a4 4 0 0 0-4 4"></path><path d="M7 21l-3-3 3-3"></path><path d="M4 18h12a4 4 0 0 0 4-4"></path></svg>
@@ -319,6 +336,7 @@
           <svg class="ic" viewBox="0 0 24 24"><path d="M4 6h12"></path><path d="M4 11h12"></path><path d="M4 16h7"></path><path d="M15 14.5v6l5-3z"></path></svg>
         </button>
         <button class="icon-btn" id="btn-mini" title="Mini-Player öffnen" data-i18n-title="player.miniPlayer" aria-label="Mini-Player öffnen" data-i18n-aria-label="player.miniPlayer">▣</button>
+        <button class="pod-speed" id="btn-pod-speed" title="Tempo der Folge" data-i18n-title="podcasts.speed" hidden>1×</button>
         <button class="icon-btn" id="btn-sleep" title="Schlaf-Timer" data-i18n-title="player.sleepTimer">
           <svg class="ic" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"></path></svg>
         </button>
@@ -545,12 +563,16 @@
   <script src="core/similar.js"></script>
   <script src="core/match.js"></script>
   <script src="core/albums.js"></script>
+  <script src="core/freeaudio.js"></script>
+  <script src="core/podcasts.js"></script>
   <script src="core/supporter.js"></script>
   <script src="core/social.js"></script>
 <script src="core/resume.js"></script>
+  <script src="core/wrapped.js"></script>
   <script src="core/lyricvideo.js"></script>
   <script src="core/lyrics.js"></script>
   <script src="lyric-stage.js"></script>
+  <script src="wrapped-story.js"></script>
   <script src="core/studio.js"></script>
   <script src="audio/queue.js"></script>
 <script src="audio/queue-slice.js"></script>

@@ -16,9 +16,9 @@
   und im eigenen `<audio>`-Player abgespielt. Vorschläge kommen aus
   öffentlichen Deezer-Endpunkten (Artist-Radio, verwandte Artists).
 - Lokale Dateien und öffentliche Radiostreams werden direkt abgespielt.
-- Im Cutter-Modus: frei lizenzierte Musik und Soundeffekte (CC0/CC BY) direkt
-  von den Urhebern bzw. Openverse sowie NCS-Kategorien mit offiziellen
-  Vorschauen – jeweils mit Lizenzangabe und Credit-Text.
+- Im Cutter-Modus: frei lizenzierte Musik und Soundeffekte (CC0/CC BY/Public Domain)
+  von den Urhebern, Openverse, Wikimedia Commons und dem Internet Archive sowie
+  NCS-Kategorien mit offiziellen Vorschauen – jeweils mit Lizenzangabe und Credit-Text.
 - Optional: Discord Rich Presence über den lokalen Discord-Client.
 - Favoriten und Playlists sind reine lokale Listen (Metadaten + Links), es
   werden keine Audiodaten gespeichert.
@@ -114,6 +114,23 @@ Verhalten.
   herunterladen“ gibt es nicht und wird es nicht geben – das würde Urheber- und
   Nutzungsrechte der Dienste verletzen.
 
+## Podcasts (öffentliche Feeds, nur Streaming)
+
+- Podcasts sind **öffentliche RSS-/Atom-Feeds**. CleanMusic lädt nur den Feed
+  (nur `http(s)`, Größen- und Zeitlimit, höchstens drei Weiterleitungen, keine
+  lokalen/privaten Ziele) und **streamt** die Folgen direkt über die
+  `enclosure`-Adresse im Player.
+- Es gibt **keinen Download-Knopf** für Folgen – weder in der Oberfläche noch
+  über die Brücken (`main.js`, Android, Web-App). Podcast-Folgen werden nicht
+  gespeichert, nicht in den Cutter-Modus übernommen und nicht ins Schnittprogramm
+  gezogen.
+- Abonnements, „gehört“-Markierungen und der Hörfortschritt liegen ausschließlich
+  **lokal** (`cleanmusic.podcasts.v1`). Es gibt kein Konto, keinen Server und keine
+  Telemetrie. Die Suche läuft über die öffentliche iTunes-Search-API.
+- Urheberrechte und Nutzungsbedingungen eines Podcasts (z. B. nur Streaming, kein
+  Mitschnitt) bleiben unberührt; CleanMusic erleichtert das **Anhören** öffentlicher
+  Feeds, nicht das Herunterladen oder Weiterverbreiten.
+
 ## Epidemic Sound & Artlist
 
 - Eingebettet werden die **offiziellen Web-Apps**; du meldest dich mit deinem eigenen
@@ -152,9 +169,17 @@ erlaubt ist – **unter Bedingungen**, die CleanMusic an jedem Titel anzeigt:
 - **Kevin MacLeod (incompetech.com):** CC BY 4.0 – auch kommerziell und
   monetarisiert erlaubt, **mit Credit**. Wer keinen Credit angeben will, kann
   bei filmmusic.io eine Lizenz kaufen.
-- **Openverse (Freesound, Jamendo …):** nur **CC0** (keine Pflichten) und
-  **CC BY** (Credit Pflicht). Die Lizenz steht an jedem Sound; maßgeblich ist
-  die Angabe auf der verlinkten Originalseite.
+- **Openverse (Freesound, Jamendo …):** nur **CC0** (keine Pflichten),
+  **CC BY** (Credit Pflicht) und **Public Domain**. Die Lizenz steht an jedem
+  Sound; maßgeblich ist die Angabe auf der verlinkten Originalseite.
+- **Wikimedia Commons:** nur **CC0**, **CC BY** und **Public Domain** – die
+  Lizenz wird aus den Datei-Metadaten der Commons-Dateiseite übernommen.
+- **Internet Archive (Netlabel-Veröffentlichungen):** nur **CC0** und
+  **CC BY** – die Lizenz wird aus dem Lizenzfeld des jeweiligen Items geprüft;
+  Public-Domain-Markierungen von Uploadern übernimmt CleanMusic nicht.
+- **Lizenzregel:** Alle drei Quellen liefern die Lizenz **je Datei**. NC, ND, SA,
+  Sampling-Lizenzen, eigene/unbekannte Angaben und widersprüchliche Angaben
+  werden ausgeschlossen – CleanMusic rät nie, sondern lässt den Titel dann weg.
 - **Content ID:** Auch freie Musik kann auf YouTube fälschlich gemeldet werden.
   Der Credit in der Beschreibung ist dann dein Nachweis für den Widerspruch.
 

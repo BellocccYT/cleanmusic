@@ -1195,6 +1195,56 @@
       }
     },
 
+    // Podcasts: Die Suche (iTunes) klappt im Browser. Feeds liegen auf fremden
+    // Servern – viele erlauben keinen Abruf aus einer Webseite (CORS). Dann
+    // kommt ehrlich `cors` zurück, die App erklärt es; nur Streaming.
+    podcastSearch: async (term, country) => {
+      const podcasts = window.CMPodcasts;
+      const query = cleanText(term, 100);
+      if (!podcasts || !query) return { query: '', results: [] };
+      try {
+        const json = await requestJson(podcasts.searchUrl(query, country), 15000);
+        return { query, results: podcasts.fromItunes(json) };
+      } catch (error) {
+        return { query, results: [], error: friendly(error).message };
+      }
+    },
+
+    podcastFeed: async (url) => {
+      const podcasts = window.CMPodcasts;
+      if (!podcasts) return { ok: false, error: 'netz' };
+      const feedUrl = podcasts.feedUrlOk(url);
+      if (!feedUrl) return { ok: false, error: 'adresse' };
+      let last = 'cors';
+      let status = 0;
+      for (const candidate of podcasts.candidateUrls(feedUrl)) {
+        // Eine https-Seite darf kein http laden (gemischte Inhalte).
+        if (location.protocol === 'https:' && candidate.startsWith('http:')) continue;
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), podcasts.LIMITS.timeoutMs);
+        try {
+          const response = await fetch(candidate, { signal: controller.signal, credentials: 'omit', redirect: 'follow' });
+          if (!response.ok) {
+            last = response.status === 404 || response.status === 410 ? 'nicht-gefunden' : 'http';
+            status = response.status;
+            continue;
+          }
+          if (response.url && !podcasts.feedUrlOk(response.url)) return { ok: false, error: 'privat' };
+          if (Number(response.headers.get('content-length')) > podcasts.LIMITS.feedBytes) return { ok: false, error: 'zu-gross' };
+          const text = await response.text();
+          if (text.length > podcasts.LIMITS.feedBytes) return { ok: false, error: 'zu-gross' };
+          const parsed = podcasts.parseFeed(text, feedUrl);
+          if (!parsed.ok) return { ok: false, error: parsed.error, podcast: parsed.podcast };
+          return { ok: true, podcast: parsed.podcast, episodes: parsed.episodes, total: parsed.total };
+        } catch (error) {
+          last = error && error.name === 'AbortError' ? 'timeout' : 'cors';
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+      return { ok: false, error: last, status, web: true };
+    },
+
     /** Deep Links und Song-Links: Deezer-/Apple-Adresse → Titel. */
     requestLink: async (url) => {
       const target = String(url || '');
@@ -1381,6 +1431,7 @@
 
     creatorPlaylist: notDesktop('Cutter'),
     creatorOpenverse: notDesktop('Cutter'),
+    creatorFreeAudio: notDesktop('Cutter'),
     creatorDownloadsConfig: notDesktop('Cutter'),
     onCreatorDownload: () => () => {},
     onPluginsChanged: () => () => {},

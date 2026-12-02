@@ -176,8 +176,13 @@ check('validEntry accepts only the known shape', () => {
   assert.equal(E.validEntry({ id: 5, title: 'T', kind: 'preview' }), false);
   assert.equal(E.validEntry({ id: 'a', kind: 'preview' }), false);
   assert.equal(E.validEntry(null), false);
-  assert.deepEqual(plain(E.KINDS), ['preview', 'plugin', 'stream', 'local', 'radio']);
+  assert.deepEqual(plain(E.KINDS), ['preview', 'plugin', 'stream', 'local', 'radio', 'podcast']);
+  assert.equal(E.validEntry({ id: 'pod:a:b', title: 'Folge', kind: 'podcast' }), true);
   assert.ok(E.FIELDS.includes('ytLicense'));
+  // Podcast episodes keep their feed (next episode, podcast page) and date.
+  const stored = E.storable({ id: 'pod:a:b', kind: 'podcast', title: 'F', url: 'https://x/y.mp3', feedUrl: 'https://x/feed', published: 5 });
+  assert.equal(stored.feedUrl, 'https://x/feed');
+  assert.equal(stored.published, 5);
 });
 
 console.log(`\n${checks} passed, 0 failed`);

@@ -8,8 +8,9 @@
  *    free to use in YouTube/Twitch videos with credit (see usage policy).
  *  - Kevin MacLeod (incompetech.com): the most used background music on
  *    YouTube, CC BY 4.0 – free to use with credit.
- *  - Sound effects (Freesound) and free music (Jamendo) via Openverse,
- *    filtered to CC0 and CC BY.
+ *  - Sound effects (Freesound + Wikimedia Commons) and free music (Jamendo,
+ *    Wikimedia Commons, Internet Archive), filtered to CC0, CC BY and Public
+ *    Domain – the licence is checked per file in core/freeaudio.js.
  */
 
 (function () {
@@ -138,7 +139,7 @@
         icon: 'wave',
         title: 'Soundeffekte',
         info:
-          'Von Freesound, gefiltert auf CC0 (frei) und CC BY (mit Credit). Lizenz steht an jedem Sound.',
+          'Von Freesound und Wikimedia Commons, gefiltert auf CC0, CC BY und Public Domain. Lizenz steht an jedem Sound.',
         license: null,
         policy: { label: 'Freesound', url: 'https://freesound.org/' },
         search: true,
@@ -161,6 +162,9 @@
           { id: 'heartbeat', label: 'Herzschlag', query: 'heartbeat' },
           { id: 'scifi', label: 'Sci-Fi', query: 'sci-fi' },
           { id: 'ambience', label: 'Atmo', query: 'ambience' },
+          { id: 'horror', label: 'Horror', query: 'horror scary' },
+          { id: 'nature', label: 'Natur', query: 'nature ambience' },
+          { id: 'ui', label: 'UI-Sounds', query: 'ui sound interface button' },
         ],
       },
       {
@@ -169,7 +173,7 @@
         icon: 'wave',
         title: 'Game-Sounds',
         info:
-          'Freesound-Sounds über Openverse, gefiltert auf CC0 und CC BY. Lizenz und Credit stehen an jedem Sound.',
+          'Freesound-Sounds und Wikimedia Commons, gefiltert auf CC0, CC BY und Public Domain. Lizenz und Credit stehen an jedem Sound.',
         license: null,
         policy: { label: 'Freesound', url: 'https://freesound.org/' },
         search: true,
@@ -194,7 +198,7 @@
         icon: 'note',
         title: 'Freie Musik',
         info:
-          'Volle Titel von Jamendo & Co., gefiltert auf CC0 und CC BY – mit Credit auch in Videos nutzbar.',
+          'Volle Titel von Jamendo, Wikimedia Commons und Internet Archive – CC0, CC BY oder Public Domain, mit Credit in Videos nutzbar.',
         license: null,
         policy: { label: 'Openverse', url: 'https://openverse.org/' },
         search: true,
@@ -222,6 +226,14 @@
           { id: 'chiptune', label: 'Chiptune/8-Bit', query: 'chiptune' },
           { id: 'videospiel', label: 'Videospiel', query: 'video game' },
           { id: 'boss-kampf', label: 'Boss-Kampf', query: 'epic battle' },
+          { id: 'intro-outro', label: 'Intro/Outro', query: 'intro outro' },
+          { id: 'vlog', label: 'Vlog', query: 'vlog' },
+          { id: 'lofi', label: 'Lo-Fi', query: 'lo-fi hip hop' },
+          { id: 'trailer', label: 'Trailer & Epic', query: 'epic trailer' },
+          { id: 'comedy', label: 'Comedy', query: 'comedy' },
+          { id: 'horror', label: 'Horror', query: 'horror' },
+          { id: 'nature', label: 'Natur', query: 'nature' },
+          { id: 'spannung', label: 'Spannung', query: 'suspense tension' },
         ],
       },
       {
@@ -275,21 +287,21 @@
     sfx: {
       label: 'Sound effects',
       title: 'Sound effects',
-      info: 'From Freesound, filtered to CC0 (free) and CC BY (with credit). The licence is shown on every sound.',
+      info: 'From Freesound and Wikimedia Commons, filtered to CC0, CC BY and Public Domain. The licence is shown on every sound.',
       policy: 'Freesound',
     },
     games: {
       label: 'Game sounds',
       title: 'Game sounds',
       info:
-        'Freesound sounds via Openverse, filtered to CC0 and CC BY. Licence and credit are shown on every sound.',
+        'Freesound sounds and Wikimedia Commons, filtered to CC0, CC BY and Public Domain. Licence and credit are shown on every sound.',
       policy: 'Freesound',
     },
     free: {
       label: 'Free music',
       title: 'Free music',
       info:
-        'Full tracks from Jamendo & co., filtered to CC0 and CC BY – usable in videos with credit.',
+        'Full tracks from Jamendo, Wikimedia Commons and Internet Archive – CC0, CC BY or Public Domain, usable in videos with credit.',
       policy: 'Openverse',
     },
     youtube: {
@@ -319,6 +331,9 @@
     'sfx:typing': 'Typing',
     'sfx:heartbeat': 'Heartbeat',
     'sfx:ambience': 'Atmos',
+    'sfx:horror': 'Horror',
+    'sfx:nature': 'Nature',
+    'sfx:ui': 'UI sounds',
     'games:coin-power-up': 'Coin & power-up',
     'games:jump': 'Jump',
     'games:level-up': 'Level-up & victory',
@@ -334,6 +349,14 @@
     'free:summer': 'Summer',
     'free:videospiel': 'Video game',
     'free:boss-kampf': 'Boss fight',
+    'free:intro-outro': 'Intro/outro',
+    'free:vlog': 'Vlog',
+    'free:lofi': 'Lo-Fi',
+    'free:trailer': 'Trailer & epic',
+    'free:comedy': 'Comedy',
+    'free:horror': 'Horror',
+    'free:nature': 'Nature',
+    'free:spannung': 'Suspense',
     'youtube:gaming': 'Gaming music',
     'youtube:epic': 'Epic music',
     'youtube:memes': 'Meme sounds',

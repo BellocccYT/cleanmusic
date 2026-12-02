@@ -49,9 +49,11 @@
     searches: 'cleanmusic.searches.v1', // [string] – recent search terms for the command palette
     session: 'cleanmusic.session.v1', // { items, index, pos, at } – last queue for "continue" on the home page
     later: 'cleanmusic.later.v1', // [entry] – "Später hören" quick list
+    podcasts: 'cleanmusic.podcasts.v1', // { subs, progress, inbox, checkedAt, speed, sort } – see core/podcasts.js
     lyricsOffset: 'cleanmusic.lyricsoffset.v1', // { "artist|title": seconds } – per-title offset (C3)
     lyricsCache: 'cleanmusic.lyricscache.v1', // { key: { lines, plain, source, at } } – offline lyrics (C7)
     lyricPicker: 'cleanmusic.lyricpicker.v1', // { favorites, recent, options } – effect menu (B3/B4/B6)
+    wrapped: 'cleanmusic.wrapped.v1', // { seen, hidden, sound } – "Dein Jahr 2026" story, see core/wrapped.js
   };
 
   window.CMPersist = {

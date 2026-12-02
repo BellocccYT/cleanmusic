@@ -13,11 +13,13 @@
  */
 (function () {
   // 'stream' = a full, directly playable file (free music, sound effects).
-  const KINDS = ['preview', 'plugin', 'stream', 'local', 'radio'];
+  // 'podcast' = an episode of a public podcast feed (streamed, core/podcasts.js).
+  const KINDS = ['preview', 'plugin', 'stream', 'local', 'radio', 'podcast'];
   const FIELDS = [
     'id', 'kind', 'source', 'sourceLabel', 'title', 'artist', 'album', 'artwork',
     'duration', 'url', 'link', 'artistId', 'pluginId', 'refId', 'path', 'dir', 'meta',
     'license', 'licenseUrl', 'credit', 'category', 'addedAt', 'ytLicense', 'aiHint',
+    'feedUrl', 'published',
   ];
 
   function previewEntry(track) {

@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <title>Dein Jahr 2026 – Vorschau</title>
+    <link rel="stylesheet" href="../renderer/lyric-stage.css" />
+    <link rel="stylesheet" href="../renderer/wrapped.css" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #000;
+      }
+      /* Standalone preview: let the story frame fill the window (like the
+       * phone layout), so each screenshot is one full-bleed slide. */
+      .wr {
+        gap: 0;
+      }
+      .wr-side {
+        display: none;
+      }
+      .wr-frame {
+        height: 100%;
+        width: 100%;
+        max-width: none;
+        aspect-ratio: auto;
+        border-radius: 0;
+      }
+      /* Freeze the frame for a deterministic capture: no transitions, no
+       * entrance/shape animation – capturePage() then always sees the final
+       * state of the slide, regardless of the compositor's paint timing. */
+      .wr-slide,
+      .wr-slide.active,
+      .wr-slide.before,
+      .wr-in,
+      .wr-shapes *,
+      .wr-heart svg,
+      .wr-tape i,
+      .wr-eq i,
+      .wr-clock i,
+      .wr-months i {
+        transition: none !important;
+        animation: none !important;
+      }
+      /* The share slide draws its card on canvas: keep it visible. */
+      .wr-card img {
+        object-fit: contain;
+      }
+    </style>
+  </head>
+  <body>
+    <script src="../renderer/core/stats.js"></script>
+    <script src="../renderer/core/wrapped.js"></script>
+    <script src="../renderer/i18n/de.js"></script>
+    <script src="../renderer/i18n/en.js"></script>
+    <script src="../renderer/core/i18n.js"></script>
+    <script src="../renderer/wrapped-story.js"></script>
+    <script>
+      (function () {
+        CMI18n.setLang('de');
+        const t = CMI18n.t;
+
+        // A full year of listening (the same shape the app stores), built with
+        // the real CMStats so the metrics match what a user would see.
+        const stats = {};
+        const add = (month, day, hour, id, title, artist, secs, plays, source) => {
+          const at = new Date(2026, month, day, hour, 0, 0);
+          const entry = { id, kind: 'preview', source: 'deezer', sourceLabel: source || 'Deezer', title, artist, artwork: '', url: '' };
+          for (let i = 0; i < plays; i += 1) CMStats.play(stats, { id, artist, entry, at });
+          CMStats.listen(stats, { secs, id, artist, entry, source: source || 'Deezer', kind: 'preview', at });
+        };
+        add(0, 10, 23, 'dz:1', 'Neon Rain', 'Luna Vale', 3 * 3600, 40);
+        add(2, 4, 22, 'dz:2', 'Paper Hearts', 'Luna Vale', 2 * 3600, 25);
+        add(5, 12, 1, 'dz:3', 'Northbound', 'The Quiet Owls', 2 * 3600, 22);
+        add(10, 20, 23, 'dz:4', 'Gold Static', 'Mira Kade', 6 * 3600, 30);
+        add(10, 21, 0, 'dz:5', 'Low Tide', 'Juno & The Wires', 1.5 * 3600, 18);
+        add(11, 1, 21, 'dz:6', 'Glass Choir', 'Ostro', 3600, 9);
+        add(11, 2, 23, 'loc:1', 'Demo Take', 'Ostro', 1800, 4, 'Lokal');
+        CMStats.listen(stats, { secs: 900, kind: 'radio', source: 'Radio', at: new Date(2026, 4, 1, 8, 0, 0) });
+
+        const review = CMStats.review(stats.months, { period: 'year', now: new Date(2026, 6, 1) });
+        const metrics = CMWrapped.metrics({
+          review,
+          year: 2026,
+          history: [],
+          favorites: [
+            { id: 'dz:1', addedAt: new Date(2026, 1, 1).getTime() },
+            { id: 'dz:4', addedAt: new Date(2026, 5, 1).getTime() },
+          ],
+          playlists: [
+            { id: 'pl-a', name: 'Nachtfahrt', items: [{ id: 'dz:1' }, { id: 'dz:4' }, { id: 'dz:6' }] },
+          ],
+          taste: { tracks: { a: { value: 1, at: new Date(2026, 2, 1).getTime() } }, artists: {} },
+        });
+        const slides = CMWrapped.plan(metrics);
+        const locale = 'de-DE';
+        const monthLong = new Intl.DateTimeFormat(locale, { month: 'long' });
+        const monthNarrow = new Intl.DateTimeFormat(locale, { month: 'narrow' });
+
+        const story = CMWrappedStory.open({
+          metrics,
+          slides,
+          t,
+          number: (value) => (Number(value) || 0).toLocaleString(locale),
+          monthName: (index) => monthLong.format(new Date(2026, index, 1)),
+          monthShort: (index) => monthNarrow.format(new Date(2026, index, 1)),
+          hourLabel: (hour) => `${hour} Uhr`,
+          sound: false,
+          volume: 0,
+          reducedMotion: true, // stills: no moving shapes, no entrance drift
+        });
+        // The shooter pauses the auto-advance and jumps to a slide. With a
+        // `?slide=` query it opens directly on that slide (one window per
+        // screenshot, so capturePage() always sees the final state).
+        story.pause(true);
+        const target = new URLSearchParams(location.search).get('slide');
+        let startIndex = 0;
+        if (target) {
+          const found = slides.findIndex((row) => row.id === target);
+          if (found >= 0) startIndex = found;
+        }
+        if (startIndex > 0) story.go(startIndex);
+        window.__wrapped = {
+          story,
+          ids: slides.map((row) => row.id),
+          go: (index) => story.go(index),
+          pause: (on) => story.pause(on),
+        };
+      })();
+    </script>
+  </body>
+</html>

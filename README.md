@@ -167,6 +167,27 @@ spielen wie jeder Katalogtreffer (30-s-Vorschau bzw. voller Titel über ein Quel
 Findet ein Plugin nur das ganze OST als ein stundenlanges Video (über 20 Minuten), bietet
 der Treffer **Titelliste suchen** an und öffnet das passende Album.
 
+### Podcasts
+
+In der Seitenleiste **Podcasts** suchst du öffentliche Podcasts (über die iTunes-Search-API,
+`media=podcast`), öffnest die Folgenliste aus dem öffentlichen RSS-Feed und **abonnierst** sie
+lokal – ohne Konto. Folgen laufen direkt im Player (**gestreamt über die Feed-Adresse, nie
+heruntergeladen**; es gibt bewusst keinen Download-Knopf).
+
+- **Weiterhören:** Jede Folge merkt sich die letzte Stelle; beim nächsten Start springt
+  CleanMusic ein paar Sekunden davor zurück. **Gehört** lässt sich pro Folge setzen oder
+  zurücknehmen.
+- **Tempo & Spulen:** 0,75–2× Geschwindigkeit (Knopf im Player) sowie **15 Sekunden zurück** und
+  **30 Sekunden vor**.
+- Nach einer Folge kommt die **nächste ungehörte desselben Podcasts** (oder es stoppt) – kein
+  Musik-Autoplay und kein Crossfade danach. Podcasts zählen **nicht** in Statistik, Mixes und
+  Geschmack.
+- **Neue Folgen** deiner Abos erscheinen auf der Startseite („Neue Folgen“); die Suche nach neuen
+  Folgen läuft beim Start und dann alle vier Stunden.
+- Feeds werden über den Hauptprozess geladen: nur `http(s)`, Größen- und Zeitlimit, höchstens drei
+  Weiterleitungen, keine lokalen/privaten Ziele. Im Browser (Web-App) verbieten manche Feeds den
+  Abruf (CORS) – CleanMusic sagt das ehrlich; die Desktop-App und Android sind davon nicht betroffen.
+
 ### Übergänge zwischen Titeln
 
 *Einstellungen → Wiedergabe → Übergang*: **Crossfade** (2–12 Sekunden, ein zweiter
@@ -188,6 +209,18 @@ Top-Künstler). Der Code schützt nur vor Tippfehlern, nicht vor Schummeln – e
 Ab 1.24.0 steckt die Karte in einem Link (`…/cleanmusic/g/#CM1-…`): Antippen öffnet
 CleanMusic, das vor dem Hinzufügen nachfragt. Der Code steht hinter dem `#` und wird
 dadurch nicht an GitHub Pages übertragen.
+
+**Dein Jahr 2026 (ab 2.9.0):** Vom 1. bis 31. Dezember (23:59 Uhr Ortszeit) zeigen die
+Startseite eine Karte und der Rückblick einen Knopf **„Dein Jahr 2026 ansehen“**. Sie öffnen
+einen Jahresrückblick im Stil von Spotify Wrapped: eine animierte Vollbild-Story mit
+Hörminuten (inkl. Vergleich), Top-Artist und Top 5, Top-Song und Top 5, stärkstem Monat,
+Hörtyp, Künstler-/Titelzahl und Lieblingsquelle. Tippen oder Pfeiltasten blättern, Halten
+oder Leertaste pausiert, Esc schließt. Die Top-Song-Folien spielen die 30-Sekunden-Vorschauen
+deiner eigenen Titel (nur gestreamt), sonst läuft selbst erzeugte Musik – mit Ton-Knopf.
+Am Ende speicherst oder kopierst du eine **Teilen-Karte als PNG** (wie beim Rückblick).
+Mit wenig Hörzeit gibt es eine freundliche Kurzfassung. Alles nur aus lokalen Daten
+(`cleanmusic.stats.v1`), nichts verlässt das Gerät; es gibt keinen Video-Export mit
+Vorschau-Ton. Nach dem 31. Dezember verschwinden die Einstiege von selbst.
 
 ### Künstlerseiten
 
@@ -413,16 +446,20 @@ Titel und fertigem Credit:
 | --- | --- | --- | --- |
 | **NCS** – 21 Kategorien (Top 100, Trending auf YouTube, Gaming, Phonk, House, Drum & Bass, Dubstep, Trap …) | offizielle NCS-Playlists bei Deezer | NCS: frei für YouTube/Twitch/Social mit Credit | 30-s-Vorschau (Apple-Katalog), mit Quellen-Plugin voller Titel |
 | **YouTube-Klassiker** – Kevin MacLeod in 6 Stimmungen plus **Gaming & Retro** (*Itty Bitty 8 Bit*, *Pixel Peeker Polka*, *Hyperfun* …) | incompetech.com | CC BY 4.0 | volle Titel |
-| **Soundeffekte** – Whoosh, Transition, Impact, Riser, Pop, Klick, Glitch, Applaus, Lachen, Fail … oder eigene Suche | Freesound über Openverse | CC0 oder CC BY (pro Sound angezeigt) | volle Sounds |
-| **Game-Sounds** – Retro & 8-Bit, Münze & Power-up, Sprung, Level-Up & Sieg, Game Over, Menü & UI, Arcade, RPG & Fantasy, Horror-Game, Sci-Fi-Waffen, Racing | Freesound über Openverse | CC0 oder CC BY (pro Sound angezeigt) | volle Sounds |
-| **Freie Musik** – Cinematic, Upbeat, Episch, Entspannt, Chiptune/8-Bit, Videospiel, Boss-Kampf … oder eigene Suche | Jamendo & Co. über Openverse | CC0 oder CC BY | volle Titel |
+| **Soundeffekte** – Whoosh, Transition, Impact, Riser, Pop, Klick, Glitch, Applaus, Lachen, Fail, Horror, Natur, UI-Sounds … oder eigene Suche | Freesound (Openverse) + Wikimedia Commons | CC0, CC BY oder Public Domain (pro Sound angezeigt) | volle Sounds |
+| **Game-Sounds** – Retro & 8-Bit, Münze & Power-up, Sprung, Level-Up & Sieg, Game Over, Menü & UI, Arcade, RPG & Fantasy, Horror-Game, Sci-Fi-Waffen, Racing | Freesound (Openverse) + Wikimedia Commons | CC0, CC BY oder Public Domain (pro Sound angezeigt) | volle Sounds |
+| **Freie Musik** – Cinematic, Upbeat, Episch, Entspannt, Lo-Fi, Intro/Outro, Vlog, Trailer, Comedy, Horror, Natur, Spannung, Chiptune/8-Bit, Videospiel, Boss-Kampf … oder eigene Suche | Jamendo (Openverse), Wikimedia Commons, Internet Archive | CC0, CC BY oder Public Domain | volle Titel |
 
+- **Filter** im Cutter-Modus nach **Länge**, **Lizenz** und **Quelle**; „Mehr laden“ holt weitere Titel.
 - **Kopier-Knopf** an jedem Titel: kopiert den Credit in die Zwischenablage und
   sammelt ihn in **Video-Credits**. *Alle kopieren* liefert den kompletten Block
   für die Videobeschreibung.
-- Lizenz-Badge (CC0 · CC BY · NCS) und ↗ zur Quelle bzw. zum Download beim Urheber.
-- Openverse erlaubt ohne Konto ~200 Anfragen am Tag; CleanMusic speichert
-  Ergebnisse deshalb 24 h zwischen.
+- Lizenz-Badge (CC0 · CC BY · Public Domain · NCS) und ↗ zur Quelle bzw. zum Download beim Urheber.
+- Openverse erlaubt ohne Konto ~200 Anfragen am Tag und sitzt hinter einem
+  Cloudflare-Schutz, der manche Netze blockiert; CleanMusic speichert Ergebnisse
+  24 h zwischen und liefert dann automatisch Treffer aus Wikimedia Commons und
+  Internet Archive weiter. Die Lizenz wird **je Datei** geprüft – nie geraten;
+  NC, ND, SA und unklare Lizenzen werden ausgeschlossen.
 
 ### Epidemic Sound & Artlist (mit deinem Abo)
 
@@ -863,6 +900,8 @@ Bauen, Signieren und Testen: [`mobile/README.md`](mobile/README.md).
 
 - DRM-Streams entschlüsseln oder Streams speichern / herunterladen (Downloads
   gibt es nur für frei lizenzierte Dateien aus dem Cutter-Modus)
+- Podcast-Folgen herunterladen – Podcasts werden ausschließlich gestreamt
+  (öffentliche Feeds), es gibt keinen Download-Knopf
 - Plugins oder Downloader mitliefern
 - Werbung blockieren
 - Einen „einen Player für alle" vortäuschen: Spotify, TIDAL, Amazon & Co.
@@ -1040,7 +1079,13 @@ offizielle, öffentliche Schnittstellen geladen:
   iTunes-Suche (gleicher Artist und Titel) samt Cover.
 - **incompetech.com:** die Kevin-MacLeod-MP3s, wie vom Urheber bereitgestellt.
 - **Openverse** (`api.openverse.org`): Creative-Commons-Suche für Freesound-
-  und Jamendo-Audio, gefiltert auf CC0 und CC BY, inklusive Attribution.
+  und Jamendo-Audio, gefiltert auf CC0, CC BY und Public Domain, inklusive
+  Attribution. Openverse sitzt hinter Cloudflare; ist die API blockiert, liefern
+  die beiden anderen Quellen weiter.
+- **Wikimedia Commons** (`commons.wikimedia.org/w/api.php`): frei lizenzierte
+  Audio-Dateien (CC0, CC BY, Public Domain), Lizenz aus den Datei-Metadaten.
+- **Internet Archive** (`archive.org/advancedsearch.php`): Netlabel-Alben mit
+  eindeutiger CC0-/CC-BY-Angabe pro Item, Lizenz aus den Metadaten geprüft.
 
 Die Vorschau-URLs sind ausdrücklich für die Einbindung gedacht. CleanMusic
 lädt sie in den eigenen `<audio>`-Player, speichert keine Streams und

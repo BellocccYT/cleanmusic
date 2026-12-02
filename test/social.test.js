@@ -225,7 +225,7 @@ check('S2 groups: payload cleaned, rights, ranking with shared places, week card
   assert.equal(plan({ last: { week: '2026-W48', secs: 0, at: now - 60000 } }), false, 'höchstens alle 10 Minuten');
 });
 
-check('poll plan: fewer requests (visible only, friends every 10 s/3 min, groups only in a group or every 10 min)', () => {
+check('poll plan: fewer requests (visible only, friends every 10 s/90 s, groups only in a group or every 10 min)', () => {
   const now = 1795500000000;
   const plan = (input) => plain(S.pollPlan(Object.assign({ now, hidden: false, friendsOpen: false, lastFriends: 0, lastGroups: 0, groupCount: 0 }, input)));
   // Never while hidden.
@@ -233,8 +233,9 @@ check('poll plan: fewer requests (visible only, friends every 10 s/3 min, groups
   // Friends view open: at most every 10 s.
   assert.deepEqual(plan({ friendsOpen: true, lastFriends: now - 5000, lastGroups: now, groupCount: 0 }), { friends: false, groups: false });
   assert.deepEqual(plan({ friendsOpen: true, lastFriends: now - S.FRIENDS_OPEN_GAP, lastGroups: now - S.GROUPS_GAP, groupCount: 0 }), { friends: true, groups: true });
-  // Otherwise: at most every 3 min.
-  assert.deepEqual(plan({ lastFriends: now - 60000, lastGroups: now, groupCount: 0 }), { friends: false, groups: false }, 'unter 3 Minuten');
+  // Otherwise: at most every 90 s.
+  assert.equal(S.FRIENDS_IDLE_GAP, 90000);
+  assert.deepEqual(plan({ lastFriends: now - 60000, lastGroups: now, groupCount: 0 }), { friends: false, groups: false }, 'unter 90 Sekunden');
   assert.deepEqual(plan({ lastFriends: now - S.FRIENDS_IDLE_GAP, lastGroups: now, groupCount: 0 }), { friends: true, groups: false });
   // Groups: while in a group (short poll too), or every 10 min even without one.
   assert.deepEqual(plan({ friendsOpen: true, lastFriends: now - S.FRIENDS_OPEN_GAP, lastGroups: now - 1000, groupCount: 1 }), { friends: true, groups: true }, 'in einer Gruppe immer');
@@ -243,7 +244,7 @@ check('poll plan: fewer requests (visible only, friends every 10 s/3 min, groups
   assert.deepEqual(plan({ lastFriends: 0, lastGroups: 0, groupCount: 0 }), { friends: true, groups: true });
 });
 
-check('2.1 requests + online: payload, old servers, sorting, notices once per 30 min, never on start, badge', () => {
+check('2.1 requests + online: payload, old servers, sorting, notices every time (3-min flicker guard), never on start, badge', () => {
   const now = 1795500000000;
   const C = 'CCCCABCDEFGHJKMNPQRSTVWX';
   const data = S.normalizeFriends({
@@ -280,7 +281,8 @@ check('2.1 requests + online: payload, old servers, sorting, notices once per 30
   const on = S.onlineNotices({ prev: off.seen, friends: friends(true), now: now + 2000, notified: off.notified });
   assert.deepEqual(plain(on.ids), [B], 'offline → online');
   const again = S.onlineNotices({ prev: { [B]: false }, friends: friends(true), now: now + 60000, notified: on.notified });
-  assert.deepEqual(plain(again.ids), [], 'höchstens einmal in 30 Minuten');
+  assert.equal(S.ONLINE_NOTICE_GAP, 3 * 60 * 1000, 'nur ein kurzer Schutz gegen Flackern');
+  assert.deepEqual(plain(again.ids), [], 'nicht zweimal innerhalb von 3 Minuten');
   const later = S.onlineNotices({ prev: { [B]: false }, friends: friends(true), now: now + 2000 + S.ONLINE_NOTICE_GAP, notified: again.notified });
   assert.deepEqual(plain(later.ids), [B]);
   assert.deepEqual(plain(S.onlineNotices({ prev: {}, friends: friends(true), now, notified: {} }).ids), [], 'neuer Freund zählt nicht');

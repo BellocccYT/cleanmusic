@@ -54,6 +54,7 @@
     searches: 'array',
     session: 'object',
     later: 'array',
+    podcasts: 'object',
     lyricsOffset: 'object',
     lyricsCache: 'object',
     eq: 'object',
@@ -73,6 +74,7 @@
     social: 'object',
     room: 'object',
     lyricPicker: 'object',
+    wrapped: 'object',
   };
 
   // Human-readable names for messages in the UI.
@@ -92,6 +94,7 @@
     searches: 'Letzte Suchen',
     session: 'Letzte Sitzung',
     later: 'Später hören',
+    podcasts: 'Podcasts',
     lyricsOffset: 'Songtext-Versatz',
     lyricsCache: 'Songtexte offline',
     lyricPicker: 'Songtext-Effekte',

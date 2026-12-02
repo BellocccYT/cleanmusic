@@ -457,7 +457,7 @@
 
   /* --- polling (release 2.0: fewer Cloudflare requests) ------------------ */
   const FRIENDS_OPEN_GAP = 10 * 1000; // friends view open: at most every 10 s
-  const FRIENDS_IDLE_GAP = 3 * 60 * 1000; // otherwise: at most every 3 min
+  const FRIENDS_IDLE_GAP = 90 * 1000; // otherwise: at most every 90 s (online notices come in time)
   const GROUPS_GAP = 10 * 60 * 1000; // groups: only while in a group or every 10 min
 
   /**
@@ -482,7 +482,7 @@
   }
 
   /* --- 2.1: friend requests, online status ------------------------------- */
-  const ONLINE_NOTICE_GAP = 30 * 60 * 1000; // "ist jetzt online" at most once per friend in 30 min
+  const ONLINE_NOTICE_GAP = 3 * 60 * 1000; // "ist jetzt online" every time – only a short guard against flicker
 
   function friendStatus(friend, now, skew = 0) {
     if (friend && friend.activity && now + skew - friend.activity.at < ACTIVITY_TTL) return 'listening';

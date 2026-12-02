@@ -77,7 +77,7 @@
    * `options` = { favoriteIds: Set, history: rows, now }.
    */
   function score(taste, entry, options = {}) {
-    if (!entry || entry.kind === 'radio') return 0;
+    if (!entry || entry.kind === 'radio' || entry.kind === 'podcast') return 0;
     const now = Number(options.now) || Date.now();
     let value = 0;
 
@@ -184,7 +184,7 @@
     let toggledOff = 0;
 
     list.forEach((entry) => {
-      if (!entry || entry.kind === 'radio') return;
+      if (!entry || entry.kind === 'radio' || entry.kind === 'podcast') return;
       if (target === 'artist') {
         const key = artistKey(entry.artist);
         if (!key) return;
@@ -229,7 +229,7 @@
    * same title within 5 s is ignored. Returns true when a skip was recorded.
    */
   function skip(taste, entry, info = {}) {
-    if (!taste || !entry || entry.kind === 'radio') return false;
+    if (!taste || !entry || entry.kind === 'radio' || entry.kind === 'podcast') return false;
     if (info.paused) return false;
     const played = Number(info.played) || 0;
     const duration = Number(info.duration) || 0;

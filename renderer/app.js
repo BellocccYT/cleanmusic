@@ -99,6 +99,10 @@
 
   const CMStudio = window.CMStudio || null;
 
+  // Free audio for the cutter mode (renderer/core/freeaudio.js): licence check,
+  // source normalisation, merge and filters. Optional so a stale shell still runs.
+  const CMFreeAudio = window.CMFreeAudio || null;
+
   const ICONS = {
     search:
       '<svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"></circle><line x1="16.5" y1="16.5" x2="21" y2="21"></line></svg>',
@@ -247,6 +251,7 @@
     pluginMatch: async () => ({ ok: false, error: t('mobile.desktopOnly') }),
     creatorPlaylist: async () => ({ tracks: [], error: t('mobile.desktopOnly') }),
     creatorOpenverse: async () => ({ items: [], more: false, error: t('mobile.desktopOnly') }),
+    creatorFreeAudio: async () => ({ items: [], more: false, errors: {}, challenge: false }),
     copyText: async (text) => {
       try {
         await navigator.clipboard.writeText(text);
@@ -372,6 +377,9 @@
       category: { foryou: 'mix', ncs: 'top', classics: 'lustig', sfx: 'whoosh', games: 'retro', free: 'cinematic', youtube: 'gaming' },
       query: { sfx: '', games: '', free: '', youtube: '' },
       tempo: 'all',
+      length: 'any', // cutter filter: any | short | medium | long | xl (view only)
+      license: 'all', // cutter filter: all | cc0 | by | pd (view only)
+      source: 'all', // cutter filter: all | sourceLabel (view only)
       lists: {},
     },
     credits: (readJSON(STORAGE.credits, []) || []).filter(
@@ -394,6 +402,12 @@
     settings: CMState.normalizeSettings(readJSON(STORAGE.settings, {})),
     lyricsOffsets: CMLyrics.offsetMap(readJSON(STORAGE.lyricsOffset, {})),
     resume: window.CMResume ? window.CMResume.prune(readJSON(STORAGE.resume, [])) : [],
+    // Podcasts (core/podcasts.js): subscriptions, progress, new episodes, speed.
+    podcasts: window.CMPodcasts
+      ? window.CMPodcasts.prune(readJSON(STORAGE.podcasts, {}))
+      : { subs: [], progress: {}, inbox: [], checkedAt: 0, speed: 1, sort: 'newest' },
+    // Podcast view (memory only): search and the open podcast page.
+    podcastUi: { query: '', results: [], loading: false, error: '', searched: false, page: null, filter: '' },
     searches: (readJSON(STORAGE.searches, []) || []).filter((item) => typeof item === 'string').slice(0, 8),
     session: loadSession(),
     lyricPicker: loadLyricPicker(),
@@ -1751,6 +1765,8 @@
       case 'historyview': return historyEntries();
       case 'later': return filteredLater();
       case 'searchlocal': return localSearchEntries(state.query);
+      case 'podcast': return podcastPageEntries();
+      case 'podinbox': return podcastInboxEntries();
       default:
         if (key && key.startsWith('playlist:')) {
           const playlist = playlistById(key.slice(9));
@@ -2974,13 +2990,23 @@
     $('#nav-backdrop').addEventListener('click', closeNavDrawer);
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape' && $('#sidebar').classList.contains('open')) closeNavDrawer();
+      if (event.key === 'Escape' && friendsMenuOpen) closeFriendsMenu();
     });
     $$('.topbar-icon[data-top-view]').forEach((button) => {
-      button.addEventListener('click', () => {
-        if (button.dataset.topView === 'friends') openFriendsView();
-        else showView(button.dataset.topView);
+      button.addEventListener('click', (event) => {
+        if (button.dataset.topView === 'friends') {
+          event.stopPropagation();
+          toggleFriendsMenu();
+        } else showView(button.dataset.topView);
       });
     });
+    // The friends menu closes on any click outside of it (and outside its button).
+    document.addEventListener('click', (event) => {
+      if (!friendsMenuOpen || !event.target.isConnected) return;
+      if (event.target.closest('#friends-menu, #btn-top-friends, #ctx-menu')) return;
+      closeFriendsMenu();
+    });
+    window.addEventListener('resize', () => renderFriendsMenu());
     $('#btn-top-discord').addEventListener('click', () => toggleTopDiscord());
     $('#btn-top-queue').addEventListener('click', () => toggleQueuePanel());
     $('#btn-top-notice').addEventListener('click', () => showUpdateNotice());
@@ -3199,7 +3225,7 @@
   }
 
   function recordPlay(entry) {
-    if (!entry || entry.kind === 'radio' || !validEntry(entry)) return;
+    if (!entry || entry.kind === 'radio' || entry.kind === 'podcast' || !validEntry(entry)) return;
     history = CMCollection.recordHistory(history, storable(entry), Date.now(), HISTORY_MAX);
     writeJSON(STORAGE.history, history);
     invalidateMixes();
@@ -3284,6 +3310,7 @@
   }
 
   function noteSkip(entry) {
+    if (isPodcast(entry)) return;
     const added = tasteSkipRaw(state.taste, entry, {
       played: Number(audio.currentTime) || 0,
       duration: Number(audio.duration) || 0,
@@ -3825,6 +3852,8 @@
 
         <div class="status-row" id="status-row"></div>
 
+        <section class="home-section wr-home" id="home-wrapped" hidden></section>
+
         <section class="home-section" id="home-resume-section" hidden>
           <div class="home-section-head">
             <div class="home-section-title">
@@ -3871,6 +3900,17 @@
         </section>
 
         <section class="home-section" id="home-friends" hidden></section>
+
+        <section class="home-section" id="home-podcasts-section" hidden>
+          <div class="home-section-head">
+            <div class="home-section-title">
+              <h2>${t('podcasts.newTitle')}</h2>
+              <span class="muted small">${t('podcasts.newSub')}</span>
+            </div>
+            <button class="btn ghost small" data-home-action="podcasts">${t('podcasts.title')} →</button>
+          </div>
+          <div id="home-podcasts" class="charts-row"></div>
+        </section>
 
         <section class="home-section">
           <div class="home-section-head">
@@ -3962,6 +4002,7 @@
       </div>`;
 
     updateStatusChips();
+    renderHomeWrapped();
     renderHomeResume();
     renderHomeSession();
     renderHomeRecent();
@@ -3969,6 +4010,7 @@
     renderHomeRecs();
     renderHomeMixes();
     renderHomeFriends();
+    renderHomePodcasts();
     renderHomeCharts();
     renderHomeRediscover();
     renderHomeLocal();
@@ -4395,7 +4437,7 @@
     const out = [];
     const seen = new Set();
     const add = (entry) => {
-      if (!entry || !validEntry(entry) || entry.kind === 'radio') return;
+      if (!entry || !validEntry(entry) || entry.kind === 'radio' || entry.kind === 'podcast') return;
       if (entry.kind === 'plugin' && !pluginReady(entry.pluginId)) return;
       const key = matchKey(entry);
       if (seen.has(entry.id) || (key && seen.has(key))) return;
@@ -5584,6 +5626,853 @@
     host.querySelectorAll('.radio-logo img').forEach((image) => {
       image.addEventListener('error', () => image.remove(), { once: true });
     });
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Podcasts (2.9)
+   *
+   * Public podcast feeds, streamed in the normal player – never downloaded.
+   * Pure rules in core/podcasts.js; feeds come through bridge.podcastFeed
+   * (main.js: http(s) only, no private hosts, size/time limits). Episodes are
+   * entries with kind 'podcast' and their own rules: continue where you
+   * stopped, "played" marks, 0.75–2× speed, 15 s back / 30 s ahead, after an
+   * episode the next one of the same podcast (or stop) – never music, no
+   * crossfade, and nothing counts for statistics, mixes or taste.
+   * ---------------------------------------------------------------- */
+
+  const POD = window.CMPodcasts;
+  const PODCAST_ICON =
+    '<svg class="ic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5.5 11a6.5 6.5 0 0 0 13 0"></path><path d="M12 17.5V21"></path><path d="M8.5 21h7"></path></svg>';
+  const CHECK_ICON = '<svg class="ic" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>';
+  const PODCAST_TOPICS = ['news', 'science', 'comedy', 'crime', 'history', 'tech', 'sport', 'kids'];
+  const podcastFeeds = new Map(); // feedUrl → { at, data } (memory only)
+  let podcastSaveAt = 0;
+  let podcastSrcId = ''; // the episode whose file is loaded in <audio>
+  let podcastResumeFor = '';
+  let podcastCheckRunning = null;
+  let podcastSearchId = 0;
+  let podcastPageId = 0;
+  let podcastSearchStub = null; // smoke test only
+
+  function isPodcast(entry) {
+    return Boolean(entry && entry.kind === 'podcast');
+  }
+
+  function persistPodcasts() {
+    writeJSON(STORAGE.podcasts, state.podcasts);
+  }
+
+  function podcastCountry() {
+    return CMI18n.lang() === 'en' ? 'US' : 'DE';
+  }
+
+  function podcastLength(secs) {
+    const total = Math.round(Number(secs) || 0);
+    if (!total) return '';
+    const minutes = Math.max(1, Math.round(total / 60));
+    if (minutes < 60) return t('podcasts.lenM', { m: minutes });
+    return t('podcasts.lenHM', { h: Math.floor(minutes / 60), m: minutes % 60 });
+  }
+
+  function podcastDate(published) {
+    return POD ? POD.dateLabel(published, CMI18n.locale()) : '';
+  }
+
+  function podcastErrorText(result) {
+    const code = (result && result.error) || 'netz';
+    const key = `podcasts.err.${code}`;
+    const text = CMI18n.has(key) ? t(key) : t('podcasts.err.netz');
+    return result && result.status ? `${text} (HTTP ${result.status})` : text;
+  }
+
+  // Feed through the bridge, kept in memory for a few minutes.
+  async function podcastFeed(feedUrl, options = {}) {
+    if (!feedUrl || !bridge.podcastFeed) return { ok: false, error: 'netz' };
+    const cached = podcastFeeds.get(feedUrl);
+    if (!options.force && cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.data;
+    const data = await Promise.resolve(bridge.podcastFeed(feedUrl, { force: Boolean(options.force) })).catch(() => ({
+      ok: false,
+      error: 'netz',
+    }));
+    if (data && data.ok) {
+      podcastFeeds.set(feedUrl, { at: Date.now(), data });
+      if (podcastFeeds.size > 25) podcastFeeds.delete(podcastFeeds.keys().next().value);
+    }
+    return data || { ok: false, error: 'netz' };
+  }
+
+  function podcastShow(data, feedUrl) {
+    const show = Object.assign({}, (data && data.podcast) || {});
+    show.feedUrl = feedUrl;
+    const sub = POD.findSub(state.podcasts, feedUrl);
+    if (sub && (!show.title || show.title === 'Podcast')) show.title = sub.title;
+    if (sub && !show.artwork) show.artwork = sub.artwork;
+    return show;
+  }
+
+  function pageEpisodes() {
+    const page = state.podcastUi.page;
+    if (!page || !page.data || !page.data.ok) return [];
+    const words = String(state.podcastUi.filter || '').toLowerCase().trim();
+    const list = POD.sortEpisodes(page.data.episodes, state.podcasts.sort, state.podcasts);
+    return words ? list.filter((episode) => `${episode.title} ${episode.description}`.toLowerCase().includes(words)) : list;
+  }
+
+  function podcastPageEntries() {
+    const page = state.podcastUi.page;
+    if (!page) return [];
+    const show = podcastShow(page.data, page.feedUrl);
+    return pageEpisodes().map((episode) => POD.episodeEntry(episode, show));
+  }
+
+  function podcastInboxEntries() {
+    return POD ? state.podcasts.inbox : [];
+  }
+
+  function podcastProgressEntries() {
+    return POD ? POD.inProgress(state.podcasts).map((row) => row.entry) : [];
+  }
+
+  function updatePodcastCount() {
+    const count = $('#podcast-count');
+    if (!count) return;
+    const n = podcastInboxEntries().length;
+    count.textContent = n ? String(n) : '';
+    count.hidden = !n;
+  }
+
+  /* --- Rows and cards ---------------------------------------------- */
+
+  function episodeRow(entry, index, listKey, episode) {
+    const progress = POD.progressOf(state.podcasts, entry.id);
+    const playing = isPlayingId(entry.id);
+    const description = episode ? episode.description || '' : '';
+    const meta = [
+      listKey === 'podcast' ? '' : entry.artist,
+      podcastDate(entry.published),
+      progress.started
+        ? t('podcasts.left', { time: podcastLength(Math.max(0, (progress.duration || entry.duration) - progress.pos)) })
+        : podcastLength(entry.duration),
+      episode && episode.episodeType !== 'full' ? t(`podcasts.type.${episode.episodeType}`) : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    return `
+      <div class="song-row pod-ep ${playing ? 'playing' : ''} ${progress.done ? 'played' : ''}"
+        data-list="${esc(listKey)}" data-index="${index}" data-track-id="${esc(entry.id)}" role="button" tabindex="0">
+        <div class="song-art">${songArt(entry)}</div>
+        <div class="song-info">
+          <div class="song-title">${progress.done ? `<span class="pod-done" title="${esc(t('podcasts.played'))}">${CHECK_ICON}</span>` : ''}${esc(entry.title)}</div>
+          <div class="song-sub">${esc(meta)}</div>
+          ${
+            description
+              ? `<div class="pod-desc" data-pod-act="more" title="${esc(t('podcasts.moreText'))}">${esc(description)}</div>`
+              : ''
+          }
+          ${progress.started ? `<div class="pod-progress" data-pod-bar="${esc(entry.id)}"><i style="width:${progress.percent}%"></i></div>` : ''}
+        </div>
+        <div class="song-actions pod-actions">
+          <button class="icon-btn ${progress.done ? 'on' : ''}" data-pod-act="played" title="${esc(
+            progress.done ? t('podcasts.markUnplayed') : t('podcasts.markPlayed')
+          )}">${CHECK_ICON}</button>
+          ${listKey === 'podcast' ? '' : `<button class="icon-btn" data-pod-act="open" title="${esc(t('podcasts.openShow'))}">${PODCAST_ICON}</button>`}
+          <button class="icon-btn" data-act="add" title="${t('player.addToPlaylist')}">${ICONS.plus}</button>
+          ${entry.link ? `<button class="icon-btn" data-act="link" title="${esc(t('podcasts.openWebsite'))}">↗</button>` : ''}
+          <button class="icon-btn song-play" data-act="play" title="${t('row.play')}">${PLAY_SVG}</button>
+        </div>
+      </div>`;
+  }
+
+  function podcastCard(show, options = {}) {
+    const sub = POD.isSubscribed(state.podcasts, show.feedUrl);
+    const fresh = state.podcasts.inbox.filter((entry) => entry.feedUrl === show.feedUrl).length;
+    return `
+      <article class="pod-card" data-pod-open="${esc(show.feedUrl)}" tabindex="0" title="${esc(show.title)}">
+        <div class="pod-cover">
+          ${show.artwork ? `<img src="${esc(show.artwork)}" alt="" loading="lazy" draggable="false" />` : `<span class="pod-fallback">${PODCAST_ICON}</span>`}
+          ${fresh ? `<span class="pod-new">${esc(t('podcasts.newCount', { count: fresh }))}</span>` : ''}
+        </div>
+        <div class="pod-card-title">${esc(show.title)}</div>
+        <div class="pod-card-sub">${esc([show.author, options.genre ? show.genre : ''].filter(Boolean).join(' · '))}</div>
+        ${
+          options.subscribe
+            ? `<button class="btn ${sub ? 'ghost' : 'primary'} small pod-sub-btn" data-pod-sub="${esc(show.feedUrl)}">${esc(
+                sub ? t('podcasts.subscribed') : t('podcasts.subscribe')
+              )}</button>`
+            : ''
+        }
+        ${show.error ? `<div class="pod-card-err" title="${esc(show.error)}">${esc(t('podcasts.feedProblem'))}</div>` : ''}
+      </article>`;
+  }
+
+  /* --- View ---------------------------------------------------------- */
+
+  function renderPodcasts() {
+    const view = $('#view-podcasts');
+    if (!view) return;
+    if (!POD) {
+      view.innerHTML = `<div class="page"><p class="muted">Podcasts: core/podcasts.js fehlt.</p></div>`;
+      return;
+    }
+    const ui = state.podcastUi;
+    view.innerHTML = `
+      <div class="page podcasts-page">
+        <div class="page-head">
+          <div>
+            <div class="eyebrow">${t('podcasts.eyebrow')}</div>
+            <h2>${t('podcasts.title')}</h2>
+            <p>${t('podcasts.intro')}</p>
+          </div>
+          <div class="page-actions">
+            <div class="radio-search pod-search">
+              <input id="podcast-search-input" type="search" placeholder="${esc(t('podcasts.searchPlaceholder'))}"
+                autocomplete="off" spellcheck="false" value="${esc(ui.query)}" />
+              <button class="btn primary small" data-pod-act="search">${t('podcasts.search')}</button>
+            </div>
+          </div>
+        </div>
+        <div id="podcast-body"></div>
+      </div>`;
+    renderPodcastBody();
+  }
+
+  function renderPodcastBody() {
+    const host = $('#podcast-body');
+    if (!host) return;
+    const ui = state.podcastUi;
+    if (ui.page) {
+      host.innerHTML = podcastPageHtml();
+      wirePodcastImages(host);
+      return;
+    }
+    const parts = [];
+    if (ui.loading) {
+      parts.push(`<div class="pod-grid">${skeletonCards(6, 'pod-card', 'pod-cover')}</div>`);
+    } else if (ui.searched) {
+      parts.push(`
+        <section class="pod-section">
+          <div class="home-section-head">
+            <div class="home-section-title"><h2>${t('podcasts.results', { query: esc(ui.query) })}</h2></div>
+            <button class="btn ghost small" data-pod-act="clear-search">${t('podcasts.clearSearch')}</button>
+          </div>
+          ${
+            ui.results.length
+              ? `<div class="pod-grid" id="podcast-results">${ui.results.map((show) => podcastCard(show, { subscribe: true, genre: true })).join('')}</div>`
+              : `<div class="panel empty-search"><p>${esc(ui.error || t('podcasts.noResults'))}</p></div>`
+          }
+        </section>`);
+    }
+
+    const progress = POD.inProgress(state.podcasts);
+    if (progress.length) {
+      parts.push(`
+        <section class="pod-section" id="podcast-progress">
+          <div class="home-section-head"><div class="home-section-title"><h2>${t('podcasts.continueTitle')}</h2>
+            <span class="muted small">${t('podcasts.continueSub')}</span></div></div>
+          <div class="song-list">${progress.map((row, index) => episodeRow(row.entry, index, 'podprogress')).join('')}</div>
+        </section>`);
+    }
+
+    const inbox = podcastInboxEntries();
+    if (inbox.length) {
+      parts.push(`
+        <section class="pod-section" id="podcast-inbox">
+          <div class="home-section-head">
+            <div class="home-section-title"><h2>${t('podcasts.newTitle')}</h2><span class="muted small">${t('podcasts.newSub')}</span></div>
+            <button class="btn ghost small" data-pod-act="inbox-clear">${t('podcasts.inboxClear')}</button>
+          </div>
+          <div class="song-list">${inbox.map((entry, index) => episodeRow(entry, index, 'podinbox')).join('')}</div>
+        </section>`);
+    }
+
+    const subs = state.podcasts.subs;
+    const checked = state.podcasts.checkedAt
+      ? t('podcasts.checkedAt', { time: new Date(state.podcasts.checkedAt).toLocaleTimeString(CMI18n.locale(), { hour: '2-digit', minute: '2-digit' }) })
+      : '';
+    parts.push(`
+      <section class="pod-section" id="podcast-subs">
+        <div class="home-section-head">
+          <div class="home-section-title"><h2>${t('podcasts.subsTitle')}</h2>
+            <span class="muted small">${subs.length ? esc(checked || t('podcasts.subsSub', { count: subs.length })) : ''}</span></div>
+          ${
+            subs.length
+              ? `<button class="btn ghost small" data-pod-act="check" ${podcastCheckRunning ? 'disabled' : ''}>${ICONS.refresh} ${t(
+                  podcastCheckRunning ? 'podcasts.checking' : 'podcasts.checkNow'
+                )}</button>`
+              : ''
+          }
+        </div>
+        ${
+          subs.length
+            ? `<div class="pod-grid">${subs.map((sub) => podcastCard(sub)).join('')}</div>`
+            : `<div class="panel pod-empty">
+                <p>${t('podcasts.emptySubs')}</p>
+                <div class="radio-tags">${PODCAST_TOPICS.map(
+                  (topic) => `<button class="radio-tag" data-pod-topic="${esc(t(`podcasts.topic.${topic}`))}">${esc(t(`podcasts.topic.${topic}`))}</button>`
+                ).join('')}</div>
+              </div>`
+        }
+        <p class="muted small pod-legal">${t('podcasts.legal')}</p>
+      </section>`);
+    host.innerHTML = parts.join('');
+    wirePodcastImages(host);
+  }
+
+  function podcastPageHtml() {
+    const page = state.podcastUi.page;
+    const back = `<button class="btn ghost small pod-back" data-pod-act="back">← ${t('podcasts.title')}</button>`;
+    if (page.loading && !page.data) {
+      return `${back}<div class="pod-head skeleton-head"><div class="pod-head-cover skeleton"></div><div class="pod-head-info"><h2>${esc(
+        page.title || t('podcasts.loading')
+      )}</h2><p class="muted">${t('podcasts.loading')}</p></div></div>`;
+    }
+    if (!page.data || !page.data.ok) {
+      const web = page.data && page.data.web;
+      return `${back}
+        <div class="panel empty-search pod-error">
+          <h3>${esc(page.title || t('podcasts.feedProblem'))}</h3>
+          <p>${esc(podcastErrorText(page.data))}</p>
+          ${web ? `<p class="muted small">${t('podcasts.webHint')}</p>` : ''}
+          <div class="row">
+            <button class="btn ghost small" data-pod-act="reload">${t('home.retry')}</button>
+            ${POD.isSubscribed(state.podcasts, page.feedUrl) ? `<button class="btn ghost small" data-pod-act="toggle-sub">${t('podcasts.unsubscribe')}</button>` : ''}
+          </div>
+        </div>`;
+    }
+    const show = podcastShow(page.data, page.feedUrl);
+    const sub = POD.isSubscribed(state.podcasts, page.feedUrl);
+    const all = page.data.episodes;
+    const unplayed = all.filter((episode) => !POD.isPlayed(state.podcasts, episode.id)).length;
+    const shown = pageEpisodes();
+    const sort = state.podcasts.sort;
+    const sortChip = (id) =>
+      `<button class="radio-tag ${sort === id ? 'active' : ''}" data-pod-sort="${id}">${t(`podcasts.sort.${id}`)}</button>`;
+    return `${back}
+      <div class="pod-head">
+        <div class="pod-head-cover">${
+          show.artwork ? `<img src="${esc(show.artwork)}" alt="" draggable="false" />` : `<span class="pod-fallback">${PODCAST_ICON}</span>`
+        }</div>
+        <div class="pod-head-info">
+          <div class="eyebrow">${t('podcasts.eyebrow')}</div>
+          <h2 id="podcast-page-title">${esc(show.title)}</h2>
+          ${show.author ? `<div class="pod-author">${esc(show.author)}</div>` : ''}
+          ${show.description ? `<p class="pod-about" data-pod-act="more" title="${esc(t('podcasts.moreText'))}">${esc(show.description)}</p>` : ''}
+          <div class="row pod-head-actions">
+            <button class="btn ${sub ? 'ghost' : 'primary'} small" id="podcast-sub-btn" data-pod-act="toggle-sub">${esc(
+              sub ? t('podcasts.subscribed') : t('podcasts.subscribe')
+            )}</button>
+            <button class="btn ghost small" data-pod-act="play-newest">${ICONS.play} ${t('podcasts.playNewest')}</button>
+            <button class="btn ghost small" data-pod-act="reload" title="${esc(t('podcasts.reloadTitle'))}">${ICONS.refresh}</button>
+            ${show.link ? `<button class="btn ghost small" data-pod-act="website">↗ ${t('podcasts.website')}</button>` : ''}
+          </div>
+        </div>
+      </div>
+      <div class="pod-tools">
+        <div class="radio-tags">${POD.SORTS.map(sortChip).join('')}</div>
+        <input id="podcast-filter" type="search" placeholder="${esc(t('podcasts.filterPlaceholder'))}" value="${esc(
+          state.podcastUi.filter
+        )}" autocomplete="off" spellcheck="false" />
+        <span class="muted small" id="podcast-count-label">${esc(
+          t('podcasts.episodeCount', { count: all.length, unplayed })
+        )}</span>
+      </div>
+      <div class="song-list" id="podcast-episodes">${podcastEpisodeRows(shown, show)}</div>`;
+  }
+
+  function podcastEpisodeRows(shown, show) {
+    if (!shown.length) return `<p class="muted pod-none">${t('podcasts.noEpisodes')}</p>`;
+    return shown.map((episode, index) => episodeRow(POD.episodeEntry(episode, show), index, 'podcast', episode)).join('');
+  }
+
+  function updatePodcastRows() {
+    const host = $('#podcast-episodes');
+    const page = state.podcastUi.page;
+    if (!host || !page || !page.data || !page.data.ok) return;
+    host.innerHTML = podcastEpisodeRows(pageEpisodes(), podcastShow(page.data, page.feedUrl));
+  }
+
+  function wirePodcastImages(host) {
+    host.querySelectorAll('.pod-cover img, .pod-head-cover img').forEach((image) => {
+      image.addEventListener('error', () => image.remove(), { once: true });
+    });
+  }
+
+  function refreshPodcastViews() {
+    updatePodcastCount();
+    renderHomePodcasts();
+    if (state.view !== 'podcasts') return;
+    if (state.podcastUi.page) {
+      const scroller = $('#content');
+      const top = scroller ? scroller.scrollTop : 0;
+      renderPodcastBody();
+      if (scroller) scroller.scrollTop = top;
+    } else renderPodcastBody();
+  }
+
+  /* --- Search, page, subscriptions ---------------------------------- */
+
+  async function searchPodcasts(query) {
+    const ui = state.podcastUi;
+    const text = String(query || '').trim().slice(0, 100);
+    ui.query = text;
+    if (!text) {
+      Object.assign(ui, { searched: false, results: [], error: '', loading: false });
+      renderPodcastBody();
+      return;
+    }
+    // A pasted feed address opens the feed directly.
+    if (/^https?:\/\//i.test(text)) {
+      openPodcast({ feedUrl: text });
+      return;
+    }
+    const id = ++podcastSearchId;
+    Object.assign(ui, { loading: true, searched: true, error: '', page: null });
+    renderPodcastBody();
+    const answer = podcastSearchStub
+      ? await podcastSearchStub(text)
+      : bridge.podcastSearch
+        ? await Promise.resolve(bridge.podcastSearch(text, podcastCountry())).catch((error) => ({ results: [], error: error.message }))
+        : { results: [], error: t('podcasts.err.netz') };
+    if (id !== podcastSearchId) return;
+    Object.assign(ui, {
+      loading: false,
+      results: Array.isArray(answer && answer.results) ? answer.results : [],
+      error: (answer && answer.error) || '',
+    });
+    renderPodcastBody();
+  }
+
+  async function openPodcast(show, options = {}) {
+    if (!POD || !show || !show.feedUrl) return;
+    const feedUrl = POD.feedUrlOk(show.feedUrl, { allowPrivate: Boolean(state.info && state.info.smoke) }) || '';
+    if (!feedUrl) {
+      toast(t('podcasts.err.adresse'));
+      return;
+    }
+    const id = ++podcastPageId;
+    state.podcastUi.page = { feedUrl, title: show.title || '', loading: true, data: null };
+    state.podcastUi.filter = '';
+    if (state.view !== 'podcasts') showView('podcasts');
+    else renderPodcastBody();
+    const content = $('#content');
+    if (content) content.scrollTop = 0;
+    const data = await podcastFeed(feedUrl, { force: Boolean(options.force) });
+    if (id !== podcastPageId || !state.podcastUi.page) return;
+    state.podcastUi.page = { feedUrl, title: show.title || (data.podcast && data.podcast.title) || '', loading: false, data };
+    // An open page doubles as a check of a subscribed feed.
+    if (data.ok && POD.isSubscribed(state.podcasts, feedUrl)) {
+      const out = POD.applyCheck(state.podcasts, feedUrl, data, Date.now());
+      state.podcasts = out.state;
+      persistPodcasts();
+      updatePodcastCount();
+      renderHomePodcasts();
+    }
+    if (state.view === 'podcasts') renderPodcastBody();
+  }
+
+  function closePodcastPage() {
+    podcastPageId += 1;
+    state.podcastUi.page = null;
+    renderPodcastBody();
+  }
+
+  function subscribePodcast(feedUrl, podcast, episodes) {
+    if (POD.isSubscribed(state.podcasts, feedUrl)) return false;
+    state.podcasts = POD.subscribe(state.podcasts, Object.assign({}, podcast, { feedUrl }), episodes || [], Date.now());
+    persistPodcasts();
+    toast(t('podcasts.subscribedToast', { title: (podcast && podcast.title) || 'Podcast' }));
+    refreshPodcastViews();
+    return true;
+  }
+
+  async function togglePodcastSub(feedUrl, fallback) {
+    if (!feedUrl) return;
+    if (POD.isSubscribed(state.podcasts, feedUrl)) {
+      const sub = POD.findSub(state.podcasts, feedUrl);
+      const ok = await askConfirm({
+        title: t('podcasts.unsubscribeTitle'),
+        text: t('podcasts.unsubscribeText', { title: (sub && sub.title) || 'Podcast' }),
+        confirm: t('podcasts.unsubscribe'),
+        danger: true,
+      });
+      if (!ok) return;
+      state.podcasts = POD.unsubscribe(state.podcasts, feedUrl);
+      persistPodcasts();
+      toast(t('podcasts.unsubscribedToast'));
+      refreshPodcastViews();
+      return;
+    }
+    // Subscribing needs the current episodes – what is there now is not "new".
+    const data = await podcastFeed(feedUrl);
+    if (!data.ok) {
+      toast(podcastErrorText(data));
+      return;
+    }
+    subscribePodcast(feedUrl, podcastShow(data, feedUrl), data.episodes);
+    if (fallback && fallback.title && !data.podcast.title) data.podcast.title = fallback.title;
+  }
+
+  function playPodcastNewest() {
+    const page = state.podcastUi.page;
+    if (!page || !page.data || !page.data.ok) return;
+    const newest = POD.sortEpisodes(page.data.episodes, 'newest')[0];
+    if (newest) playEpisode(POD.episodeEntry(newest, podcastShow(page.data, page.feedUrl)));
+  }
+
+  function setPodcastSort(sort) {
+    if (!POD.SORTS.includes(sort)) return;
+    state.podcasts.sort = sort;
+    persistPodcasts();
+    $$('#podcast-body [data-pod-sort]').forEach((chip) => chip.classList.toggle('active', chip.dataset.podSort === sort));
+    updatePodcastRows();
+  }
+
+  function togglePlayed(entry) {
+    if (!entry) return;
+    const played = !POD.isPlayed(state.podcasts, entry.id);
+    state.podcasts = POD.markPlayed(state.podcasts, entry, played, Date.now());
+    persistPodcasts();
+    if (state.podcastUi.page) {
+      const count = $('#podcast-count-label');
+      const all = state.podcastUi.page.data && state.podcastUi.page.data.ok ? state.podcastUi.page.data.episodes : [];
+      if (count) {
+        count.textContent = t('podcasts.episodeCount', {
+          count: all.length,
+          unplayed: all.filter((episode) => !POD.isPlayed(state.podcasts, episode.id)).length,
+        });
+      }
+    }
+    toast(played ? t('podcasts.markedPlayed') : t('podcasts.markedUnplayed'));
+    refreshPodcastViews();
+  }
+
+  /* --- Checking for new episodes ------------------------------------ */
+
+  async function checkPodcasts(options = {}) {
+    if (!POD || !bridge.podcastFeed) return { checked: 0, added: 0 };
+    if (podcastCheckRunning) return podcastCheckRunning;
+    if (!options.force && !POD.checkDue(state.podcasts, Date.now(), { startup: Boolean(options.startup) })) {
+      return { checked: 0, added: 0 };
+    }
+    const feeds = state.podcasts.subs.map((sub) => sub.feedUrl);
+    if (!feeds.length) return { checked: 0, added: 0 };
+    podcastCheckRunning = (async () => {
+      let added = 0;
+      let checked = 0;
+      let next = 0;
+      const worker = async () => {
+        while (next < feeds.length) {
+          const feedUrl = feeds[next];
+          next += 1;
+          const data = await podcastFeed(feedUrl, { force: true });
+          const out = POD.applyCheck(state.podcasts, feedUrl, data.ok ? data : { ok: false, error: podcastErrorText(data) }, Date.now());
+          state.podcasts = out.state;
+          added += out.added.length;
+          checked += 1;
+        }
+      };
+      if (state.view === 'podcasts' && !state.podcastUi.page) renderPodcastBody();
+      await Promise.all(Array.from({ length: Math.min(POD.LIMITS.concurrency, feeds.length) }, worker));
+      state.podcasts.checkedAt = Date.now();
+      state.podcasts = POD.prune(state.podcasts, Date.now());
+      persistPodcasts();
+      return { checked, added };
+    })();
+    try {
+      const result = await podcastCheckRunning;
+      if (result.added && !options.quiet) toast(t('podcasts.foundNew', { count: result.added }));
+      if (!result.added && options.force && !options.quiet) toast(t('podcasts.nothingNew'));
+      return result;
+    } finally {
+      podcastCheckRunning = null;
+      refreshPodcastViews();
+    }
+  }
+
+  function startPodcastChecks() {
+    if (!POD || (state.info && state.info.smoke)) return;
+    setTimeout(() => checkPodcasts({ startup: true, quiet: true }).catch(() => {}), 8000);
+    setInterval(() => checkPodcasts({}).catch(() => {}), 30 * 60 * 1000);
+  }
+
+  /* --- Home: "Neue Folgen" ------------------------------------------ */
+
+  function renderHomePodcasts() {
+    const section = $('#home-podcasts-section');
+    const host = $('#home-podcasts');
+    if (!section || !host || !POD) return;
+    const inbox = podcastInboxEntries();
+    section.hidden = !inbox.length;
+    host.innerHTML = inbox
+      .slice(0, 6)
+      .map((entry, index) => episodeRow(entry, index, 'podinbox'))
+      .join('');
+  }
+
+  /* --- Player rules ---------------------------------------------------- */
+
+  function podcastSpeed() {
+    return POD ? POD.normalizeSpeed(state.podcasts.speed) : 1;
+  }
+
+  // Podcast controls in the player bar; music always plays at 1×.
+  function applyPodcastMode(item = currentItem()) {
+    const on = isPodcast(item);
+    document.documentElement.classList.toggle('podcast-mode', on);
+    ['#btn-pod-back', '#btn-pod-fwd', '#btn-pod-speed'].forEach((selector) => {
+      const button = $(selector);
+      if (button) button.hidden = !on;
+    });
+    const speedButton = $('#btn-pod-speed');
+    if (speedButton && POD) speedButton.textContent = POD.speedLabel(podcastSpeed());
+    const rate = on ? podcastSpeed() : 1;
+    try {
+      audio.defaultPlaybackRate = rate;
+      if (audio.playbackRate !== rate) audio.playbackRate = rate;
+      audio.preservesPitch = true;
+    } catch {
+      /* rate not supported */
+    }
+  }
+
+  function cyclePodcastSpeed() {
+    if (!POD) return;
+    state.podcasts.speed = POD.nextSpeed(state.podcasts.speed);
+    persistPodcasts();
+    applyPodcastMode();
+    toast(t('podcasts.speedToast', { speed: POD.speedLabel(state.podcasts.speed) }));
+  }
+
+  function podcastJump(seconds) {
+    if (!isPodcast(currentItem()) || !audio.getAttribute('src')) return;
+    const length = Number.isFinite(audio.duration) ? audio.duration : Infinity;
+    audio.currentTime = Math.max(0, Math.min(length - 0.5, (audio.currentTime || 0) + seconds));
+    savePodcastNow(true);
+  }
+
+  // Remember where the loaded episode stands (every 5 s, pause, switch, close).
+  function savePodcastNow(force = false) {
+    if (!POD) return;
+    const item = currentItem();
+    if (!isPodcast(item) || item.id !== podcastSrcId || !audio.getAttribute('src')) return;
+    if (!force && audio.paused) return;
+    const duration = Number.isFinite(audio.duration) ? audio.duration : Number(item.duration) || 0;
+    const wasPlayed = POD.isPlayed(state.podcasts, item.id);
+    state.podcasts = POD.remember(state.podcasts, item, audio.currentTime || 0, duration, Date.now());
+    podcastSaveAt = Date.now();
+    persistPodcasts();
+    const nowPlayed = POD.isPlayed(state.podcasts, item.id);
+    if (nowPlayed !== wasPlayed) {
+      state.podcasts = POD.prune(state.podcasts, Date.now());
+      persistPodcasts();
+      refreshPodcastViews();
+      return;
+    }
+    const bar = document.querySelector(`[data-pod-bar="${CSS.escape(item.id)}"] i`);
+    if (bar) bar.style.width = `${POD.progressOf(state.podcasts, item.id).percent}%`;
+  }
+
+  function onPodcastLoaded(item) {
+    if (!POD || !isPodcast(item)) return;
+    applyPodcastMode(item);
+    if (podcastResumeFor !== item.id) return;
+    podcastResumeFor = '';
+    const point = POD.resumePoint(state.podcasts, item.id, audio.duration);
+    if (point > 0 && (!Number.isFinite(audio.duration) || point < audio.duration - 1)) {
+      audio.currentTime = point;
+      toast(t('podcasts.continued', { time: fmtTime(point) }));
+    }
+  }
+
+  // Plays one episode on its own; what follows is decided at its end.
+  function playEpisode(entry) {
+    if (!isPodcast(entry)) return;
+    const pending = state.queue.items.length ? pendingQueued() : [];
+    const items = [queueCopy(entry)].concat(pending);
+    state.queue = queueSlice.replace(items, 0, 'podcast', { shuffleBase: null });
+    playFromQueue(0);
+  }
+
+  // After an episode (or "next" on the last one): the next newer, unplayed
+  // episode of the same podcast – or stop. Never music.
+  async function continuePodcast(item, options = {}) {
+    if (!POD || !isPodcast(item)) return false;
+    const queue = state.queue;
+    const at = queue.index;
+    const token = playToken;
+    if (state.podcasts.autoNext === false && !options.manual) {
+      toast(t('podcasts.stopped'));
+      return false;
+    }
+    const data = item.feedUrl ? await podcastFeed(item.feedUrl) : { ok: false };
+    if (state.queue !== queue || queue.index !== at || token !== playToken) return false;
+    const next = data.ok ? POD.nextEpisode(data.episodes, item, state.podcasts) : null;
+    if (!next) {
+      toast(options.manual ? t('podcasts.noNext') : t('podcasts.stopped'));
+      return false;
+    }
+    const entry = POD.episodeEntry(next, podcastShow(data, item.feedUrl));
+    queueSlice.insert(at + 1, [queueCopy(entry)]);
+    toast(t('podcasts.nextEpisode', { title: entry.title }));
+    playFromQueue(at + 1);
+    return true;
+  }
+
+  function onPodcastEnded(item) {
+    savePodcastNow(true);
+    state.podcasts = POD.markPlayed(state.podcasts, item, true, Date.now());
+    state.podcasts = POD.prune(state.podcasts, Date.now());
+    persistPodcasts();
+    refreshPodcastViews();
+    const { items, index } = state.queue;
+    // Titles the user queued after the episode still play (not autoplay).
+    if (index < items.length - 1) {
+      playFromQueue(index + 1);
+      return;
+    }
+    continuePodcast(item);
+  }
+
+  function wirePodcasts() {
+    const view = $('#view-podcasts');
+    if (!view || !POD) return;
+    view.addEventListener('click', (event) => {
+      const action = event.target.closest('[data-pod-act]');
+      const topic = event.target.closest('[data-pod-topic]');
+      const sort = event.target.closest('[data-pod-sort]');
+      const sub = event.target.closest('[data-pod-sub]');
+      const open = event.target.closest('[data-pod-open]');
+      if (topic) {
+        const input = $('#podcast-search-input');
+        if (input) input.value = topic.dataset.podTopic;
+        searchPodcasts(topic.dataset.podTopic);
+        return;
+      }
+      if (sort) {
+        setPodcastSort(sort.dataset.podSort);
+        return;
+      }
+      if (sub) {
+        event.stopPropagation();
+        const show = state.podcastUi.results.find((item) => item.feedUrl === sub.dataset.podSub);
+        togglePodcastSub(sub.dataset.podSub, show);
+        return;
+      }
+      if (action) {
+        const act = action.dataset.podAct;
+        const row = action.closest('[data-list][data-index]');
+        if (row) event.stopPropagation();
+        const entry = row ? entryAt(row.dataset.list, Number(row.dataset.index)) : null;
+        switch (act) {
+          case 'search': {
+            const input = $('#podcast-search-input');
+            searchPodcasts(input ? input.value : '');
+            return;
+          }
+          case 'clear-search':
+            podcastSearchId += 1;
+            Object.assign(state.podcastUi, { query: '', results: [], searched: false, loading: false, error: '' });
+            renderPodcasts();
+            return;
+          case 'back':
+            closePodcastPage();
+            return;
+          case 'toggle-sub':
+            if (state.podcastUi.page) togglePodcastSub(state.podcastUi.page.feedUrl);
+            return;
+          case 'play-newest':
+            playPodcastNewest();
+            return;
+          case 'reload':
+            if (state.podcastUi.page) openPodcast({ feedUrl: state.podcastUi.page.feedUrl, title: state.podcastUi.page.title }, { force: true });
+            return;
+          case 'website': {
+            const page = state.podcastUi.page;
+            const link = page && page.data && page.data.podcast && page.data.podcast.link;
+            if (link) bridge.openExternal(link);
+            return;
+          }
+          case 'check':
+            checkPodcasts({ force: true });
+            refreshPodcastViews();
+            return;
+          case 'inbox-clear':
+            state.podcasts = POD.dismissInbox(state.podcasts);
+            persistPodcasts();
+            refreshPodcastViews();
+            return;
+          case 'more':
+            action.classList.toggle('open');
+            return;
+          case 'played':
+            togglePlayed(entry);
+            return;
+          case 'open':
+            if (entry && entry.feedUrl) openPodcast({ feedUrl: entry.feedUrl, title: entry.artist });
+            return;
+          default:
+            return;
+        }
+      }
+      if (open && !event.target.closest('[data-list][data-index]')) {
+        const feedUrl = open.dataset.podOpen;
+        const show =
+          state.podcastUi.results.find((item) => item.feedUrl === feedUrl) || POD.findSub(state.podcasts, feedUrl) || { feedUrl };
+        openPodcast(show);
+      }
+    });
+    view.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && event.target.id === 'podcast-search-input') {
+        searchPodcasts(event.target.value);
+        return;
+      }
+      if (event.key === 'Enter' && event.target.closest && event.target.closest('[data-pod-open]') && !event.target.closest('[data-list]')) {
+        const feedUrl = event.target.closest('[data-pod-open]').dataset.podOpen;
+        openPodcast(POD.findSub(state.podcasts, feedUrl) || state.podcastUi.results.find((item) => item.feedUrl === feedUrl) || { feedUrl });
+      }
+    });
+    view.addEventListener('input', (event) => {
+      if (event.target.id !== 'podcast-filter') return;
+      state.podcastUi.filter = event.target.value.slice(0, 80);
+      updatePodcastRows();
+    });
+    // "Neue Folgen" on the home page: same row actions.
+    const home = $('#view-home');
+    if (home) {
+      home.addEventListener('click', (event) => {
+        const action = event.target.closest('#home-podcasts-section [data-pod-act]');
+        if (action) {
+          const row = action.closest('[data-list][data-index]');
+          if (row) event.stopPropagation();
+          const entry = row ? entryAt(row.dataset.list, Number(row.dataset.index)) : null;
+          if (action.dataset.podAct === 'played') togglePlayed(entry);
+          else if (action.dataset.podAct === 'open' && entry) openPodcast({ feedUrl: entry.feedUrl, title: entry.artist });
+          else if (action.dataset.podAct === 'more') action.classList.toggle('open');
+          return;
+        }
+        if (event.target.closest('[data-home-action="podcasts"]')) showView('podcasts');
+      });
+    }
+    const back = $('#btn-pod-back');
+    const fwd = $('#btn-pod-fwd');
+    const speed = $('#btn-pod-speed');
+    if (back) back.addEventListener('click', () => podcastJump(-15));
+    if (fwd) fwd.addEventListener('click', () => podcastJump(30));
+    if (speed) speed.addEventListener('click', cyclePodcastSpeed);
+    audio.addEventListener('timeupdate', () => {
+      if (!isPodcast(currentItem()) || audio.paused || Date.now() - podcastSaveAt < 5000) return;
+      savePodcastNow();
+    });
+    audio.addEventListener('pause', () => savePodcastNow(true));
+    audio.addEventListener('seeked', () => {
+      if (isPodcast(currentItem())) savePodcastNow(true);
+    });
+    window.addEventListener('beforeunload', () => savePodcastNow(true));
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) savePodcastNow(true);
+    });
+    updatePodcastCount();
+    startPodcastChecks();
   }
 
   /* ---------------------------------------------------------------- *
@@ -6982,6 +7871,12 @@
       return { url: item.url, mode: item.kind };
     }
 
+    // Podcast episodes stream their enclosure URL directly – never resolved as
+    // a music preview, never downloaded.
+    if (item.kind === 'podcast') {
+      return { url: item.url, mode: 'podcast' };
+    }
+
     if (item.kind === 'plugin') {
       // In a room with "only previews" the host deliberately uses the catalogue
       // preview, so guests without a plugin hear the same thing.
@@ -7192,6 +8087,11 @@
     audio.src = source.url;
     // Only local files can continue where they stopped (core/resume.js).
     resumeFor = source.mode === 'local' ? item.id : null;
+    // Podcasts: remember which episode is loaded, resume its saved spot and
+    // show the episode controls (speed, back 15 s, ahead 30 s).
+    podcastSrcId = isPodcast(item) ? item.id : '';
+    podcastResumeFor = isPodcast(item) ? item.id : '';
+    applyPodcastMode(item);
     audio.play().catch((error) => {
       if (error && (error.name === 'AbortError' || error.name === 'NotSupportedError')) return;
       toast(t('status.cannotPlay', { error: error.message }));
@@ -7987,6 +8887,12 @@
         toast(t('sleep.stopped'));
         return;
       }
+      // Podcasts: mark the episode as played and follow with the next episode of
+      // the same podcast (or stop) – never music autoplay, never a crossfade.
+      if (isPodcast(endedItem)) {
+        onPodcastEnded(endedItem);
+        return;
+      }
       // "Gemeinsam hören": the host decides what comes next.
       if (roomHolds()) return;
       if (state.playback.repeat === 'one') {
@@ -8011,6 +8917,8 @@
     audio.addEventListener('loadedmetadata', () => {
       pushPresence();
       const item = currentItem();
+      // Podcasts: resume where the episode was stopped and enable episode controls.
+      onPodcastLoaded(item);
       // "Continue listening": jump to the saved spot once per title.
       if (RESUME && resumeFor && item && item.id === resumeFor) {
         const point = RESUME.pointFor(state.resume, item, audio.duration);
@@ -8152,6 +9060,14 @@
    * ---------------------------------------------------------------- */
 
   const WHATS_NEW = {
+    '2.9.0': [
+      'Freunde neu gestaltet: großer Kopfbereich mit deinen Zahlen, eine Reihe „Gerade da“ mit allen, die online sind oder hören, Freunde als Kacheln und Einladen, Gemeinsam hören und Gruppen rechts daneben.',
+      'Das Freunde-Symbol oben öffnet jetzt ein Menü: Anfragen annehmen, sehen, wer gerade was hört (ein Klick = mithören), wer online ist, und deine Online-Sichtbarkeit umschalten.',
+      'Kommt ein Freund online, erscheint jedes Mal eine kleine, stille Karte oben rechts. Ein Klick darauf öffnet das Freunde-Menü.',
+      '„Dein Jahr 2026“ – ein Jahresrückblick im Stil von Spotify Wrapped: Bis zum 31. Dezember öffnen eine Karte auf der Startseite und ein Knopf im Rückblick eine animierte Vollbild-Story mit deinen Hörminuten, Top-Artists, Top-Songs, stärkstem Monat und Lieblingsquelle. Die Top-Song-Folien spielen die 30-Sekunden-Vorschauen deiner eigenen Titel (nur gestreamt), sonst läuft selbst erzeugte Musik – mit Ton-Knopf, Tippen, Pfeiltasten, Pause (Leertaste) und Esc. Am Ende speicherst oder kopierst du eine Teilen-Karte als PNG. Alles nur aus lokalen Daten, nichts verlässt das Gerät.',
+      'Podcasts: Suche nach öffentlichen Podcasts (iTunes), öffne ihre Folgen aus dem RSS-Feed, abonniere sie und streame Folgen direkt im Player – nie heruntergeladen. Folgen merken sich die letzte Stelle (Weiterhören), lassen sich als gehört markieren und mit 0,75–2× Tempo sowie 15 Sekunden zurück / 30 Sekunden vor hören. Nach einer Folge kommt die nächste desselben Podcasts (oder Stopp) – kein Musik-Autoplay, kein Crossfade, und Podcasts zählen nicht in Statistik, Mixes und Geschmack. Neue Folgen deiner Abos erscheinen auf der Startseite.',
+      'Mehr Auswahl im Cutter-Modus: Neue Kategorien (Intro/Outro, Vlog, Lo-Fi, Trailer & Epic, Comedy, Horror, Natur, Spannung, UI-Sounds …) und zwei zusätzliche Quellen ohne Konto – Wikimedia Commons und das Internet Archive – neben Openverse. Damit liefert der Cutter auch dann Treffer, wenn Openverse gerade blockiert ist. Dazu „Mehr laden“, eine Suche über alle Quellen und Filter nach Länge, Lizenz und Quelle. Die Lizenz wird weiterhin je Datei geprüft (nur CC0, CC BY und Public Domain – NC, ND, SA und unklare Lizenzen fliegen raus), Downloads bleiben „Nur Cutting“ mit Credit-Datei.',
+    ],
     '2.8.0': [
       'Alben & Soundtracks in der Suche: Neben den Einzeltiteln gibt es Album-Karten aus Apple Music und Deezer mit Cover, Artist und Titelzahl. Ein Klick öffnet die Titelliste – alle abspielen, zur Warteschlange oder als Playlist speichern. Bei „OST“, „Soundtrack“, „Original Score“ oder „Game Music“ stehen die Alben ganz oben.',
       'Ganzes OST als ein Video? Plugin-Treffer über 20 Minuten bekommen den Knopf „Titelliste suchen“, der das passende Album mit einzelnen Titeln öffnet. Lange Alben (über 25 Titel) sind jetzt auch auf Künstlerseiten vollständig.',
@@ -8482,6 +9398,14 @@
   // part of the app (2.0.0). Older entries fall back to German – they describe
   // versions that only ever existed in German.
   const WHATS_NEW_EN = {
+    '2.9.0': [
+      'Friends redesigned: a big header with your numbers, an “Around right now” row with everyone who is online or listening, friends as tiles, and inviting, listening together and groups right next to them.',
+      'The friends icon at the top now opens a menu: accept requests, see who is listening to what (one click = listen along), who is online, and switch your own online visibility.',
+      'When a friend comes online, a small, silent card appears at the top right every time. Clicking it opens the friends menu.',
+      '“Your 2026” – a year in review in the style of Spotify Wrapped: until 31 December a card on the home page and a button in the recap open an animated full-screen story with your minutes, top artists, top songs, strongest month and favourite source. The top-song slides play the 30-second previews of your own tracks (streamed only), otherwise self-generated music plays – with a sound button, tapping, arrow keys, pause (Space) and Esc. At the end you save or copy a share card as a PNG. Everything only from local data, nothing leaves the device.',
+      'Podcasts: search public podcasts (iTunes), open their episodes from the RSS feed, subscribe and stream episodes right in the player – never downloaded. Episodes remember where you stopped (continue listening), can be marked as played and played at 0.75–2× speed with 15 seconds back / 30 seconds ahead. After an episode comes the next one of the same podcast (or a stop) – no music autoplay, no crossfade, and podcasts don’t count in statistics, mixes or taste. New episodes from your subscriptions appear on the home page.',
+      'More choice in the cutter mode: new categories (intro/outro, vlog, lo-fi, trailer & epic, comedy, horror, nature, suspense, UI sounds …) and two extra no-account sources – Wikimedia Commons and the Internet Archive – alongside Openverse. The cutter now keeps delivering results even when Openverse is blocked. Plus “Load more”, one search across all sources and filters by length, licence and source. The licence is still checked per file (only CC0, CC BY and public domain – NC, ND, SA and unclear licences are dropped), and downloads stay “Cutting only” with a credit file.',
+    ],
     '2.8.0': [
       'Albums & soundtracks in the search: next to the single tracks you get album cards from Apple Music and Deezer with cover, artist and track count. One click opens the track list – play all, add to the queue or save as a playlist. For “OST”, “Soundtrack”, “Original Score” or “Game Music” the albums come first.',
       'The whole OST as one video? Plugin hits longer than 20 minutes get a “Find track list” button that opens the matching album with single tracks. Long albums (more than 25 tracks) are now complete on artist pages too.',
@@ -12674,7 +13598,10 @@
       socialNote(newReqs.length === 1 ? `Neue Freundschaftsanfrage von ${SOC.display(newReqs[0].from)}` : `${newReqs.length} neue Freundschaftsanfragen`);
     }
     if (notices.ids.length && socialLocal.onlineToasts) {
-      socialNote(SOC.onlineText(notices.ids.map((id) => clean.friends.find((friend) => friend.id === id)).filter(Boolean)));
+      // A small, silent card at the top right – every time a friend comes online.
+      const people = notices.ids.map((id) => clean.friends.find((friend) => friend.id === id)).filter(Boolean);
+      socialNote(SOC.onlineText(people), { quiet: true });
+      if (!(state.info && state.info.smoke)) presenceToast(people);
     }
     // S2: groups (an older server without groups simply answers 404 – nothing breaks).
     if (options.groups !== false) await refreshGroups(clean.me ? clean.me.id : '');
@@ -12693,15 +13620,16 @@
     updateFriendsCount();
     if (state.view === 'friends') renderFriends();
     renderHomeFriends();
+    if (friendsMenuOpen) renderFriendsMenu();
     return clean;
   }
 
   // Friend requests and "ist jetzt online": a toast – except in the smoke test,
   // which only reads socialRt.notes.
-  function socialNote(text) {
+  function socialNote(text, options = {}) {
     if (!text) return;
     socialRt.notes = socialRt.notes.concat(text).slice(-10);
-    if (!(state.info && state.info.smoke)) toast(text);
+    if (!options.quiet && !(state.info && state.info.smoke)) toast(text);
   }
 
   // S2: GET /v1/groups – called from refreshFriends (and, rarely, on its own).
@@ -13395,8 +14323,20 @@
   }
 
   function socialAvatar(person, status) {
-    const letters = String((person && person.name) || '?').split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]).join('').toUpperCase() || '?';
-    return `<span class="social-avatar" aria-hidden="true">${esc(letters)}${status ? `<i class="social-dot ${status}"></i>` : ''}</span>`;
+    const name = String((person && person.name) || '?');
+    const letters = name.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]).join('').toUpperCase() || '?';
+    // Every person keeps one colour: a fixed mix of the two theme accents.
+    let hash = 0;
+    for (const char of name) hash = (hash * 31 + char.codePointAt(0)) >>> 0;
+    const mix = 20 + (hash % 7) * 11;
+    return `<span class="social-avatar" style="--av-mix:${mix}%" aria-hidden="true">${esc(letters)}${status ? `<i class="social-dot ${status}"></i>` : ''}</span>`;
+  }
+
+  function friendStatusText(friend, status) {
+    if (status === 'listening' && friend.activity && friend.activity.ref) {
+      return t('soc.statusListeningTo', { title: friend.activity.ref.title });
+    }
+    return status === 'online' ? t('soc.statusOnline') : t('soc.statusOffline');
   }
 
   function socialCoverHtml(ref) {
@@ -13519,6 +14459,139 @@
           </div>
         </div>
       </article>`;
+  }
+
+  /* --- Friends menu at the top bar + "ist jetzt online" cards ------------- */
+  let friendsMenuOpen = false;
+
+  function friendsMenuHtml() {
+    const head = (extra = '') => `<div class="fm-head"><strong>${t('soc.title')}</strong>${extra}</div>`;
+    if (!socialAvailable()) return `${head()}<p class="fm-note">${t('soc.onlyDesktop')}</p>`;
+    if (!socialLocal.enabled || !(socialRt.info && socialRt.info.server)) {
+      return `${head()}<div class="fm-empty"><span class="fm-empty-ic" aria-hidden="true">👋</span><p>${t('soc.menu.off')}</p></div>
+        <div class="fm-foot"><button class="btn primary small" data-social="menu-all">${t('soc.menu.enable')}</button></div>`;
+    }
+    const now = Date.now();
+    const statusOf = (friend) => SOC.friendStatus(friend, now, socialRt.skew);
+    const sorted = SOC.sortFriends(socialRt.friends, now, socialRt.skew);
+    const live = sorted.filter((friend) => statusOf(friend) === 'listening');
+    const online = sorted.filter((friend) => statusOf(friend) === 'online');
+    const me = socialRt.me;
+    const section = (title, count, rows) => (rows
+      ? `<div class="fm-sec"><div class="fm-sec-title">${title} <span>${count}</span></div><ul class="fm-list">${rows}</ul></div>`
+      : '');
+    const requests = socialRt.requests.slice(0, 3).map((request) => `<li class="fm-row">
+        ${socialAvatar(request.from)}
+        <span class="fm-text"><strong>${esc(request.from.name)}</strong><small>${t('soc.wantsFriend')}</small></span>
+        <span class="fm-actions">
+          <button class="fm-btn ok" data-social="accept" data-id="${esc(request.from.id)}" title="${esc(t('soc.accept'))}" aria-label="${esc(t('soc.accept'))}">✓</button>
+          <button class="fm-btn" data-social="decline" data-id="${esc(request.from.id)}" title="${esc(t('soc.decline'))}" aria-label="${esc(t('soc.decline'))}">✕</button>
+        </span>
+      </li>`).join('');
+    const listening = live.slice(0, 5).map((friend) => {
+      const ref = friend.activity.ref;
+      return `<li><button class="fm-row fm-listen" data-social="play" data-id="${esc(friend.id)}" title="${esc(t('soc.listenAlongAction', { title: ref.title }))}">
+          ${socialCoverHtml(ref)}
+          <span class="fm-text"><strong>${esc(friend.name)}${friend.activity.playing ? SOCIAL_EQ : ''}</strong><small>${esc(ref.title)}${ref.artist ? ` – ${esc(ref.artist)}` : ''}</small></span>
+          <span class="fm-go" aria-hidden="true">${ICONS.play || '▶'}</span>
+        </button></li>`;
+    }).join('');
+    const onlineRows = online.slice(0, 8).map((friend) => `<li class="fm-row">
+        ${socialAvatar(friend, 'online')}
+        <span class="fm-text"><strong>${esc(friend.name)}</strong><small>${t('soc.statusOnline')}</small></span>
+      </li>`).join('');
+    const empty = !requests && !listening && !onlineRows
+      ? `<div class="fm-empty"><span class="fm-empty-ic" aria-hidden="true">🌙</span><p>${t('soc.menu.nobody')}</p></div>`
+      : '';
+    const meRow = me
+      ? `<div class="fm-me">${socialAvatar(me, socialLocal.showOnline ? 'online' : '')}<span class="fm-text"><strong>${esc(me.name)}</strong><small>${
+          socialLocal.showOnline ? t('soc.onlineVisible') : t('soc.onlineHidden')
+        }</small></span>${
+          socialRt.features.presence
+            ? `<button class="fm-switch${socialLocal.showOnline ? ' on' : ''}" data-social="toggle-online" role="switch" aria-checked="${socialLocal.showOnline}" title="${esc(t('soc.showOnlineTitle'))}" aria-label="${esc(t('soc.showOnlineTitle'))}"><i></i></button>`
+            : ''
+        }</div>`
+      : '';
+    return `${head(`<button class="link-btn" data-social="menu-all">${t('soc.allFriends')}</button>`)}
+      ${meRow}
+      ${section(t('soc.requests'), socialRt.requests.length, requests)}
+      ${section(t('soc.listening'), live.length, listening)}
+      ${section(t('soc.menu.online'), online.length, onlineRows)}
+      ${empty}
+      <div class="fm-foot">
+        <button class="btn primary small" data-social="menu-invite">${t('soc.invite')}</button>
+        ${roomAvailable() && roomRt.supported ? `<button class="btn ghost small" data-social="menu-room">${t('soc.roomTitle')}</button>` : ''}
+      </div>`;
+  }
+
+  function renderFriendsMenu() {
+    const host = $('#friends-menu');
+    if (!host || !friendsMenuOpen) return;
+    host.innerHTML = friendsMenuHtml();
+    const button = $('#btn-top-friends');
+    const rect = button && !button.hidden ? button.getBoundingClientRect() : null;
+    host.style.top = `${Math.round(rect ? rect.bottom + 8 : 64)}px`;
+    host.style.right = `${Math.round(rect ? Math.max(12, window.innerWidth - rect.right - 6) : 16)}px`;
+  }
+
+  function openFriendsMenu() {
+    const host = $('#friends-menu');
+    if (!host) return;
+    friendsMenuOpen = true;
+    host.hidden = false;
+    renderFriendsMenu();
+    const button = $('#btn-top-friends');
+    if (button) button.setAttribute('aria-expanded', 'true');
+    // Fresh enough? Otherwise ask the server once (quietly) and draw again.
+    if (socialLocal.enabled && Date.now() - (socialRt.loaded || 0) > 15000) refreshFriends({ quiet: true, groups: false });
+    else if (!socialRt.info) refreshSocialInfo().then(() => renderFriendsMenu());
+  }
+
+  function closeFriendsMenu() {
+    if (!friendsMenuOpen) return;
+    friendsMenuOpen = false;
+    const host = $('#friends-menu');
+    if (host) host.hidden = true;
+    const button = $('#btn-top-friends');
+    if (button) button.setAttribute('aria-expanded', 'false');
+  }
+
+  function toggleFriendsMenu() {
+    if (friendsMenuOpen) closeFriendsMenu();
+    else openFriendsMenu();
+  }
+
+  function presenceToast(people) {
+    const list = (Array.isArray(people) ? people : []).filter(Boolean);
+    if (!list.length) return 0;
+    let host = $('#presence-toasts');
+    if (!host) {
+      host = document.createElement('div');
+      host.id = 'presence-toasts';
+      host.className = 'presence-toasts';
+      host.setAttribute('aria-live', 'polite');
+      document.body.appendChild(host);
+    }
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'presence-toast';
+    card.innerHTML = `<span class="presence-avatars">${list.slice(0, 3).map((friend) => socialAvatar(friend, 'online')).join('')}</span>
+      <span class="presence-text">${esc(SOC.onlineText(list))}</span>`;
+    card.addEventListener('click', () => {
+      card.remove();
+      const button = $('#btn-top-friends');
+      if (button && !button.hidden && getComputedStyle(button).display !== 'none') openFriendsMenu();
+      else showView('friends');
+    });
+    host.appendChild(card);
+    while (host.children.length > 3) host.firstElementChild.remove();
+    requestAnimationFrame(() => card.classList.add('in'));
+    setTimeout(() => {
+      card.classList.remove('in');
+      card.classList.add('out');
+      setTimeout(() => card.remove(), 320);
+    }, 5200);
+    return host.children.length;
   }
 
   function renderHomeFriends() {
@@ -13713,9 +14786,9 @@
       : others
           .map((friend) => {
             const status = statusOf(friend);
-            return `<li class="social-friend compact ${status}">
+            return `<li class="social-friend compact tile ${status}">
             ${socialAvatar(friend, status)}
-            <span class="social-friend-name"><strong>${esc(friend.name)}</strong> ${tag(friend)}${status === 'online' ? '<small>online</small>' : ''}</span>
+            <span class="social-friend-name"><strong>${esc(friend.name)}</strong> ${tag(friend)}<small>${esc(friendStatusText(friend, status))}</small></span>
             <span class="social-friend-actions">${more(friend, 'friend')}</span>
           </li>`;
           })
@@ -13732,19 +14805,47 @@
         <span class="social-friend-actions"><button class="btn ghost small" data-social="unblock" data-id="${esc(person.id)}">${t('soc.unblock')}</button></span></li>`).join('');
     const chip = (on, yes, no) => `<span class="chip social-chip${on ? ' on' : ''}">${on ? yes : no}</span>`;
     const presenceNote = socialRt.features.presence ? '' : ` <em>${t('soc.presenceOld').trim()}</em>`;
-    return `<div class="page narrow social-page">${head}
-      <div class="panel social-me-bar">
-        ${me ? socialAvatar(me, socialLocal.showOnline ? 'online' : '') : ''}
-        <div class="social-me-text">
-          <div class="social-me">${me ? `<strong>${esc(me.name)}</strong> ${tag(me)}${me.random ? ` <span class="chip">${t('soc.randomName')}</span>` : ''}` : `<span class="muted">${t('soc.loading')}</span>`}</div>
-          <div class="social-chips">${chip(socialLocal.showActivity, t('soc.activityVisible'), t('soc.activityPrivate'))}${chip(socialLocal.showOnline, t('soc.onlineVisible'), t('soc.onlineHidden'))}</div>
+    // Header: who you are, three numbers, the main actions.
+    const present = sorted.filter((friend) => statusOf(friend) !== 'offline');
+    const stat = (value, label) => `<span class="social-stat"><strong>${value}</strong><small>${label}</small></span>`;
+    const hero = `<section class="social-hero">
+        <div class="social-hero-me">
+          ${me ? socialAvatar(me, socialLocal.showOnline ? 'online' : '') : ''}
+          <div class="social-me-text">
+            <div class="eyebrow">${t('soc.eyebrow')}</div>
+            <div class="social-me">${me ? `<strong>${esc(me.name)}</strong> ${tag(me)}${me.random ? ` <span class="chip">${t('soc.randomName')}</span>` : ''}` : `<span class="muted">${t('soc.loading')}</span>`}</div>
+            <div class="social-chips">${chip(socialLocal.showActivity, t('soc.activityVisible'), t('soc.activityPrivate'))}${chip(socialLocal.showOnline, t('soc.onlineVisible'), t('soc.onlineHidden'))}</div>
+          </div>
         </div>
-        <div class="social-me-actions">
-          <button class="btn primary small" data-social="code">${t('soc.invite')}</button>
-          <button class="btn ghost small" data-social="goto-settings">${t('soc.settings')}</button>
+        <div class="social-hero-stats">${stat(socialRt.friends.length, t('soc.stat.friends'))}${stat(present.length, t('soc.stat.online'))}${stat(live.length, t('soc.stat.listening'))}</div>
+        <div class="social-hero-actions">
+          <button class="btn primary" data-social="jump" data-target="social-add">${t('soc.invite')}</button>
+          <button class="btn ghost" data-social="jump" data-target="social-redeem-anchor">${t('soc.redeemShort')}</button>
+          ${roomAvailable() && roomRt.supported ? `<button class="btn ghost" data-social="jump" data-target="social-room-anchor">${t('soc.roomTitle')}</button>` : ''}
+          <button class="btn ghost" data-social="goto-settings">${t('soc.settings')}</button>
         </div>
-      </div>
-
+      </section>`;
+    const nudge = socialRt.features.presence && !socialLocal.showOnline
+      ? `<div class="social-nudge"><span class="social-nudge-dot" aria-hidden="true"></span><span>${t('soc.nudgeOnline')}</span>
+          <button class="btn primary small" data-social="show-online">${t('soc.nudgeOnlineBtn')}</button></div>`
+      : '';
+    // Who is around right now: a row of round avatars like stories.
+    const strip = present.length
+      ? `<div class="social-strip" aria-label="${esc(t('soc.stripTitle'))}">${present.slice(0, 18).map((friend) => {
+          const status = statusOf(friend);
+          return `<button class="social-strip-item ${status}" data-social="menu" data-kind="friend" data-id="${esc(friend.id)}" title="${esc(`${friend.name} · ${friendStatusText(friend, status)}`)}">
+              ${socialAvatar(friend, status)}<span>${esc(String(friend.name).split(/\s+/)[0])}</span></button>`;
+        }).join('')}</div>`
+      : '';
+    const emptyCard = `<div class="social-empty-card"><span class="social-empty-ic" aria-hidden="true">👋</span>
+        <strong>${t('soc.emptyTitle')}</strong><p class="muted small">${t('soc.noFriends')}</p>
+        <button class="btn primary small" data-social="jump" data-target="social-add">${t('soc.invite')}</button></div>`;
+    return `<div class="page social-page social-wide">
+      ${hero}
+      ${nudge}
+      ${strip}
+      <div class="social-grid">
+        <div class="social-main">
       ${requestsPanel}
 
       ${livePanel}
@@ -13756,9 +14857,11 @@
           onlineCount ? ` <span class="chip social-chip on">${t('soc.onlineCount', { count: onlineCount })}</span>` : ''
         }</h3><button class="btn ghost small" data-social="refresh">${t('soc.refresh')}</button></div>
         ${quiet}
-        <ul class="social-list">${friendRows}</ul>
+        ${socialRt.friends.length ? `<ul class="social-list">${friendRows}</ul>` : emptyCard}
         ${socialRt.error ? `<p class="muted small">${esc(socialRt.error)}</p>` : ''}
       </div>
+        </div>
+        <aside class="social-side">
 
       <div class="panel" id="social-add">
         <h3>${t('soc.addTitle')}</h3>
@@ -13780,7 +14883,7 @@
             code.id ? '' : `<button class="btn ghost small" data-social="revoke">${t('soc.revoke')}</button>`
           }</div></div></div>` : ''}
         ${ownCodesHtml(now)}
-        <h4 class="social-sub">${t('soc.redeemTitle')}</h4>
+        <h4 class="social-sub" id="social-redeem-anchor">${t('soc.redeemTitle')}</h4>
         <div class="rv-group-row">
           <input id="social-redeem" type="text" placeholder="${esc(t('soc.redeemPlaceholder'))}" spellcheck="false" />
           <button class="btn ghost small" data-social="redeem">${t('soc.redeem')}</button>
@@ -13788,10 +14891,13 @@
         ${sentRows ? `<h4 class="social-sub">${t('soc.sentTitle')}</h4><ul class="social-list">${sentRows}</ul>` : ''}
       </div>
 
-      ${roomPanelHtml()}
+      <div id="social-room-anchor">${roomPanelHtml()}</div>
 
       ${groupsPanelHtml()}
+        </aside>
+      </div>
 
+      <div class="social-bottom">
       <div class="panel social-me-panel" id="social-settings">
         <h3>${t('soc.youPrivacy')}</h3>
         <p class="muted small">${t('soc.privacyHint')}</p>
@@ -13838,6 +14944,7 @@
           <button class="btn ghost small danger" data-social="delete">${t('soc.delete')}</button>
         </div>
       </div>
+      </div>
       ${serverPanel}
     </div>`;
   }
@@ -13882,6 +14989,32 @@
         case 'open':
           showView('friends');
           break;
+        case 'jump': {
+          const target = document.getElementById(button.dataset.target || '');
+          if (target) target.scrollIntoView({ behavior: socialMotionOk() ? 'smooth' : 'auto', block: 'start' });
+          break;
+        }
+        case 'show-online':
+          setShowOnline(true);
+          break;
+        case 'toggle-online':
+          setShowOnline(!socialLocal.showOnline);
+          break;
+        case 'menu-all':
+          closeFriendsMenu();
+          showView('friends');
+          break;
+        case 'menu-invite':
+        case 'menu-room': {
+          const anchor = button.dataset.social === 'menu-room' ? 'social-room-anchor' : 'social-add';
+          closeFriendsMenu();
+          showView('friends');
+          setTimeout(() => {
+            const target = document.getElementById(anchor);
+            if (target) target.scrollIntoView({ block: 'start' });
+          }, 120);
+          break;
+        }
         case 'enable':
           enableSocial();
           break;
@@ -13918,6 +15051,7 @@
           refreshFriends();
           break;
         case 'play':
+          if (button.closest('#friends-menu')) closeFriendsMenu();
           playFriend(id);
           break;
         case 'react':
@@ -15052,10 +16186,10 @@
     const mode = transitionMode();
     if (mode === 'off' || transition || audio.paused) return;
     const item = currentItem();
-    if (!item || item.kind === 'radio' || !Number.isFinite(audio.duration) || audio.duration < 20) return;
+    if (!item || item.kind === 'radio' || item.kind === 'podcast' || !Number.isFinite(audio.duration) || audio.duration < 20) return;
     if (sleepTimer.endOfTrack) return;
     const next = nextQueueEntry();
-    if (!next) return;
+    if (!next || next.kind === 'podcast') return;
     const left = audio.duration - audio.currentTime;
     if (left <= 10 && !warmed.has(next.id)) {
       warmed.add(next.id);
@@ -15148,7 +16282,7 @@
   }
 
   function statsListen(item, secs) {
-    if (!item || !(secs > 0)) return;
+    if (!item || !(secs > 0) || item.kind === 'podcast') return;
     CMStats.listen(stats, {
       secs,
       id: item.id,
@@ -15163,7 +16297,7 @@
   }
 
   function statsPlay(entry) {
-    if (!entry || entry.kind === 'radio') return;
+    if (!entry || entry.kind === 'radio' || entry.kind === 'podcast') return;
     CMStats.play(stats, {
       id: entry.id,
       artist: primaryArtist(entry.artist || ''),
@@ -15242,6 +16376,7 @@
             <p>${t('rv.note')}</p>
           </div>
           <div class="page-actions">
+            ${wrappedReviewButton()}
             <div class="radio-tags">${periods
               .map(([id, label]) => `<button class="radio-tag ${reviewPeriod === id ? 'active' : ''}" data-review-period="${id}">${esc(label)}</button>`)
               .join('')}</div>
@@ -15579,6 +16714,224 @@
     if (copy) toast(result ? t('tst.reviewCopied') : t('tst.copyFailed'));
     else if (result && result.ok) toast(t('tst.reviewSaved', { path: result.path }));
     else if (result && result.error) toast(result.error);
+  }
+
+  /* --- "Dein Jahr 2026" (core/wrapped.js + wrapped-story.js) ------------ *
+   * Until 31 Dec 2026, 23:59 (local time): a card on the home page and a
+   * button in the review open a story with music. Numbers only from local
+   * data; the top-song slides stream the 30-second previews like normal
+   * playback (never recorded or stored), the other slides get generated
+   * music. No video export. Afterwards both entry points disappear. */
+  const CMWrapped = window.CMWrapped || null;
+  let wrappedClock = null; // smoke test / screenshots: fixed "now" (ms)
+  let wrappedTest = null; // smoke test: { previewUrl, volume }
+  let wrappedPrefs = readWrappedPrefs();
+  let wrappedResume = false; // the player was playing when the story opened
+  let wrappedTimer = null;
+
+  function readWrappedPrefs() {
+    const raw = readJSON(STORAGE.wrapped, null);
+    const value = raw && typeof raw === 'object' ? raw : {};
+    return { seen: Number(value.seen) || 0, hidden: value.hidden === true, sound: value.sound !== false };
+  }
+
+  function persistWrapped() {
+    writeJSON(STORAGE.wrapped, wrappedPrefs);
+  }
+
+  function wrappedNow() {
+    return wrappedClock == null ? Date.now() : wrappedClock;
+  }
+
+  function wrappedOpen() {
+    return Boolean(CMWrapped && window.CMWrappedStory && CMWrapped.isOpen(wrappedNow()));
+  }
+
+  function wrappedMetrics() {
+    const year = CMWrapped.YEAR;
+    return CMWrapped.metrics({
+      review: CMStats.review(stats.months, { period: 'year', now: new Date(year, 6, 1) }),
+      history,
+      favorites: state.collection.favorites,
+      playlists: state.collection.playlists,
+      taste: state.taste,
+      year,
+    });
+  }
+
+  function renderHomeWrapped() {
+    const host = $('#home-wrapped');
+    if (!host) return;
+    const show = wrappedOpen() && !wrappedPrefs.hidden;
+    host.hidden = !show;
+    if (!show) {
+      host.innerHTML = '';
+      return;
+    }
+    const year = CMWrapped.YEAR;
+    const info = CMWrapped.availability(wrappedNow());
+    const left = info.lastDay || info.daysLeft <= 1 ? t('wr.home.lastDay') : t('wr.home.daysLeft', { count: info.daysLeft });
+    const short = wrappedMetrics().short;
+    host.innerHTML = `
+      <div class="wr-home-card">
+        <div class="wr-home-year" aria-hidden="true">${year}</div>
+        <div class="wr-home-copy">
+          <span class="wr-home-kicker">${esc(t('wr.home.kicker'))} · ${esc(left)}</span>
+          <h2>${esc(t('wr.home.title', { year }))}</h2>
+          <p>${esc(short ? t('wr.home.textShort') : t('wr.home.text'))}</p>
+        </div>
+        <div class="wr-home-actions">
+          <button class="wr-home-open" data-wrapped="open">▶ ${esc(wrappedPrefs.seen ? t('wr.home.again') : t('wr.home.open'))}</button>
+          <button class="wr-home-hide" data-wrapped="hide">${esc(t('wr.home.hide'))}</button>
+        </div>
+      </div>`;
+  }
+
+  function wrappedReviewButton() {
+    return wrappedOpen()
+      ? `<button class="btn small wr-review-btn" data-review-action="wrapped">▶ ${esc(t('wr.review.button', { year: CMWrapped.YEAR }))}</button>`
+      : '';
+  }
+
+  function hideWrappedCard() {
+    wrappedPrefs.hidden = true;
+    persistWrapped();
+    renderHomeWrapped();
+    toast(t('wr.home.hidden', { year: CMWrapped.YEAR }));
+  }
+
+  // The 30-second preview of one of your own top titles – streamed like any
+  // other playback. Plugin titles only get the catalogue preview.
+  async function wrappedPreviewUrl(entry) {
+    if (wrappedTest && typeof wrappedTest.previewUrl === 'function') return wrappedTest.previewUrl(entry);
+    if (!entry || entry.kind === 'radio') return null;
+    if (entry.kind === 'local' || entry.kind === 'stream') return entry.url || null;
+    if (entry.kind === 'preview') return (await freshPreview(Object.assign({}, entry)).catch(() => null)) || null;
+    const query = `${entry.artist || ''} ${entry.title || ''}`.trim();
+    if (!query) return null;
+    const found = await findRequestTrack(query, 'preview', 0).catch(() => null);
+    return found ? (await freshPreview(found).catch(() => null)) || null : null;
+  }
+
+  function wrappedVolume() {
+    if (wrappedTest && wrappedTest.volume != null) return wrappedTest.volume;
+    return vol.muted ? 0.5 : Math.max(0.25, CMVolume.elementVolume(vol.level, false));
+  }
+
+  function pngBlob(dataUrl) {
+    const match = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''));
+    if (!match) return null;
+    const binary = atob(match[1]);
+    const bytes = new Uint8Array(binary.length);
+    for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+    return new Blob([bytes], { type: 'image/png' });
+  }
+
+  async function saveWrappedImage(dataUrl) {
+    const result = await bridge.savePng(dataUrl).catch(() => null);
+    if (result && result.ok) {
+      toast(t('wr.saved', { path: result.path }));
+      return true;
+    }
+    if (result && result.canceled) return false;
+    if (bridge.isWeb) {
+      // The web app has no save dialog: an ordinary download of the own image.
+      const link = document.createElement('a');
+      link.href = dataUrl;
+      link.download = `CleanMusic-${CMWrapped.YEAR}.png`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      toast(t('wr.downloaded'));
+      return true;
+    }
+    toast((result && result.error) || t('wr.imageFailed'));
+    return false;
+  }
+
+  async function copyWrappedImage(dataUrl) {
+    let ok = false;
+    try {
+      ok = Boolean(await bridge.copyPng(dataUrl));
+    } catch {
+      ok = false;
+    }
+    if (!ok && navigator.clipboard && window.ClipboardItem) {
+      try {
+        const blob = pngBlob(dataUrl);
+        if (blob) {
+          await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': blob })]);
+          ok = true;
+        }
+      } catch {
+        ok = false;
+      }
+    }
+    toast(ok ? t('wr.copied') : t('wr.copyFailed'));
+    return ok;
+  }
+
+  function openWrapped() {
+    if (!CMWrapped || !window.CMWrappedStory) return null;
+    const metrics = wrappedMetrics();
+    const slides = CMWrapped.plan(metrics);
+    // The player pauses while the story runs and continues afterwards.
+    wrappedResume = !audio.paused;
+    if (wrappedResume) $('#btn-play').click();
+    const locale = CMI18n.locale();
+    const monthLong = new Intl.DateTimeFormat(locale, { month: 'long' });
+    const monthNarrow = new Intl.DateTimeFormat(locale, { month: 'narrow' });
+    return window.CMWrappedStory.open({
+      metrics,
+      slides,
+      t,
+      number: (value) => (Number(value) || 0).toLocaleString(locale),
+      monthName: (index) => monthLong.format(new Date(CMWrapped.YEAR, index, 1)),
+      monthShort: (index) => monthNarrow.format(new Date(CMWrapped.YEAR, index, 1)),
+      hourLabel: (hour) => t('wr.hour', { hour }),
+      sound: wrappedPrefs.sound && !vol.muted,
+      volume: wrappedVolume,
+      previewUrl: wrappedPreviewUrl,
+      toast,
+      onSound: (on) => {
+        wrappedPrefs.sound = on;
+        persistWrapped();
+      },
+      onSeen: () => {
+        wrappedPrefs.seen = Date.now();
+        persistWrapped();
+      },
+      onSave: saveWrappedImage,
+      onCopy: copyWrappedImage,
+      onClose: () => {
+        renderHomeWrapped();
+        if (wrappedResume && audio.paused && audio.src) $('#btn-play').click();
+        wrappedResume = false;
+      },
+    });
+  }
+
+  // Entry points follow the clock: the card and the button vanish after the
+  // deadline (checked every five minutes, only re-rendered on a change).
+  function syncWrappedEntries() {
+    const open = wrappedOpen();
+    renderHomeWrapped();
+    const button = document.querySelector('#view-review [data-review-action="wrapped"]');
+    if (state.view === 'review' && Boolean(button) !== open) renderReview();
+  }
+
+  function wireWrapped() {
+    const home = $('#view-home');
+    if (home) {
+      home.addEventListener('click', (event) => {
+        const action = event.target.closest('[data-wrapped]');
+        if (!action) return;
+        if (action.dataset.wrapped === 'open') openWrapped();
+        if (action.dataset.wrapped === 'hide') hideWrappedCard();
+      });
+    }
+    clearInterval(wrappedTimer);
+    if (CMWrapped) wrappedTimer = setInterval(syncWrappedEntries, 5 * 60 * 1000);
   }
 
   /* --- Cutter: BPM + waveform ------------------------------------------ */
@@ -16316,6 +17669,7 @@
         const action = event.target.closest('[data-review-action]');
         if (!action) return;
         if (action.dataset.reviewAction === 'copy') copyReview();
+        if (action.dataset.reviewAction === 'wrapped') openWrapped();
         if (action.dataset.reviewAction === 'play') playList('review', 0);
         if (action.dataset.reviewAction === 'share-image') shareReviewImage(false);
         if (action.dataset.reviewAction === 'copy-image') shareReviewImage(true);
@@ -16701,6 +18055,9 @@
 
   function autoplayEligible() {
     if (state.settings.queueLock) return false;
+    // Podcasts never seed music autoplay: after an episode comes the next
+    // episode of the same podcast (or a stop), handled in continuePodcast().
+    if (isPodcast(currentItem())) return false;
     const { items, index } = state.queue;
     if (!autoplayOn()) return false;
     if (roomHolds()) return false;
@@ -18221,7 +19578,15 @@
 
   function creatorItems() {
     const list = creatorList();
-    return list ? filterByTempo(list.items) : [];
+    if (!list) return [];
+    const items = CMFreeAudio
+      ? CMFreeAudio.filterItems(list.items, {
+          length: state.creator.length,
+          license: state.creator.license,
+          source: state.creator.source,
+        })
+      : list.items;
+    return filterByTempo(items);
   }
 
   function openverseCache() {
@@ -18345,8 +19710,9 @@
       return;
     }
 
-    // Sound effects / free music via Openverse (cached for a day – the
-    // anonymous API allows ~200 requests per day).
+    // Sound effects / free music from all live free-audio sources (Openverse,
+    // Wikimedia Commons, Internet Archive), merged and licence-checked in the
+    // main process. Cached for a day to stay under the anonymous limits.
     const custom = state.creator.query[tab.id];
     const category =
       tab.categories.find((entry) => entry.id === state.creator.category[tab.id]) || tab.categories[0];
@@ -18354,7 +19720,7 @@
     const kind = tab.kind === 'sfx' || tab.id === 'sfx' ? 'sfx' : 'music';
     const page = options.more && existing ? existing.page + 1 : 1;
     const previous = options.more && existing ? existing.items : [];
-    const cacheKey = `${kind}|${query.toLowerCase()}|${page}`;
+    const cacheKey = `free|${kind}|${query.toLowerCase()}|${page}`;
 
     state.creator.lists[key] = { items: previous, loading: true, error: null, more: false, page };
     renderCreatorList();
@@ -18362,32 +19728,55 @@
     let result = options.force ? null : cachedOpenverse(cacheKey);
     if (!result) {
       try {
-        result = await bridge.creatorOpenverse({ kind, query, page });
+        result = await bridge.creatorFreeAudio({ kind, query, page });
       } catch (error) {
-        result = { items: [], more: false, error: error.message };
+        result = { items: [], more: false, errors: {}, challenge: false, error: error.message };
       }
-      if (!result.error) storeOpenverse(cacheKey, { items: result.items, more: result.more });
+      if (!result.error && !Object.keys(result.errors || {}).length) {
+        storeOpenverse(cacheKey, { items: result.items, more: result.more });
+      }
     }
 
     const seen = new Set(previous.map((entry) => entry.id));
     const fresh = (Array.isArray(result.items) ? result.items : [])
-      .map(openverseEntry)
+      .map((item) => {
+        const entry = openverseEntry(item);
+        if (item.album) entry.album = item.album;
+        return entry;
+      })
       .filter((entry) => !seen.has(entry.id));
 
+    const errors = result.errors || {};
+    const failedCount = Object.keys(errors).length;
+    // All sources failed with no items (offline / rate limited / blocked):
+    // surface it as an error so the UI shows "try again" and the smoke test
+    // can skip it instead of reporting an empty-but-successful category.
+    const error =
+      result.error ||
+      (!fresh.length && !previous.length && failedCount
+        ? result.challenge
+          ? t('cut.challengeNote')
+          : t('cut.partialNote')
+        : null);
     state.creator.lists[key] = {
       items: previous.concat(fresh),
       loading: false,
-      error: result.error || null,
+      error,
+      errors,
+      challenge: Boolean(result.challenge),
       more: Boolean(result.more),
       page,
     };
     if (creatorKey() === key) renderCreatorList();
   }
 
+  function isFreeAudioTab(tab) {
+    return Boolean(tab && (tab.id === 'sfx' || tab.id === 'games' || tab.id === 'free' || tab.kind === 'sfx'));
+  }
+
   function creatorNote(tab) {
     if (tab.kind === 'plugin') return t('cut.notePlugin');
     if (tab.kind === 'foryou') return t('cut.noteForYou');
-    if (tab.kind === 'sfx') return t('cut.noteSfx');
     switch (tab.id) {
       case 'ncs':
         return fullMode()
@@ -18396,10 +19785,49 @@
       case 'classics':
         return t('cut.noteClassics');
       case 'sfx':
+      case 'games':
         return t('cut.noteSfx');
+      case 'free':
+        return t('cut.noteFree');
       default:
         return t('cut.noteDefault');
     }
+  }
+
+  // Länge / Lizenz / Quelle for the free-audio tabs – a view-only filter over
+  // the already loaded list (filterItems is pure logic from core/freeaudio.js).
+  function creatorFilterRow(tab) {
+    if (!isFreeAudioTab(tab) || !CMFreeAudio) return '';
+    const length = state.creator.length || 'any';
+    const license = state.creator.license || 'all';
+    const source = state.creator.source || 'all';
+    const list = creatorList();
+    const labels = list ? CMFreeAudio.sourceLabels(list.items) : [];
+    return `
+      <div class="creator-filters">
+        <label class="filter-select"><span>${t('cut.filterLength')}</span>
+          <select data-creator-filter="length">
+            ${CMFreeAudio.LENGTHS.map(
+              (entry) => `<option value="${entry.id}" ${entry.id === length ? 'selected' : ''}>${esc(t(`cut.length.${entry.id}`))}</option>`
+            ).join('')}
+          </select>
+        </label>
+        <label class="filter-select"><span>${t('cut.filterLicense')}</span>
+          <select data-creator-filter="license">
+            ${CMFreeAudio.LICENSES.map(
+              (id) => `<option value="${id}" ${id === license ? 'selected' : ''}>${esc(t(`cut.license.${id}`))}</option>`
+            ).join('')}
+          </select>
+        </label>
+        <label class="filter-select"><span>${t('cut.filterSource')}</span>
+          <select data-creator-filter="source">
+            <option value="all" ${source === 'all' ? 'selected' : ''}>${t('cut.source.all')}</option>
+            ${labels
+              .map((label) => `<option value="${esc(label)}" ${label === source ? 'selected' : ''}>${esc(label)}</option>`)
+              .join('')}
+          </select>
+        </label>
+      </div>`;
   }
 
   function renderCreator() {
@@ -18474,6 +19902,7 @@
 
             <div class="radio-tags creator-chips">${chips}</div>
             ${tempoRow(tab)}
+            ${creatorFilterRow(tab)}
 
             ${
               tab.search
@@ -18517,16 +19946,21 @@
       host.innerHTML = `
         <div class="search-status">
           <span class="spinner small"></span>
-          <span>${tab.id === 'ncs' ? t('cut.loadingNcs') : tab.kind === 'plugin' ? t('cut.loadingPlugin') : tab.kind === 'foryou' ? t('cut.loadingForYou') : t('cut.loadingOpenverse')}</span>
+          <span>${tab.id === 'ncs' ? t('cut.loadingNcs') : tab.kind === 'plugin' ? t('cut.loadingPlugin') : tab.kind === 'foryou' ? t('cut.loadingForYou') : isFreeAudioTab(tab) ? t('cut.loadingFree') : t('cut.loadingOpenverse')}</span>
         </div>`;
       return;
     }
+
+    const errors = list.errors && typeof list.errors === 'object' ? Object.keys(list.errors) : [];
+    const partialText = errors.length
+      ? (list.challenge ? t('cut.challengeNote') : t('cut.partialNote'))
+      : '';
 
     if (!list.items.length) {
       host.innerHTML = `
         <div class="panel empty-search">
           <h3>${t('cut.nothingTitle')}</h3>
-          <p>${esc(list.error || t('cut.nothingText'))}</p>
+          <p>${esc(list.error || partialText || t('cut.nothingText'))}</p>
           <div class="row">
             <button class="btn ghost small" data-creator-action="retry">${t('cut.retry')}</button>
           </div>
@@ -18536,17 +19970,24 @@
 
     const visible = creatorItems();
     if (!visible.length) {
+      const filtering =
+        state.creator.length !== 'any' || state.creator.license !== 'all' || state.creator.source !== 'all';
+      const message = filtering
+        ? t('cut.filterEmpty')
+        : bpmQueue.length || bpmBusy
+          ? t('cut.noTempoMeasuring')
+          : t('cut.noTempoOther');
       host.innerHTML = `
         <div class="panel empty-search">
-          <h3>${t('cut.noTempoTitle')}</h3>
-          <p>${bpmQueue.length || bpmBusy ? t('cut.noTempoMeasuring') : t('cut.noTempoOther')}</p>
+          <h3>${filtering ? t('cut.nothingTitle') : t('cut.noTempoTitle')}</h3>
+          <p>${message}</p>
         </div>`;
       return;
     }
 
     host.innerHTML = `
       <div class="results-head">
-        <span>${tab.kind === 'sfx' || tab.id === 'sfx' ? t('cut.sounds', { count: visible.length }) : t('cut.tracks', { count: visible.length })}</span>
+        <span>${tab.kind === 'sfx' || tab.id === 'sfx' || tab.id === 'games' ? t('cut.sounds', { count: visible.length }) : t('cut.tracks', { count: visible.length })}</span>
         <span class="muted small">${esc(creatorNote(tab))}</span>
         <button class="btn ghost small results-action" data-creator-action="play-all">${ICONS.play} ${t('cut.playAll')}</button>
       </div>
@@ -18560,7 +20001,8 @@
             ? `<div class="row"><button class="btn ghost small" data-creator-action="more">${t('cut.more')}</button></div>`
             : ''
       }
-      ${list.error ? `<p class="muted small">${esc(list.error)}</p>` : ''}`;
+      ${list.error ? `<p class="muted small">${esc(list.error)}</p>` : ''}
+      ${partialText ? `<p class="muted small">${esc(partialText)}</p>` : ''}`;
 
     updatePlayingHighlights();
   }
@@ -21697,6 +23139,7 @@ ${updatePanel()}
     state.view = name;
     if (name !== 'creator') previewStop();
     hideMenus();
+    closeFriendsMenu();
 
     $$('.view').forEach((view) => {
       view.classList.toggle('active', view.id === `view-${name}`);
@@ -21724,6 +23167,7 @@ ${updatePanel()}
     if (name === 'review') renderReview();
     if (name === 'history') renderHistory();
     if (name === 'later') renderLater();
+    if (name === 'podcasts') renderPodcasts();
     if (name === 'downloads') loadDownloads();
     if (name === 'presets') renderPresets();
     if (name === 'mixes') renderMixes();
@@ -21817,6 +23261,15 @@ ${updatePanel()}
       ['downloads', 'nav.downloads'],
       ['review', 'nav.review'],
     ].forEach(([id, key]) => items.push(view(id, key)));
+    if (wrappedOpen()) {
+      items.push({
+        group: t('cmd.groupViews'),
+        icon: '★',
+        label: t('wr.palette', { year: CMWrapped.YEAR }),
+        hint: t('cmd.run'),
+        run: () => openWrapped(),
+      });
+    }
 
     const player = (label, hint, run) => ({ group: t('cmd.groupPlayer'), icon: '▶', label, hint, run });
     items.push(
@@ -23850,6 +25303,9 @@ ${updatePanel()}
       const tab = event.target.closest('[data-creator-tab]');
       if (tab) {
         state.creator.tab = tab.dataset.creatorTab;
+        state.creator.length = 'any';
+        state.creator.license = 'all';
+        state.creator.source = 'all';
         renderCreator();
         loadCreator();
         return;
@@ -23915,6 +25371,12 @@ ${updatePanel()}
     });
 
     $('#view-creator').addEventListener('change', (event) => {
+      const filter = event.target.closest && event.target.closest('[data-creator-filter]');
+      if (filter) {
+        state.creator[filter.dataset.creatorFilter] = filter.value;
+        renderCreatorList();
+        return;
+      }
       if (event.target.id !== 'cut-project-select') return;
       cutProjects.active = event.target.value || null;
       persistCutProjects();
@@ -24185,6 +25647,8 @@ ${updatePanel()}
     wireLyricPicker();
     wireVinyl();
     wireReview();
+    wireWrapped();
+    wirePodcasts();
     wireGlobal();
 
     // Visualizer: analyses the <audio> element, draws in the player bar
@@ -24432,6 +25896,158 @@ ${updatePanel()}
       renderHomeResume();
       return result;
     },
+    // Smoke only: the full podcast flow against a local feed (RSS + WAV) –
+    // search (stubbed), open the page, subscribe, play (streamed, no download),
+    // resume, speed and the rules (no music autoplay, no history/taste). The
+    // player and the saved state are restored afterwards.
+    podcastsSmoke: async (feedUrl) => {
+      if (!window.CMPodcasts) return { error: 'CMPodcasts fehlt' };
+      const POD = window.CMPodcasts;
+      const saved = {
+        podcasts: state.podcasts,
+        podcastUi: state.podcastUi,
+        queue: state.queue,
+        speed: state.podcasts.speed,
+        rate: audio.playbackRate,
+        now: state.nowMode,
+      };
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const out = {};
+      try {
+        // 1. Search: one stubbed result points at the local feed.
+        podcastSearchStub = async () => ({
+          results: [
+            {
+              id: '1',
+              key: POD.feedKey(feedUrl),
+              feedUrl,
+              title: 'Smoke Podcast',
+              author: 'Smoke Studios',
+              artwork: '',
+              genre: 'News',
+              count: 1,
+              latest: Date.now(),
+              link: '',
+              explicit: false,
+            },
+          ],
+          error: null,
+        });
+        await searchPodcasts('smoke');
+        out.search = {
+          results: state.podcastUi.results.length,
+          title: state.podcastUi.results[0] && state.podcastUi.results[0].title,
+          cards: document.querySelectorAll('#podcast-results .pod-card').length,
+        };
+
+        // 2. Page: fetch the local feed, parse and list its episode.
+        await openPodcast({ feedUrl, title: 'Smoke Podcast' });
+        const page = state.podcastUi.page;
+        const data = page && page.data;
+        out.page = {
+          ok: Boolean(data && data.ok),
+          title: data && data.ok && data.podcast && data.podcast.title,
+          episodes: data && data.ok ? data.episodes.length : 0,
+          rows: document.querySelectorAll('#podcast-episodes .pod-ep').length,
+        };
+
+        // 3. Subscribe.
+        const subscribed = subscribePodcast(feedUrl, data && data.podcast, data && data.episodes);
+        out.subscribe = {
+          added: subscribed,
+          count: state.podcasts.subs.length,
+          feed: state.podcasts.subs.some((sub) => sub.feedUrl === feedUrl),
+        };
+
+        // 4. Play: the enclosure WAV streams directly in podcast mode.
+        const episode = data && data.ok && data.episodes[0];
+        const entry = POD.episodeEntry(episode, data.podcast);
+        playEpisode(entry);
+        const startedAt = Date.now();
+        while (Date.now() - startedAt < 6000) {
+          if (audio.getAttribute('src') && !audio.paused && audio.currentTime > 0) break;
+          await wait(100);
+        }
+        out.play = {
+          mode: state.nowMode,
+          src: Boolean((audio.currentSrc || audio.src || '').includes('episode.wav')),
+          playing: !audio.paused,
+          time: Number((audio.currentTime || 0).toFixed(2)),
+          podcastMode: document.documentElement.classList.contains('podcast-mode'),
+          controls: ['#btn-pod-back', '#btn-pod-fwd', '#btn-pod-speed'].every((sel) => {
+            const el = document.querySelector(sel);
+            return el && !el.hidden;
+          }),
+          noDownload: !document.querySelector('#content .pod-actions [data-act="download"]'),
+        };
+
+        // 5. Speed: one cycle moves 1× → 1.25× and sets the audio rate.
+        const beforeSpeed = state.podcasts.speed;
+        cyclePodcastSpeed();
+        const afterSpeed = state.podcasts.speed;
+        out.speed = {
+          before: beforeSpeed,
+          after: afterSpeed,
+          rate: Number((audio.playbackRate || 1).toFixed(2)),
+          changed: afterSpeed !== beforeSpeed,
+          matched: Math.abs((audio.playbackRate || 1) - afterSpeed) < 0.01,
+        };
+
+        // 6. Resume: seek to the middle and remember; the point is a few seconds back.
+        const duration = Number.isFinite(audio.duration) ? audio.duration : Number(entry.duration) || 0;
+        if (duration > POD.RULES.minPos + 10) {
+          audio.currentTime = Math.min(Math.max(POD.RULES.minPos + 5, Math.round(duration * 0.5)), duration - 1);
+          savePodcastNow(true);
+        }
+        const savedPos = state.podcasts.progress[entry.id];
+        out.resume = {
+          duration: Math.round(duration),
+          saved: Boolean(savedPos && !savedPos.done),
+          pos: savedPos ? Math.round(savedPos.pos) : 0,
+          point: POD.resumePoint(state.podcasts, entry.id, duration),
+          started: POD.progressOf(state.podcasts, entry.id).started,
+        };
+
+        // 7. Rules: no music autoplay while a podcast runs; episodes stay out
+        //    of the listening history and the taste profile.
+        out.rules = {
+          noAutoplay: !autoplayEligible(),
+          history: !history.some((row) => row.entry.id === entry.id),
+          taste:
+            window.CMTaste.trackValue(state.taste, entry) === 0 &&
+            window.CMTaste.artistValue(state.taste, entry) === 0,
+        };
+
+        return out;
+      } finally {
+        podcastSearchStub = null;
+        try {
+          audio.pause();
+          audio.removeAttribute('src');
+          audio.load();
+        } catch {
+          /* ignore */
+        }
+        try {
+          audio.playbackRate = saved.rate || 1;
+          audio.defaultPlaybackRate = 1;
+        } catch {
+          /* ignore */
+        }
+        document.documentElement.classList.remove('podcast-mode');
+        ['#btn-pod-back', '#btn-pod-fwd', '#btn-pod-speed'].forEach((sel) => {
+          const el = document.querySelector(sel);
+          if (el) el.hidden = true;
+        });
+        state.podcasts = saved.podcasts;
+        state.podcastUi = saved.podcastUi;
+        state.queue = saved.queue;
+        state.nowMode = saved.now;
+        podcastSrcId = '';
+        podcastResumeFor = '';
+        if (state.view === 'podcasts') renderPodcasts();
+      }
+    },
     openPlaylist,
     shareCurrent: () => shareEntry(currentItem()),
     // Smoke only: play a URL as a normal catalogue preview entry, so the
@@ -24538,6 +26154,18 @@ ${updatePanel()}
         : null,
     })),
     socialRefresh: () => refreshFriends({ quiet: true }),
+    friendsMenu: (open) => {
+      if (open === false) closeFriendsMenu();
+      else openFriendsMenu();
+      const host = $('#friends-menu');
+      return {
+        open: friendsMenuOpen,
+        rows: host ? host.querySelectorAll('.fm-row').length : 0,
+        requests: host ? host.querySelectorAll('[data-social="accept"]').length : 0,
+        listening: host ? host.querySelectorAll('.fm-listen').length : 0,
+      };
+    },
+    presenceToastDemo: () => presenceToast([{ id: 'demo', name: 'Lena Sommer', tag: 'AB12' }]),
     socialTick: () => socialTick(),
     socialName: (name) => saveSocialName(name),
     socialRandomName: () => randomSocialName(),
@@ -25185,7 +26813,10 @@ ${updatePanel()}
         items: list ? list.items.length : 0,
         loading: Boolean(list && list.loading),
         error: list ? list.error : null,
+        errors: list && list.errors ? list.errors : {},
+        challenge: Boolean(list && list.challenge),
         licenses: list ? Array.from(new Set(list.items.map((item) => item.license).filter(Boolean))) : [],
+        sources: list ? Array.from(new Set(list.items.map((item) => item.sourceLabel).filter(Boolean))) : [],
         credits: state.credits.length,
       };
     },
@@ -26108,6 +27739,173 @@ ${updatePanel()}
         topArtist: data.topArtists[0] ? data.topArtists[0][0] : '',
         topTrack: data.topTracks[0] ? data.topTracks[0].e.title : '',
       };
+    },
+    // "Dein Jahr 2026": sample year (throwaway profile, nothing stored),
+    // home card + review button, slides, keys/tap/pause, sound button,
+    // preview on the top song vs generated music, PNG card, short version and
+    // the entry points gone after 31 Dec 2026, 23:59. Restores everything.
+    wrappedSmoke: async () => {
+      const out = {};
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const keep = { stats, clock: wrappedClock, prefs: Object.assign({}, wrappedPrefs), test: wrappedTest, view: state.view, perf: document.documentElement.dataset.perf };
+      const key = (name) => {
+        const target = document.querySelector('#wrapped .wr-frame') || document.body;
+        target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true }));
+      };
+      const sample = () => {
+        const data = {};
+        const add = (month, day, hour, id, title, artist, secs, plays, source = 'Deezer') => {
+          const at = new Date(CMWrapped.YEAR, month, day, hour, 0, 0);
+          const entry = { id, kind: 'preview', source: 'deezer', sourceLabel: source, title, artist, url: '' };
+          for (let index = 0; index < plays; index += 1) CMStats.play(data, { id, artist, entry, at });
+          CMStats.listen(data, { secs, id, artist, entry, source, kind: 'preview', at });
+        };
+        add(0, 10, 23, 'wr-1', 'Neon Rain', 'Luna Vale', 3 * 3600, 40);
+        add(2, 4, 22, 'wr-2', 'Paper Hearts', 'Luna Vale', 2 * 3600, 25);
+        add(5, 12, 1, 'wr-3', 'Northbound', 'The Quiet Owls', 2 * 3600, 22);
+        add(10, 20, 23, 'wr-4', 'Gold Static', 'Mira Kade', 6 * 3600, 30);
+        add(10, 21, 0, 'wr-5', 'Low Tide', 'Juno & The Wires', 1.5 * 3600, 18);
+        add(11, 1, 21, 'wr-6', 'Glass Choir', 'Ostro', 3600, 9);
+        return data;
+      };
+      try {
+        stats = sample();
+        wrappedPrefs = { seen: 0, hidden: false, sound: true };
+        // Silent and offline: track 0 streams a bundled file, track 1 has no preview.
+        wrappedTest = { volume: 0, previewUrl: async (entry) => (entry && entry.id === 'wr-1' ? 'assets/onboarding/thinking-music.mp3' : null) };
+        wrappedClock = new Date(CMWrapped.YEAR, 11, 15, 20, 0, 0).getTime();
+
+        showView('home');
+        renderHomeWrapped();
+        const card = document.querySelector('#home-wrapped .wr-home-card');
+        out.card = Boolean(card) && !$('#home-wrapped').hidden && /2026/.test(card.textContent);
+        showView('review');
+        out.reviewButton = Boolean(document.querySelector('#view-review [data-review-action="wrapped"]'));
+        out.paletteItem = commandItems().some((item) => item.label === t('wr.palette', { year: CMWrapped.YEAR }));
+
+        showView('home');
+        renderHomeWrapped();
+        document.querySelector('#home-wrapped [data-wrapped="open"]').click();
+        const story = window.CMWrappedStory.current();
+        out.opened = Boolean(story) && Boolean(document.querySelector('#wrapped[role="dialog"]'));
+        const first = story.state();
+        out.slides = first.count;
+        out.ids = story.slides.map((row) => row.id).join(',');
+        out.segments = document.querySelectorAll('#wrapped .wr-progress span').length;
+        out.first = first.id;
+        out.music = first.music;
+        out.headline = (document.querySelector('#wrapped .wr-slide.active h2') || {}).textContent || '';
+
+        key('ArrowRight');
+        out.keyNext = story.state().index;
+        key('ArrowLeft');
+        out.keyPrev = story.state().index;
+        const frame = document.querySelector('#wrapped .wr-stage');
+        const rect = frame.getBoundingClientRect();
+        const tap = (x) => {
+          frame.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: x, clientY: rect.top + rect.height / 2 }));
+          frame.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, button: 0, clientX: x, clientY: rect.top + rect.height / 2 }));
+        };
+        tap(rect.right - 10);
+        out.tap = story.state().index;
+        tap(rect.left + 10);
+        out.tapBack = story.state().index;
+        key(' ');
+        out.paused = story.state().paused === true && document.querySelector('#wrapped [data-wr="pause"]').getAttribute('aria-pressed') === 'true';
+        key(' ');
+        out.resumed = story.state().paused === false;
+        const before = story.state().elapsed;
+        await wait(450);
+        out.ticking = story.state().elapsed > before;
+
+        const sound = document.querySelector('#wrapped [data-wr="sound"]');
+        sound.click();
+        out.soundOff = story.state().sound === false && sound.getAttribute('aria-pressed') === 'false' && story.state().music === 'none';
+        sound.click();
+        out.soundOn = story.state().sound === true && sound.getAttribute('aria-pressed') === 'true' && story.state().music === 'synth';
+        out.synth = Boolean(story.state().synth && story.state().synth.running);
+
+        const songAt = story.slides.findIndex((row) => row.id === 'song');
+        story.go(songAt);
+        out.previewMode = story.state().music === 'preview' && story.state().previewIndex === 0;
+        out.nowChip = !document.querySelector('#wrapped .wr-now').hidden;
+        await wait(400);
+        const playing = story.state();
+        out.previewSrc = Boolean(playing.preview && /thinking-music\.mp3$/.test(playing.preview.src));
+        out.ducked = Boolean(playing.synth && playing.synth.ducked);
+        const songsAt = story.slides.findIndex((row) => row.id === 'songs');
+        story.go(songsAt);
+        await wait(100);
+        out.noPreviewFallback = story.state().music === 'synth' && story.state().previewRequested.includes(1);
+        story.go(1);
+        out.synthBack = story.state().music === 'synth' && !story.state().synth.ducked;
+
+        // Shortcuts of the app stay quiet while the story is open.
+        const fullscreenBefore = state.fullscreen;
+        key('f');
+        out.keysBlocked = state.fullscreen === fullscreenBefore;
+
+        story.go(story.slides.length - 1);
+        out.last = story.state().id;
+        const url = await story.shareUrl();
+        out.png = /^data:image\/png;base64,/.test(url);
+        out.pngSize = await new Promise((resolve) => {
+          const image = new Image();
+          image.onload = () => resolve(`${image.naturalWidth}x${image.naturalHeight}`);
+          image.onerror = () => resolve('');
+          image.src = url;
+        });
+        out.cardImage = Boolean(document.querySelector('#wrapped .wr-card img:not([hidden])'));
+        out.shareButtons = document.querySelectorAll('#wrapped .wr-actions button').length;
+        out.seen = wrappedPrefs.seen > 0;
+
+        key('Escape');
+        await wait(350);
+        out.closed = !window.CMWrappedStory.isOpen() && !document.querySelector('#wrapped');
+        out.againLabel = document.querySelector('#home-wrapped .wr-home-open').textContent.includes(t('wr.home.again'));
+
+        // Short version: under 30 minutes.
+        stats = { months: {} };
+        CMStats.listen(stats, { secs: 600, id: 'wr-tiny', artist: 'Tiny', entry: { id: 'wr-tiny', title: 'Tiny', artist: 'Tiny' }, source: 'Deezer', kind: 'preview', at: new Date(CMWrapped.YEAR, 11, 1, 9) });
+        const shortStory = openWrapped();
+        out.shortIds = shortStory.slides.map((row) => row.id).join(',');
+        out.shortText = ((document.querySelector('#wrapped .wr-slide[data-slide="short"] h2') || {}).textContent || '').length > 0;
+        shortStory.close();
+        await wait(300);
+
+        // Saver mode: no moving shapes.
+        document.documentElement.dataset.perf = 'saver';
+        const saverStory = openWrapped();
+        const blob = document.querySelector('#wrapped .wr-slide.active .wr-blob.a');
+        out.saver = Boolean(blob) && getComputedStyle(blob).animationName === 'none';
+        saverStory.close();
+        await wait(300);
+
+        // Time window: still open at 23:59, gone at midnight.
+        wrappedClock = new Date(CMWrapped.YEAR, 11, 31, 23, 59, 30).getTime();
+        renderHomeWrapped();
+        out.lastMinute = Boolean(document.querySelector('#home-wrapped .wr-home-card')) && /letzte|last/i.test($('#home-wrapped').textContent);
+        wrappedClock = new Date(CMWrapped.YEAR + 1, 0, 1, 0, 0, 0).getTime();
+        syncWrappedEntries();
+        out.goneAfter = $('#home-wrapped').hidden && !document.querySelector('#home-wrapped .wr-home-card');
+        showView('review');
+        out.reviewGone = !document.querySelector('#view-review [data-review-action="wrapped"]');
+        out.paletteGone = !commandItems().some((item) => item.label === t('wr.palette', { year: CMWrapped.YEAR }));
+      } catch (error) {
+        out.error = String((error && error.message) || error).slice(0, 200);
+      } finally {
+        if (window.CMWrappedStory.isOpen()) window.CMWrappedStory.close();
+        stats = keep.stats;
+        wrappedClock = keep.clock;
+        wrappedPrefs = keep.prefs;
+        wrappedTest = keep.test;
+        if (keep.perf) document.documentElement.dataset.perf = keep.perf;
+        else delete document.documentElement.dataset.perf;
+        persistWrapped();
+        showView(keep.view || 'home');
+        renderHomeWrapped();
+      }
+      return out;
     },
     setTransition: (mode) => {
       state.settings.transition = mode;

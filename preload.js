@@ -18,12 +18,17 @@ contextBridge.exposeInMainWorld('cm', {
   topTracks: () => ipcRenderer.invoke('top-tracks'),
   radioStations: (options) => ipcRenderer.invoke('radio-stations', options),
   radioNowPlaying: (url) => ipcRenderer.invoke('radio-now-playing', String(url || '')),
+  // Podcasts: search (iTunes, media=podcast) and public feeds – streamed only.
+  podcastSearch: (term, country) => ipcRenderer.invoke('podcast-search', String(term || ''), String(country || '')),
+  podcastFeed: (url, options) =>
+    ipcRenderer.invoke('podcast-feed', String(url || ''), { force: Boolean(options && options.force) }),
   refreshPreview: (id, meta) => ipcRenderer.invoke('refresh-preview', id, meta),
   recommendations: (seeds) => ipcRenderer.invoke('recommendations', seeds),
 
   // Cutter mode
   creatorPlaylist: (id) => ipcRenderer.invoke('creator-playlist', id),
   creatorOpenverse: (options) => ipcRenderer.invoke('creator-openverse', options),
+  creatorFreeAudio: (options) => ipcRenderer.invoke('creator-freeaudio', options),
   copyText: (text) => ipcRenderer.invoke('copy-text', text),
 
   // Optional Discord Rich Presence

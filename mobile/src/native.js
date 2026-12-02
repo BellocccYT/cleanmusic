@@ -164,6 +164,74 @@
   }
 
   /* ------------------------------------------------------------------ *
+   * Podcast-Feeds: beliebige öffentliche Hosts, aber nur http(s), keine
+   * lokalen/privaten Ziele (auch nicht nach Weiterleitungen), Zeit- und
+   * Größengrenze aus core/podcasts.js. CapacitorHttp folgt Weiterleitungen
+   * selbst – das Ziel wird danach noch einmal geprüft.
+   * ------------------------------------------------------------------ */
+
+  const podcastFeedCache = new Map();
+
+  function podcastFail(code, status = 0) {
+    const error = new Error(code);
+    error.podcastCode = code;
+    error.status = status;
+    return error;
+  }
+
+  async function requestFeedText(url) {
+    const podcasts = window.CMPodcasts;
+    const limits = podcasts.LIMITS;
+    if (!podcasts.feedUrlOk(url)) throw podcastFail('adresse');
+    const http = getCapacitorHttp();
+    let text = '';
+    let finalUrl = url;
+    try {
+      if (http && typeof http.request === 'function') {
+        const response = await http.request({
+          url,
+          method: 'GET',
+          headers: {
+            accept: 'application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.9, */*;q=0.5',
+            'user-agent': `CleanMusic-Android/${currentVersion()} (Podcasts)`,
+          },
+          connectTimeout: limits.timeoutMs,
+          readTimeout: limits.timeoutMs,
+          responseType: 'text',
+        });
+        if (!response || response.status < 200 || response.status >= 300) {
+          const status = response ? Number(response.status) || 0 : 0;
+          throw podcastFail(status === 404 || status === 410 ? 'nicht-gefunden' : 'http', status);
+        }
+        finalUrl = response.url || url;
+        text = typeof response.data === 'string' ? response.data : '';
+      } else {
+        // Browser-Vorschau ohne Android: CORS lässt viele Feeds nicht durch.
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), limits.timeoutMs);
+        try {
+          const response = await fetch(url, { signal: controller.signal });
+          if (!response.ok) throw podcastFail(response.status === 404 ? 'nicht-gefunden' : 'http', response.status);
+          finalUrl = response.url || url;
+          text = await response.text();
+        } catch (error) {
+          if (error && error.podcastCode) throw error;
+          throw podcastFail(/abort/i.test(String(error && error.name)) ? 'timeout' : 'cors');
+        } finally {
+          clearTimeout(timer);
+        }
+      }
+    } catch (error) {
+      if (error && error.podcastCode) throw error;
+      const message = String((error && error.message) || error || '');
+      throw podcastFail(/timeout|timed out/i.test(message) ? 'timeout' : /resolve|host|dns/i.test(message) ? 'offline' : 'netz');
+    }
+    if (!podcasts.feedUrlOk(finalUrl)) throw podcastFail('privat');
+    if (text.length > limits.feedBytes) throw podcastFail('zu-gross');
+    return text;
+  }
+
+  /* ------------------------------------------------------------------ *
    * Normalisierung – dieselben Formen wie main.js
    * ------------------------------------------------------------------ */
 
@@ -1019,6 +1087,48 @@
       }
     },
 
+    // Podcasts: Suche über die iTunes-API (Allowlist wie oben), Feeds über
+    // requestFeedText – nur Streaming, nie ein Download.
+    podcastSearch: async (term, country) => {
+      const podcasts = window.CMPodcasts;
+      const query = cleanText(term, 100);
+      if (!podcasts || !query) return { query: '', results: [] };
+      try {
+        const json = await requestJson(podcasts.searchUrl(query, country), 15000);
+        return { query, results: podcasts.fromItunes(json) };
+      } catch (error) {
+        return { query, results: [], error: friendlyNetError(error).message || error.message };
+      }
+    },
+
+    podcastFeed: async (url, options) => {
+      const podcasts = window.CMPodcasts;
+      if (!podcasts) return { ok: false, error: 'netz' };
+      const feedUrl = podcasts.feedUrlOk(url);
+      if (!feedUrl) return { ok: false, error: 'adresse' };
+      const force = Boolean(options && options.force);
+      const cached = podcastFeedCache.get(feedUrl);
+      if (!force && cached && Date.now() - cached.at < 10 * 60 * 1000) return cached.payload;
+      let last = 'netz';
+      let status = 0;
+      for (const candidate of podcasts.candidateUrls(feedUrl)) {
+        try {
+          const text = await requestFeedText(candidate);
+          const parsed = podcasts.parseFeed(text, feedUrl);
+          if (!parsed.ok) return { ok: false, error: parsed.error, podcast: parsed.podcast };
+          const payload = { ok: true, podcast: parsed.podcast, episodes: parsed.episodes, total: parsed.total };
+          podcastFeedCache.set(feedUrl, { at: Date.now(), payload });
+          if (podcastFeedCache.size > 20) podcastFeedCache.delete(podcastFeedCache.keys().next().value);
+          return payload;
+        } catch (error) {
+          last = (error && error.podcastCode) || 'netz';
+          status = (error && error.status) || 0;
+          if (last === 'privat' || last === 'zu-gross') break;
+        }
+      }
+      return { ok: false, error: last, status };
+    },
+
     // Ohne Plugin-Laufzeit gibt es keine fremden Kataloge.
     recommendations: async () => ({ tracks: [], videos: [], seeds: [], errors: [] }),
 
@@ -1031,6 +1141,7 @@
     pluginMatch: async () => ({ ok: false, error: 'Plugins gibt es auf dem Handy nicht.' }),
     creatorPlaylist: notDesktop,
     creatorOpenverse: notDesktop,
+    creatorFreeAudio: notDesktop,
 
     copyText: async (text) => {
       try {
