@@ -25914,6 +25914,8 @@ ${updatePanel()}
       const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       const out = {};
       try {
+        // The view must be open so the results render into #podcast-body.
+        if (state.view !== 'podcasts') showView('podcasts');
         // 1. Search: one stubbed result points at the local feed.
         podcastSearchStub = async () => ({
           results: [
