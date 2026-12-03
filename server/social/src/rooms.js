@@ -24,18 +24,23 @@ const HOUR = 60 * MIN;
 export const ROOM_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS rooms (id TEXT PRIMARY KEY, code_hash TEXT NOT NULL UNIQUE, host TEXT NOT NULL,
     created INTEGER NOT NULL, host_away INTEGER NOT NULL DEFAULT 0, state TEXT,
-    jam INTEGER NOT NULL DEFAULT 0, queue TEXT)`,
+    jam INTEGER NOT NULL DEFAULT 0, queue TEXT, name TEXT)`,
   `CREATE TABLE IF NOT EXISTS room_members (room TEXT NOT NULL, account TEXT NOT NULL, joined INTEGER NOT NULL,
     seen INTEGER NOT NULL, PRIMARY KEY (room, account))`,
   'CREATE INDEX IF NOT EXISTS room_members_account ON room_members (account)',
   'CREATE TABLE IF NOT EXISTS room_bans (room TEXT NOT NULL, account TEXT NOT NULL, PRIMARY KEY (room, account))',
+  // 2.10: invitations – one open invitation per room and person, expires.
+  `CREATE TABLE IF NOT EXISTS room_invites (room TEXT NOT NULL, to_id TEXT NOT NULL, from_id TEXT NOT NULL,
+    at INTEGER NOT NULL, expires INTEGER NOT NULL, PRIMARY KEY (room, to_id))`,
+  'CREATE INDEX IF NOT EXISTS room_invites_to ON room_invites (to_id)',
 ];
 
-/** Additive columns for existing databases (2.2: Jam + shared queue). */
+/** Additive columns for existing databases (2.2: Jam + shared queue, 2.9: room name). */
 export function migrateRooms(hub) {
   const columns = hub.all('PRAGMA table_info(rooms)').map((row) => row.name);
   if (!columns.includes('jam')) hub.run('ALTER TABLE rooms ADD COLUMN jam INTEGER NOT NULL DEFAULT 0');
   if (!columns.includes('queue')) hub.run('ALTER TABLE rooms ADD COLUMN queue TEXT');
+  if (!columns.includes('name')) hub.run('ALTER TABLE rooms ADD COLUMN name TEXT');
 }
 
 // [limit, limit for accounts younger than 24 h, window in ms]
@@ -51,6 +56,9 @@ export const ROOM_RATE = {
   rjam: [30, 10, HOUR],
   radd: [60, 20, MIN],
   runqueue: [60, 30, MIN],
+  rinvite: [20, 12, HOUR],
+  rinvdecl: [60, 20, HOUR],
+  rname: [20, 10, HOUR],
 };
 
 // Close codes the app understands (social-main.js): no reconnect for these.
@@ -143,6 +151,7 @@ function snapshot(hub, room) {
   return {
     id: room.id,
     host: room.host,
+    name: room.name || '',
     created: room.created,
     members: members(hub, room),
     state: room.state ? JSON.parse(room.state) : null,
@@ -164,6 +173,7 @@ function deleteRoom(hub, roomId, reason) {
   hub.run('DELETE FROM rooms WHERE id = ?', roomId);
   hub.run('DELETE FROM room_members WHERE room = ?', roomId);
   hub.run('DELETE FROM room_bans WHERE room = ?', roomId);
+  hub.run('DELETE FROM room_invites WHERE room = ?', roomId);
 }
 
 function closeMemberSockets(hub, roomId, account, code, reason) {
@@ -197,13 +207,26 @@ function leaveCurrent(hub, account, now) {
   if (room) removeMember(hub, room.id, account, now, CLOSE.left, 'verlassen');
 }
 
-export function createRoom(hub, account, extra, now) {
+export function createRoom(hub, account, data, extra, now) {
   if (!hub.limit(account, 'room', now)) return TOO_MANY();
   leaveCurrent(hub, account.id, now);
-  hub.run('INSERT INTO rooms (id, code_hash, host, created, host_away, state) VALUES (?, ?, ?, ?, ?, NULL)', extra.roomId, extra.codeHash, account.id, now, now);
+  const name = proto.cleanRoomName(data && data.name) || null;
+  hub.run('INSERT INTO rooms (id, code_hash, host, created, host_away, state, name) VALUES (?, ?, ?, ?, ?, NULL, ?)', extra.roomId, extra.codeHash, account.id, now, now, name);
   hub.run('INSERT INTO room_members (room, account, joined, seen) VALUES (?, ?, ?, ?)', extra.roomId, account.id, now, now);
   const room = hub.one('SELECT * FROM rooms WHERE id = ?', extra.roomId);
   return json({ room: snapshot(hub, room), code: extra.code, now }, 201);
+}
+
+/** 2.9: the host names the room – invitations and the panel show it. */
+export function setRoomName(hub, account, data, now) {
+  const room = memberRoom(hub, account.id);
+  if (!room) return NO_ROOM();
+  if (room.host !== account.id) return fail(403, 'nur-host', 'Nur der Host benennt den Raum.');
+  if (!hub.limit(account, 'rname', now)) return TOO_MANY();
+  const name = proto.cleanRoomName(data.name);
+  hub.run('UPDATE rooms SET name = ? WHERE id = ?', name || null, room.id);
+  broadcast(hub, room.id, { t: 'name', name, now });
+  return json({ ok: true, name });
 }
 
 export function joinRoom(hub, account, extra, now) {
@@ -256,6 +279,142 @@ export function getRoom(hub, account, now) {
   if (!hub.limit(account, 'rget', now)) return TOO_MANY();
   const room = memberRoom(hub, account.id);
   return json({ room: room ? snapshot(hub, room) : null, now });
+}
+
+/* --- 2.10: invite a friend into the room -------------------------------- *
+ * Only friends of the inviter, never your own account, never someone already
+ * in the room or banned from it. The room keeps no plaintext code here – the
+ * invitation carries the room id, and accepting makes the person a member
+ * (the same membership a join by code would create).                      */
+
+/** Open invitations for this account (GET /v1/friends → invites). */
+export function listInvites(hub, account, now) {
+  return hub
+    .all(
+      `SELECT i.room, i.at, i.expires, i.from_id, a.name, r.name AS room_name, r.jam,
+              (SELECT COUNT(*) FROM room_members m WHERE m.room = i.room) AS members
+       FROM room_invites i
+       JOIN rooms r ON r.id = i.room
+       LEFT JOIN accounts a ON a.id = i.from_id
+       WHERE i.to_id = ? AND i.expires > ?
+       ORDER BY i.at DESC LIMIT 20`,
+      account.id,
+      now
+    )
+    .map((row) => ({
+      id: row.room,
+      from: hub.person({ id: row.from_id, name: row.name }),
+      roomName: proto.cleanRoomName(row.room_name),
+      jam: Boolean(row.jam),
+      members: Number(row.members) || 0,
+      at: row.at,
+      expires: row.expires,
+    }));
+}
+
+/**
+ * One invitation (shared by the single and the batch call). Returns
+ * { ok: true, already } or { ok: false, status, error, message }.
+ */
+function inviteOne(hub, account, room, target, now) {
+  if (!hub.isFriend(account.id, target)) {
+    return { ok: false, status: 404, error: 'kein-freund', message: 'Diese Person ist nicht in deiner Freundesliste.' };
+  }
+  if (hub.blockedEither(account.id, target) || hub.blockedEither(room.host, target)) {
+    return { ok: false, status: 403, error: 'blockiert', message: 'Diese Person kann nicht eingeladen werden.' };
+  }
+  if (hub.one('SELECT 1 AS x FROM room_bans WHERE room = ? AND account = ?', room.id, target)) {
+    return { ok: false, status: 403, error: 'raus', message: 'Diese Person wurde aus dem Raum entfernt.' };
+  }
+  if (hub.one('SELECT 1 AS x FROM room_members WHERE room = ? AND account = ?', room.id, target)) {
+    return { ok: true, already: true };
+  }
+  if (hub.one('SELECT COUNT(*) AS n FROM room_members WHERE room = ?', room.id).n >= proto.LIMITS.roomMembers) {
+    return { ok: false, status: 409, error: 'voll', message: `Der Raum ist voll (höchstens ${proto.LIMITS.roomMembers}).` };
+  }
+  const mine = hub.one('SELECT 1 AS x FROM room_invites WHERE room = ? AND to_id = ?', room.id, target);
+  if (!mine) {
+    const open = hub.one('SELECT COUNT(*) AS n FROM room_invites WHERE room = ? AND expires > ?', room.id, now).n;
+    if (open >= proto.LIMITS.roomInvites) {
+      return { ok: false, status: 409, error: 'zu-viele-einladungen', message: `Es sind schon ${proto.LIMITS.roomInvites} Einladungen offen – bitte kurz warten.` };
+    }
+  }
+  const expires = now + proto.LIMITS.roomInviteTtlMs;
+  hub.run(
+    `INSERT INTO room_invites (room, to_id, from_id, at, expires) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (room, to_id) DO UPDATE SET from_id = excluded.from_id, at = excluded.at, expires = excluded.expires`,
+    room.id,
+    target,
+    account.id,
+    now,
+    expires
+  );
+  return { ok: true, already: false, expires };
+}
+
+export function inviteToRoom(hub, account, data, now) {
+  const room = memberRoom(hub, account.id);
+  if (!room) return NO_ROOM();
+  // 2.10: several friends at once ("Alle online einladen") – one limit hit for
+  // the whole call, at most 10 people, and a per-person report back.
+  if (Array.isArray(data.ids)) {
+    const ids = Array.from(new Set(data.ids.map((value) => String(value || ''))))
+      .filter((id) => names.validId(id) && id !== account.id)
+      .slice(0, proto.LIMITS.roomInvites);
+    if (!ids.length) return fail(400, 'id', 'Unbekannte Person.');
+    if (!hub.limit(account, 'rinvite', now)) return TOO_MANY();
+    const results = ids.map((id) => {
+      const result = inviteOne(hub, account, room, id, now);
+      return result.ok
+        ? { id, ok: true, already: Boolean(result.already) }
+        : { id, ok: false, error: result.error, message: result.message };
+    });
+    return json({ ok: true, sent: results.filter((row) => row.ok && !row.already).length, results });
+  }
+  const target = String(data.id || '');
+  if (!names.validId(target) || target === account.id) return fail(400, 'id', 'Unbekannte Person.');
+  if (!hub.limit(account, 'rinvite', now)) return TOO_MANY();
+  const result = inviteOne(hub, account, room, target, now);
+  if (!result.ok) return fail(result.status, result.error, result.message);
+  return json(result.already ? { ok: true, already: true } : { ok: true, expires: result.expires });
+}
+
+export function acceptInvite(hub, account, data, now) {
+  if (!hub.limit(account, 'rjoin', now)) return TOO_MANY();
+  const id = String(data.id || '');
+  const invite = names.validId(id) ? hub.one('SELECT * FROM room_invites WHERE room = ? AND to_id = ?', id, account.id) : null;
+  if (!invite || invite.expires <= now) return fail(404, 'einladung', 'Diese Einladung gibt es nicht mehr.');
+  const room = hub.one('SELECT * FROM rooms WHERE id = ?', invite.room);
+  if (!room) {
+    hub.run('DELETE FROM room_invites WHERE room = ?', invite.room);
+    return fail(404, 'kein-raum', 'Der Raum ist zu.');
+  }
+  if (hub.blockedEither(account.id, invite.from_id) || hub.blockedEither(account.id, room.host)) {
+    return fail(403, 'blockiert', 'Diese Einladung gilt nicht mehr.');
+  }
+  if (hub.one('SELECT 1 AS x FROM room_bans WHERE room = ? AND account = ?', room.id, account.id)) {
+    return fail(403, 'raus', 'Der Host hat dich aus diesem Raum entfernt.');
+  }
+  if (hub.one('SELECT 1 AS x FROM room_members WHERE room = ? AND account = ?', room.id, account.id)) {
+    hub.run('DELETE FROM room_invites WHERE room = ? AND to_id = ?', room.id, account.id);
+    return json({ room: snapshot(hub, room), already: true, now });
+  }
+  if (hub.one('SELECT COUNT(*) AS n FROM room_members WHERE room = ?', room.id).n >= proto.LIMITS.roomMembers) {
+    return fail(409, 'voll', `Der Raum ist voll (höchstens ${proto.LIMITS.roomMembers}).`);
+  }
+  hub.run('DELETE FROM room_invites WHERE room = ? AND to_id = ?', room.id, account.id);
+  leaveCurrent(hub, account.id, now);
+  hub.run('INSERT INTO room_members (room, account, joined, seen) VALUES (?, ?, ?, ?)', room.id, account.id, now, now);
+  announceMembers(hub, room.id);
+  return json({ room: snapshot(hub, hub.one('SELECT * FROM rooms WHERE id = ?', room.id)), now }, 201);
+}
+
+export function declineInvite(hub, account, data, now) {
+  const id = String(data.id || '');
+  if (!names.validId(id)) return fail(400, 'id', 'Unbekannte Einladung.');
+  if (!hub.limit(account, 'rinvdecl', now)) return TOO_MANY();
+  hub.run('DELETE FROM room_invites WHERE room = ? AND to_id = ?', id, account.id);
+  return json({ ok: true });
 }
 
 /** GET /v1/room/live (signed like every request) → WebSocket with hibernation. */
@@ -393,11 +552,13 @@ export function closeAll(hub, code, reason) {
 export function deleteAccountRooms(hub, account, now) {
   hub.all('SELECT room FROM room_members WHERE account = ?', account).forEach((row) => removeMember(hub, row.room, account, now, CLOSE.gone, 'weg'));
   hub.run('DELETE FROM room_bans WHERE account = ?', account);
+  hub.run('DELETE FROM room_invites WHERE to_id = ? OR from_id = ?', account, account);
   sockets(hub, `a:${account}`).forEach((ws) => closeSocket(ws, CLOSE.gone, 'weg'));
 }
 
 /** Every 10 minutes: rooms without host for 30 min, guests away for 30 min, rooms older than 24 h. */
 export function cleanupRooms(hub, now, limits = proto.LIMITS) {
+  hub.run('DELETE FROM room_invites WHERE expires <= ?', now);
   hub.all('SELECT * FROM rooms').forEach((room) => {
     if (now - room.created > limits.roomMaxMs) return deleteRoom(hub, room.id, 'alt');
     const live = online(hub, room.id);

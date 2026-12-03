@@ -16,7 +16,7 @@
 > Inoffizielles Projekt. Nicht verbunden mit Spotify, Apple, Google/YouTube,
 > Amazon, TIDAL, Deezer oder SoundCloud.
 
-**Version 2.9.0**
+**Version 2.10.0**
 
 Ein Startpunkt für alle großen Musik-Streaming-Dienste. Jeder Dienst läuft in
 seinem **eigenen offiziellen Web-Player** in einem eingebetteten Browser-Fenster
@@ -30,7 +30,8 @@ Soundeffekten für Videos und einem **Studio** für mehrteilige Schnitte, ein
 gibt es **Podcasts** (Suche, Abos, Streamen mit Weiterhören und Tempo), den
 **Jahresrückblick „Dein Jahr 2026“** im Wrapped-Stil und **mehr freie Auswahl im
 Cutter-Modus** (mehr Kategorien, Wikimedia Commons und Internet Archive, Filter
-und „Mehr laden“).
+und „Mehr laden“). Seit 2.10.0 lädst du Freunde **direkt in den Raum** ein –
+ohne Code, auch mehrere auf einmal – und gibst Räumen einen **Namen**.
 
 Optional lassen sich **Quellen-Plugins** einbinden: einzelne Dateien, die du
 selbst in den Plugin-Ordner legst und bewusst aktivierst. Es werden **keine
@@ -216,7 +217,9 @@ dadurch nicht an GitHub Pages übertragen.
 Startseite eine Karte und der Rückblick einen Knopf **„Dein Jahr 2026 ansehen“**. Sie öffnen
 einen Jahresrückblick im Stil von Spotify Wrapped: eine animierte Vollbild-Story mit
 Hörminuten (inkl. Vergleich), Top-Artist und Top 5, Top-Song und Top 5, stärkstem Monat,
-Hörtyp, Künstler-/Titelzahl und Lieblingsquelle. Tippen oder Pfeiltasten blättern, Halten
+Hörtyp, Künstler-/Titelzahl und Lieblingsquelle. Seit 2.10 gibt es dazu **Side-Facts**: eine
+eigene Folie mit kleinen Fundstücken (häufigster Titel, Stoßzeit, übersprungene Titel, erster
+und letzter Titel des Jahres …) und auf jeder anderen Folie eine kleine Randnotiz. Tippen oder Pfeiltasten blättern, Halten
 oder Leertaste pausiert, Esc schließt. Die Top-Song-Folien spielen die 30-Sekunden-Vorschauen
 deiner eigenen Titel (nur gestreamt), sonst läuft selbst erzeugte Musik – mit Ton-Knopf.
 Am Ende speicherst oder kopierst du eine **Teilen-Karte als PNG** (wie beim Rückblick).
@@ -615,7 +618,10 @@ Radio, und nach 10 Minuten verfällt es. Antippen spielt den Song bei dir. **Gru
 Gruppencode, bis 30 Leute): Die Wochenkarten aktualisieren sich von selbst zu einer Rangliste, dazu
 eine gemeinsame Gruppen-Playlist (bis 200 Titel), die du auch als eigene Playlist übernehmen kannst.
 **Gemeinsam hören** (Raumcode `R1-…`, bis 20 Leute) teilt nur den gerade laufenden Titel – jedes
-Gerät sucht ihn selbst und spielt ihn mit. Wer selbst pausiert oder spult, hört für sich weiter
+Gerät sucht ihn selbst und spielt ihn mit. Freunde lädst du direkt aus dem Raum ein (ein Klick,
+kein Code, „Alle online einladen“ für mehrere oder „Alle in die Jam einladen“); der Host kann den
+Raum benennen („Lenas Wohnzimmer“), und die Einladung zeigt Name, Anzahl und Jam. Eingeladene sehen
+sie mit Restzeit in ihrer Freundesliste und sind mit „Beitreten“ dabei, 10 Minuten lang gültig. Wer selbst pausiert oder spult, hört für sich weiter
 („Wieder synchron“ holt zurück). Mit **Jam** darf jede Person Titel in eine gemeinsame
 Warteschlange legen; der Host spielt sie der Reihe nach ab. „Algorithmus aus“ hält im Raum den
 Autoplay an, und die Freundesliste aktualisiert sich im offenen Tab alle 10 Sekunden. Volle Titel

@@ -245,6 +245,15 @@
       Object.values(rows && typeof rows === 'object' ? rows : {}).filter((row) => row && row.value === 1 && (!row.at || inYear(row.at, year))).length;
     const liked = likedOf(taste.tracks) + likedOf(taste.artists);
 
+    // 2.10: first and last title of the year (from the listening history) and
+    // how often the fast finger won. Only local data, nothing guessed.
+    const yearRows = history.filter((row) => row && row.entry);
+    const firstRow = yearRows.filter((row) => inYear(row.first, year)).sort((a, b) => (Number(a.first) || 0) - (Number(b.first) || 0))[0] || null;
+    const lastRow = yearRows.filter((row) => inYear(row.last, year)).sort((a, b) => (Number(b.last) || 0) - (Number(a.last) || 0))[0] || null;
+    const firstTrack = firstRow ? { title: String(firstRow.entry.title || '').slice(0, 120), artist: String(firstRow.entry.artist || '').slice(0, 120), at: Number(firstRow.first) || 0 } : null;
+    const lastTrack = lastRow ? { title: String(lastRow.entry.title || '').slice(0, 120), artist: String(lastRow.entry.artist || '').slice(0, 120), at: Number(lastRow.last) || 0 } : null;
+    const skips = (Array.isArray(taste.skips) ? taste.skips : []).filter((row) => row && inYear(row.at, year)).length;
+
     const artistCount = Object.keys(artists).length;
     const trackCount = Object.keys(tracks).length;
     const topArtist = topArtists[0] || null;
@@ -273,7 +282,47 @@
       source,
       playlist: topPlaylist(input.playlists, tracks),
       heart: { favorites: favoritesYear, liked },
+      firstTrack,
+      lastTrack,
+      skips,
     };
+  }
+
+  /* --- Side facts ------------------------------------------------------- *
+   * Small, surprising notes about the year ("you skipped 23 titles", "your
+   * first song of the year was …"). All derived from local data; each one has
+   * a `when` so it only appears when it is actually true.                   */
+
+  const FACTS = [
+    { id: 'repeat', weight: 10, when: (m) => Boolean(m.topTrack && m.topTrack.entry && m.topTrack.plays >= 3), params: (m) => ({ title: m.topTrack.entry.title, plays: m.topTrack.plays }) },
+    { id: 'share', weight: 9, when: (m) => Boolean(m.topArtist && m.topArtist.share >= 0.08), params: (m) => ({ artist: m.topArtist.name, percent: Math.round(m.topArtist.share * 100) }) },
+    { id: 'days', weight: 8, when: (m) => m.minutes >= 600, params: (m) => ({ days: Math.round((m.minutes / 1440) * 10) / 10 }) },
+    { id: 'month', weight: 7, when: (m) => Boolean(m.peakMonth && m.peakMonth.minutes >= 20), params: (m) => ({ month: m.peakMonth.index, minutes: m.peakMonth.minutes }) },
+    { id: 'first', weight: 7, when: (m) => Boolean(m.firstTrack && m.firstTrack.title), params: (m) => ({ title: m.firstTrack.title, artist: m.firstTrack.artist, year: m.year }) },
+    { id: 'artists', weight: 6, when: (m) => m.artistCount >= 3, params: (m) => ({ artists: m.artistCount, tracks: m.trackCount }) },
+    { id: 'hour', weight: 6, when: (m) => Boolean(m.daytime), params: (m) => ({ hour: m.daytime.hour }) },
+    { id: 'favorites', weight: 5, when: (m) => Boolean(m.heart && m.heart.favorites >= 1), params: (m) => ({ count: m.heart.favorites, year: m.year }) },
+    { id: 'playlist', weight: 5, when: (m) => Boolean(m.playlist), params: (m) => ({ name: m.playlist.name, minutes: m.playlist.minutes }) },
+    { id: 'last', weight: 4, when: (m) => Boolean(m.lastTrack && m.lastTrack.title), params: (m) => ({ title: m.lastTrack.title, artist: m.lastTrack.artist, year: m.year }) },
+    { id: 'skips', weight: 4, when: (m) => m.skips >= 5, params: (m) => ({ count: m.skips }) },
+    { id: 'source', weight: 4, when: (m) => Boolean(m.source && m.source.share >= 0.2), params: (m) => ({ percent: Math.round(m.source.share * 100), label: m.source.label }) },
+  ];
+
+  /** The facts that fit this year, most interesting first (none for the short version). */
+  function facts(data) {
+    const m = data && typeof data === 'object' ? data : {};
+    if (!m || m.short) return [];
+    const sameFirstLast = Boolean(m.firstTrack && m.lastTrack && m.firstTrack.title && m.firstTrack.title === m.lastTrack.title);
+    return FACTS.filter((row) => {
+      try {
+        return row.when(m);
+      } catch {
+        return false;
+      }
+    })
+      .filter((row) => !(row.id === 'last' && sameFirstLast))
+      .map((row) => ({ id: row.id, key: `wr.fact.${row.id}`, params: row.params(m), weight: row.weight }))
+      .sort((a, b) => b.weight - a.weight);
   }
 
   /* --- Slides ----------------------------------------------------------- */
@@ -287,6 +336,7 @@
     daytime: { duration: 7000, music: 'synth', energy: 1 },
     month: { duration: 7000, music: 'synth', energy: 1 },
     variety: { duration: 7000, music: 'synth', energy: 2 },
+    facts: { duration: 9500, music: 'synth', energy: 2 },
     source: { duration: 6500, music: 'synth', energy: 2 },
     playlist: { duration: 6500, music: 'synth', energy: 2 },
     heart: { duration: 6500, music: 'synth', energy: 2 },
@@ -309,6 +359,9 @@
     if (m.daytime) out.push(slide('daytime'));
     if (m.peakMonth) out.push(slide('month'));
     if (m.artistCount > 0 || m.trackCount > 0) out.push(slide('variety'));
+    // 2.10: "Side facts" – a whole slide plus one small note on the other slides.
+    const factList = facts(m);
+    if (factList.length >= 3) out.push(slide('facts', { list: factList.slice(0, 6) }));
     if (m.source) out.push(slide('source'));
     if (m.playlist) out.push(slide('playlist'));
     if (m.heart && m.heart.favorites + m.heart.liked > 0) out.push(slide('heart'));
@@ -316,6 +369,31 @@
     if (m.topArtists.length >= 2) out.push(slide('artists'));
     if (m.topTrack) out.push(slide('song'));
     if (m.topTracks.length >= 2) out.push(slide('songs', { track: 1 }));
+    // 2.10: one side note per slide (never the same topic as the slide itself).
+    const topic = {
+      minutes: 'days',
+      daytime: 'hour',
+      month: 'month',
+      variety: 'artists',
+      source: 'source',
+      playlist: 'playlist',
+      heart: 'favorites',
+      artist: 'share',
+      artists: 'share',
+      song: 'repeat',
+      songs: 'repeat',
+    };
+    let next = 0;
+    out.forEach((row) => {
+      if (!factList.length || ['intro', 'facts', 'short', 'share'].includes(row.id)) return;
+      for (let tries = 0; tries < factList.length; tries += 1) {
+        const candidate = factList[next % factList.length];
+        next += 1;
+        if (candidate.id === topic[row.id]) continue;
+        row.side = candidate;
+        break;
+      }
+    });
     out.push(slide('share'));
     return paint(out);
   }
@@ -343,6 +421,7 @@
     daytime: 3,
     month: 4,
     variety: 2,
+    facts: 6,
     source: 5,
     playlist: 7,
     heart: 6,
@@ -404,6 +483,8 @@
         return { kicker: 'wr.month.kicker', title: 'wr.month.title', text: m.peakMonth && m.peakMonth.active <= 1 ? 'wr.month.textOnly' : 'wr.month.text' };
       case 'variety':
         return { kicker: 'wr.variety.kicker', title: `wr.variety.title.${m.variety || 'curious'}`, text: m.newCount > 0 ? 'wr.variety.textNew' : 'wr.variety.text' };
+      case 'facts':
+        return { kicker: 'wr.facts.kicker', title: 'wr.facts.title', text: 'wr.facts.text' };
       case 'source':
         return { kicker: 'wr.source.kicker', title: `wr.source.title.${(m.source && m.source.kind) || 'other'}`, text: 'wr.source.text' };
       case 'playlist':
@@ -450,6 +531,7 @@
     ['loyal', 'mixed'].forEach((loyalty) => add(textKeys('artist', { loyalty })));
     add(textKeys('short', { minutes: 0 }));
     add(textKeys('short', { minutes: 12 }));
+    FACTS.forEach((row) => keys.add(`wr.fact.${row.id}`));
     return Array.from(keys).sort();
   })();
 
@@ -471,6 +553,7 @@
     PALETTES,
     COMPARISONS,
     DAYTIMES,
+    FACTS,
     TEXT_KEYS,
     windowTimes,
     availability,
@@ -482,6 +565,7 @@
     sourceKind,
     topPlaylist,
     metrics,
+    facts,
     plan,
     palette,
     contrast,

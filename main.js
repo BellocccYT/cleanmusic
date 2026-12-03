@@ -3063,11 +3063,16 @@ function createMainWindow() {
               await friend.call('POST', '/v1/room/leave', {});
               st = await until((now) => now.room && now.room.isHost, 6000);
               out.handOver = Boolean(st.room && st.room.isHost);
-              await pause(500);
+              // 2.9: the host names the room; a joining friend sees it in the snapshot.
+              out.renamed = await js('window.CleanMusic.socialRoomRename("Smoke Wohnzimmer")');
+              st = await roomState();
+              out.renameState = st.room && st.room.name;
+              await pause(200);
               await friend.call('POST', '/v1/room/join', { code });
               const guestSock = await friend.live();
               const hello = await guestSock.next('hello');
               out.hostState = hello && hello.room.state && hello.room.state.ref ? hello.room.state.ref.title : '';
+              out.hostRoomName = hello && hello.room.name;
               // Host side of the Jam: the new guest adds a title, the app (now
               // host) resolves it and puts it into its own queue.
               await js('window.CleanMusic.socialRoomJam(true)');
@@ -3086,6 +3091,38 @@ function createMainWindow() {
               out.roomsAfter = fake.state().rooms.length;
               st = await roomState();
               out.left = !st.room && !st.local.code;
+              // 2.10: invite a friend directly – no code. The friend opens a room
+              // and invites the app; the app sees it in the friends view, joins
+              // with one click, then declines a second invitation.
+              const invited = await friend.call('POST', '/v1/room', {});
+              out.inviteRoom = invited.data.room.id;
+              await friend.call('POST', '/v1/room/name', { name: 'Wohnzimmer' });
+              await friend.call('POST', '/v1/room/invite', { id: appId });
+              await js('window.CleanMusic.socialRefresh()');
+              const inviteState = await js('window.CleanMusic.socialState()');
+              out.inviteList = inviteState.invites.length;
+              out.inviteName = inviteState.invites[0] && inviteState.invites[0].name;
+              out.inviteRows = await js('document.querySelectorAll("#view-friends .social-invite-row").length');
+              out.inviteRowText = await js('(document.querySelector("#view-friends .social-invite-row .social-friend-name small") || {}).textContent || ""');
+              out.inviteBadge = await js('document.querySelector("#friends-count").className');
+              out.inviteLeft = await js('(document.querySelector("#view-friends .social-invite-row [data-left]") || {}).textContent || ""');
+              const viaInvite = await js(`window.CleanMusic.socialRoomAcceptInvite(${q(out.inviteRoom)})`);
+              st = await roomState();
+              out.inviteJoined = Boolean(viaInvite && st.room && st.room.id === out.inviteRoom);
+              out.inviteMembers = (fake.state().rooms.find((room) => room.id === out.inviteRoom) || {}).members;
+              // 2.10: several at once (report per person) and "alle online" without anyone online.
+              const batch = await js(`window.CleanMusic.socialRoomInviteMany([${q(friend2.id)}, ${q(friend3.id)}])`);
+              out.inviteBatch = batch ? { sent: batch.sent, skipped: (batch.results || []).filter((row) => !row.ok).length } : null;
+              out.inviteOnline = await js('window.CleanMusic.socialRoomInviteOnline()');
+              await js('window.CleanMusic.socialRoomLeave()');
+              await friend.call('POST', '/v1/room/invite', { id: appId });
+              await js('window.CleanMusic.socialRefresh()');
+              out.inviteAgain = (await js('window.CleanMusic.socialState()')).invites.length;
+              await js(`window.CleanMusic.socialRoomDeclineInvite(${q(out.inviteRoom)})`);
+              out.inviteDeclined = (await js('window.CleanMusic.socialState()')).invites.length;
+              out.inviteNoRoom = !(await roomState()).room;
+              await friend.call('POST', '/v1/room/leave', { close: true });
+              out.inviteAfterClose = (await friend.call('POST', '/v1/room/invite', { id: appId })).status;
               hostSock.close();
               guestSock.close();
               return out;
@@ -3094,7 +3131,13 @@ function createMainWindow() {
               rooms.panel === 2 && rooms.youtubePreview && rooms.jamOn && rooms.add && rooms.queue === 1 && rooms.queueBy && rooms.unqueue && rooms.queueGone && rooms.noAutoOn && rooms.previewOnly &&
               rooms.track && rooms.pause && rooms.seek > 13 && rooms.seek < 22 && rooms.react === '🔥' &&
               rooms.takeOver && rooms.followAgain && rooms.handOver && rooms.hostApply && rooms.hostState === 'One More Time' && rooms.hostPause &&
-              rooms.closed === 'host' && rooms.roomsAfter === 0 && rooms.left;
+              rooms.renamed === 'Smoke Wohnzimmer' && rooms.renameState === 'Smoke Wohnzimmer' && rooms.hostRoomName === 'Smoke Wohnzimmer' &&
+              rooms.closed === 'host' && rooms.roomsAfter === 0 && rooms.left &&
+              rooms.inviteList === 1 && rooms.inviteRows === 1 && rooms.inviteJoined && rooms.inviteMembers === 2 &&
+              rooms.inviteName === 'Wohnzimmer' && String(rooms.inviteRowText || '').includes('Wohnzimmer') &&
+              String(rooms.inviteBadge || '').includes('invites') && /noch \d+ Min\./.test(String(rooms.inviteLeft || '')) &&
+              rooms.inviteBatch && rooms.inviteBatch.sent === 0 && rooms.inviteBatch.skipped === 2 && rooms.inviteOnline === null &&
+              rooms.inviteAgain === 1 && rooms.inviteDeclined === 0 && rooms.inviteNoRoom && rooms.inviteAfterClose === 404;
             fake.setEnabled(false);
             const off = await js('window.CleanMusic.socialRefresh()');
             fake.setEnabled(true);
@@ -4915,6 +4958,7 @@ function createMainWindow() {
           const wrappedOk = Boolean(wrapped) && !wrapped.error &&
             wrapped.card === true && wrapped.reviewButton === true && wrapped.paletteItem === true &&
             wrapped.opened === true && wrapped.slides >= 10 && wrapped.segments === wrapped.slides &&
+            wrapped.factsSlide === true && wrapped.factCards >= 4 && wrapped.sidefacts >= 6 && wrapped.factText === true &&
             wrapped.first === 'intro' && wrapped.music === 'synth' &&
             wrapped.keyNext === 1 && wrapped.keyPrev === 0 && wrapped.tap === 1 && wrapped.tapBack === 0 &&
             wrapped.paused === true && wrapped.resumed === true && wrapped.ticking === true &&

@@ -40,6 +40,8 @@
       liveMany: '{n} Freunde hören gerade',
       requestOne: '{n} offene Freundschaftsanfrage',
       requestMany: '{n} offene Freundschaftsanfragen',
+      inviteOne: '{n} Einladung zum Gemeinsam hören',
+      inviteMany: '{n} Einladungen zum Gemeinsam hören',
       reportName: 'Anstößiger Name',
       reportSpam: 'Spam oder Belästigung',
       reportOther: 'Etwas anderes',
@@ -59,6 +61,8 @@
       liveMany: '{n} friends are listening now',
       requestOne: '{n} open friend request',
       requestMany: '{n} open friend requests',
+      inviteOne: '{n} invitation to listen together',
+      inviteMany: '{n} invitations to listen together',
       reportName: 'Offensive name',
       reportSpam: 'Spam or harassment',
       reportOther: 'Something else',
@@ -296,8 +300,11 @@
       requests: Array.isArray(value.requests),
       presence: Boolean(me && me.showOnline !== null),
       codes: Array.isArray(value.codes),
+      invites: Array.isArray(value.invites),
     };
-    return { me, friends, reactions, blocked, requests, sent, codes, features, skew: serverNow - now };
+    // 2.10: invitations into a room ("Gemeinsam hören").
+    const invites = normalizeInvites(value.invites, serverNow);
+    return { me, friends, reactions, blocked, requests, sent, codes, invites, features, skew: serverNow - now };
   }
 
   /** Friends with a fresh song, newest first. */
@@ -539,8 +546,8 @@
     return (Array.isArray(requests) ? requests : []).filter((request) => !prevIds.includes(request.from.id));
   }
 
-  /** Sidebar count: open requests win over "hören gerade". */
-  function navBadge(requests, listeningCount) {
+  /** Sidebar count: open requests win over invitations, invitations over "hören gerade". */
+  function navBadge(requests, listeningCount, inviteCount) {
     const text = ui();
     const open = Array.isArray(requests) ? requests.length : 0;
     if (open) {
@@ -548,6 +555,14 @@
         text: String(open),
         kind: 'requests',
         title: phrase(open === 1 ? text.requestOne : text.requestMany, { n: open }),
+      };
+    }
+    const invites = Number(inviteCount) || 0;
+    if (invites) {
+      return {
+        text: String(invites),
+        kind: 'invites',
+        title: phrase(invites === 1 ? text.inviteOne : text.inviteMany, { n: invites }),
       };
     }
     const live = Number(listeningCount) || 0;
@@ -642,6 +657,7 @@
     return {
       id: String(raw.id),
       host,
+      name: clean(raw.name, 40),
       isHost: Boolean(myId) && host === myId,
       members,
       state: roomState(raw.state),
@@ -654,6 +670,43 @@
 
   function roomMembers(raw, host, myId) {
     return normalizeRoom({ id: 'RRRRRRRRRRRRRRRRRRRRRRRR', host, members: raw }, myId).members;
+  }
+
+  /**
+   * 2.10: open invitations into a room, from GET /v1/friends (or a live hint).
+   * One invitation per room, expired ones dropped, newest first:
+   * [{ room, from, members, at, expires }].
+   */
+  function normalizeInvites(raw, now) {
+    const serverNow = Number(now) || 0;
+    const seen = new Set();
+    return (Array.isArray(raw) ? raw : [])
+      .slice(0, 20)
+      .map((row) => {
+        if (!row || typeof row !== 'object') return null;
+        const from = person(row.from);
+        const room = String(row.id || '');
+        const expires = Number(row.expires) || 0;
+        if (!from || !ID_RE.test(room) || seen.has(room) || (expires && expires <= serverNow)) return null;
+        seen.add(room);
+        return {
+          room,
+          from,
+          name: clean(row.roomName, 40),
+          jam: row.jam === true,
+          members: Math.max(0, Math.min(ROOM_MAX, Math.round(Number(row.members) || 0))),
+          at: Number(row.at) || 0,
+          expires,
+        };
+      })
+      .filter(Boolean)
+      .sort((a, b) => b.at - a.at);
+  }
+
+  /** Invitations that were not there at the last poll (none on the first load). */
+  function newInvites(prevRooms, invites) {
+    if (!Array.isArray(prevRooms)) return [];
+    return (Array.isArray(invites) ? invites : []).filter((invite) => !prevRooms.includes(invite.room));
   }
 
   /** Where the host is now (seconds), on the server clock `now`. */
@@ -838,6 +891,7 @@
     CODE_ID_RE,
     INVITE_USES,
     INVITE_DAYS,
+    cleanText: clean,
     normalizeState,
     normalizeInvite,
     codeRequest,
@@ -879,6 +933,8 @@
     roomState,
     normalizeRoom,
     normalizeRoomQueue,
+    normalizeInvites,
+    newInvites,
     roomMembers,
     expectedPosition,
     roomSyncPlan,

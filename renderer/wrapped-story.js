@@ -31,6 +31,22 @@
 
   const safeImage = (url) => (typeof url === 'string' && /^https:\/\/[^"'\s<>]+$/i.test(url) ? url : '');
 
+  // 2.10: one small icon per side fact (only decoration, never the message).
+  const FACT_ICONS = {
+    repeat: '🔁',
+    share: '💜',
+    days: '🕒',
+    month: '📅',
+    first: '🚀',
+    artists: '🎨',
+    hour: '🌙',
+    favorites: '❤️',
+    playlist: '📼',
+    last: '🎧',
+    skips: '⏭️',
+    source: '📻',
+  };
+
   function lengthClass(text) {
     const size = String(text || '').length;
     if (size <= 8) return 's';
@@ -615,6 +631,15 @@
       return m.topTracks[index] || m.topTracks[0] || null;
     }
 
+    // Side facts carry raw numbers (hour, month index) – the labels come from
+    // the app (quiet hours, month names in the interface language).
+    function factParams(fact) {
+      const params = Object.assign({ year }, fact && fact.params ? fact.params : {});
+      if (params.hour != null && typeof options.hourLabel === 'function') params.hour = options.hourLabel(params.hour);
+      if (params.month != null) params.month = typeof options.monthName === 'function' ? options.monthName(params.month) : String(params.month + 1);
+      return params;
+    }
+
     function shapes(row) {
       const p = W.palette(row.palette);
       return `<div class="wr-shapes" aria-hidden="true" style="--wr-shape:${p.shape};--wr-accent:${p.accent}">
@@ -717,6 +742,13 @@
             <div class="wr-number wr-in" style="--d:1">${counter(m.minutes)}<small>${esc(t('wr.minutesUnit'))}</small></div>
             <h2 class="wr-title big wr-in" style="--d:2">${esc(t(keys.title))}</h2>
             <p class="wr-text wr-in" style="--d:3">${esc(t(keys.text, { minutes: number(m.minutes) }))}</p>`;
+        case 'facts':
+          return `${kicker()}
+            <h2 class="wr-title wr-in" style="--d:1">${esc(t(keys.title))}</h2>
+            <ul class="wr-facts">${(row.list || [])
+              .map((fact, index) => `<li class="wr-in" style="--d:${1.3 + index * 0.3}"><span class="wr-fact-ic" aria-hidden="true">${FACT_ICONS[fact.id] || '✦'}</span><span>${esc(t(fact.key, factParams(fact)))}</span></li>`)
+              .join('')}</ul>
+            <p class="wr-text small wr-in" style="--d:4">${esc(t(keys.text))}</p>`;
         case 'share':
           return `${kicker()}
             <h2 class="wr-title wr-in" style="--d:1">${esc(t(keys.title))}</h2>
@@ -735,10 +767,13 @@
 
     function slideHtml(row, index) {
       const p = W.palette(row.palette);
+      const side = row.side
+        ? `<p class="wr-sidefact wr-in" style="--d:4"><span aria-hidden="true">✦</span> ${esc(t(row.side.key, factParams(row.side)))}</p>`
+        : '';
       return `<section class="wr-slide" data-slide="${esc(row.id)}" data-index="${index}" aria-hidden="true"
         style="--wr-bg1:${p.bg1};--wr-bg2:${p.bg2};--wr-ink:${p.ink};--wr-accent:${p.accent};--wr-shape:${p.shape}">
         ${shapes(row)}
-        <div class="wr-content">${body(row)}</div>
+        <div class="wr-content">${body(row)}${side}</div>
       </section>`;
     }
 

@@ -1,6 +1,6 @@
 # CleanMusic – Projekthinweise
 
-## Stand (Version 2.7.0)
+## Stand (Version 2.10.0)
 
 Electron-App für Windows, die Musik-Streamingdienste als offizielle Web-Player einbettet und selbst abspielt: lokale Dateien, 30-Sekunden-Vorschauen (Apple Music, Deezer), Live-Radio, Favoriten, Playlists, Vorschläge, Cutter-Modus (NCS, Kevin-MacLeod-Klassiker, Soundeffekte und freie Musik über Openverse, mit Lizenz und Credit), Vollbild-Player mit Visualizer, optionale Discord Rich Presence und optionale Quellen-Plugins. Seit 0.8: gehörrichtiger Lautstärkeregler (optional Angleichen und Boost über eine Web-Audio-Kette), zehn Themes plus Akzent aus dem Cover, Plugin-API v2 (Ereignisse, Player-Steuerung, Einstellungsfelder) und ein optionales OBS-Overlay-Plugin in `extras/plugins/`. Seit 0.9: Downloads nur „Nur Cutting“ (freie Lizenzen, Credit-.txt, Drag ins Schnittprogramm), lokaler Hör-Verlauf, Startseite mit „Neu für dich“, „Trending & Neuheiten“ (Charts, Neuerscheinungen, Plugin-Charts über `charts()`) und „Wiederentdecken“. Dazu: Medientasten/Windows-Medien-Overlay (mediaSession), Backup als JSON (Import ergänzt nur), Tray-Symbol mit optionalem Weiterlaufen beim Schließen (Herunterfahren nie blockieren). Schlaf-Timer, Video-Credits als .txt. Klang (Bass/Höhen als Shelf-Filter in der Audio-Kette). Fenstergröße/-position in cleanmusic-config.json. Update-Suche bei jedem Start über die GitHub-Releases von `BellocccYT/cleanmusic` (main.js, Abschnitt „Updates“): portable EXE/AppImage laden die neue Datei daneben, prüfen Größe + SHA-256 (`digest` der Release-Assets) und starten per `app.relaunch({ execPath })`. Seit 1.0 zusätzlich ein NSIS-Installer (ein Klick, pro Benutzer): installierte Kopien erkennt main.js am Uninstaller neben der EXE (`isInstalledCopy`), laden `CleanMusic-<version>-setup.exe` in den Temp-Ordner und starten ihn mit `--updated /S --force-run` (kein electron-updater). Release-Asset-Namen müssen `CleanMusic-<version>-portable.exe`, `CleanMusic-<version>-setup.exe` bzw. `CleanMusic-<version>.AppImage` bleiben. Streamer.bot-Plugin Phase 1 in `extras/plugins/streamerbot.js` (Fetch URL: /song, /skip, /pause mit Token, Port 4788, keine Songwünsche, Twitch). 0.10: Warteschlange + Autoplay (renderer/app.js, Abschnitt „Queue + autoplay“: eingereihte Kopien mit `queued`, Autoplay-Kopien mit `autoplay`, Suchtreffer spielen allein). 0.11: Creator-Dienste Epidemic Sound + Artlist (`creator: true` in services.js; main.js „Creator services“: `will-download` nur für deren Sitzungen → Cutting-Ordner + Lizenz-Notiz). Update-Meldung mit kurzem Gong und „Updaten“ / „Erinnere mich später noch einmal“ (2 h + nächster Start). 0.12: Erste-Schritte-Assistent (app.js „First steps“; öffnet nur, wenn noch nichts gespeichert ist – `FIRST_RUN`, nie im Smoke-Test) und „Neu in dieser Version“-Karte (`WHATS_NEW` je Version pflegen, `cleanmusic.seenversion.v1`). 1.0.1: Songwünsche für Plugins (`ctx.player.request`/`requests`/`removeRequest`, main.js `callRenderer` mit Antwort über `player-command-result`; app.js Abschnitt „Song requests“, Einträge mit `requestedBy`), genutzt vom Streamer.bot-Plugin 1.1.0 (`!sr`, `!wrongsong`, `!wishes`, Standard aus). 1.0: Installer, Tastenkürzel-Übersicht (`?`/F1, `SHORTCUTS` in app.js – bei neuen Kürzeln pflegen). Fahrplan: `docs/PLAN-1.0.md` (0.10–0.12 und 1.0 erledigt; Englisch auf 1.1 verschoben). Streamer.bot Phase 2 nach 1.1. Nächstes Feature: Spotify-Playlist-Import (1.1.0) – Bauplan in `docs/PLAN-SPOTIFY-IMPORT.md`; Englisch damit auf 1.2. Danach: YouTube-Music-Playlists per Link (1.2.0) – Bauplan inkl. Veröffentlichen in `docs/PLAN-YTMUSIC-IMPORT.md`; Englisch dann auf 1.3.
 
@@ -216,6 +216,46 @@ Freunde-Tab neu + Menü am Freunde-Symbol (für 2.9.0, `WHATS_NEW['2.9.0']`, nur
 
 Social 2.8 – Freundescodes für mehrere + klare Grenzen (gebaut 02.12.2026, `WHATS_NEW['2.8.0']`, **Worker noch nicht deployt**, Details `docs/PLAN-SOCIAL.md` Abschnitt „2.8“): Neues Server-Modul `server/social/src/codes.js` (Erzeugen/Einlösen sind aus `accounts.js` dorthin umgezogen; `routes.js` zeigt darauf; `migrateCodes` ergänzt `codes.max_uses`/`uses`/`created` per `ALTER TABLE`, läuft nach `migrateRequests`). `POST /v1/friend-code { requests, uses 2–30, days 1|7, auto }` (reine Regel `proto.friendCodeOptions`; `auto` = „Ohne Nachfrage annehmen“, gespeichert als `ask = 0`), Antwort mit `id` (erste 16 Zeichen des Hashs, `proto.CODE_ID_RE`), `max`, `uses`; `{ revoke: true, id }` zieht einen Code zurück, ohne `id` alle. Offen: 10 Codes für eine Person (11. verdrängt den ältesten) + höchstens 3 Mehrfach-Codes (4. → 409 `zu-viele-codes`). Jede Einlösung zählt und macht eine Anfrage wie 2.1 (bzw. sofort Freunde bei `auto`); ein Mehrfach-Code öffnet keine wartende oder abgelehnte Anfrage neu und zählt dann nicht; aufgebrauchte bleiben bis zum Ablauf gelistet. `GET /v1/friends` liefert `codes`. `requests.js`: `openRequest`/`pendingAnswer`/`requestBlocked`/`makeRequest` statt `redeemAsRequest`, bis zu 100 eingehende Anfragen (`LIMITS.openRequestsIn`, Hub-Limit `openRequestsIn`), Listen bis 100. Grenzen gelockert: `code` 30/h (neu 15), `redeem` 60/h (30) + `redeemMiss` 20/h (10, nur falsche Codes, über `hub.peek`), `answer` 150/h (60), `friends` 60/min, `IP_LIMIT` 1200/10 min. **Jede 429** = `tooMany` (`src/http.js`): `{ error: 'zu-oft', what, retryAt, message }` + `Retry-After`; `hub.hit(…, what)`/`peek` merken die Grenze in `this.blocked`, `fetch` baut die Antwort (nur bei `zu-oft`, `zu-viele-konten`/`name-tag` bleiben). Test-Grenze `weekCodeTtlMs`. Protokoll: `LIMITS.openFriendCodes`/`openMultiCodes`/`multiCodeUses`/`multiCodeTtlMs`/`openRequestsIn`. App: `renderer/core/social.js` `normalizeInvite`/`codeRequest`/`rememberCodes`/`ownCodes`/`rateInfo`/`newFriends`, Zustand `cleanmusic.social.v1` um `invite` und `codes` (Klartext eigener Codes, max. 20, nur lokal), `normalizeFriends` mit `codes`/`features.codes`. `renderer/app.js`: `inviteFormHtml` (Umschalter „Für eine Person“/„Für mehrere“, Gültigkeit, Anzahl, „Ohne Nachfrage annehmen“), `ownCodesHtml` („Deine offenen Codes“ mit Zähler, Kopieren, Zurückziehen, „Alle zurückziehen“), `createFriendCode(options)` (Server ohne `max` → `oldServer`-Hinweis, nur „Alle zurückziehen“), `copyFriendCode`, `revokeFriendCode`, `acceptAllRequests` („Alle annehmen“ ab zwei Anfragen), `socialRateText` (Texte `soc.rate.*`, „in 3 Minuten (um 14:05)“), Hinweis bei neuen Freunden (`knownFriend` verhindert Doppel-Meldungen). `social-main.js` reicht `what`/`retryAt` durch; Fake-Server: Mehrfach-Codes, `throttle()`, `setLegacyCodes()`. Tests: Worker „2.8 …“ (3 neue, 33 gesamt), `test/social.test.js`, `test/social-protocol.test.js`, Smoke `SMOKE_SOCIAL_SERVER.multiCodes`. Datenschutzseite und `site/f/` ergänzt.
 
+**Freunde direkt zum Gemeinsam Hören einladen (2.10.0, gebaut 03.12.2026, Worker noch nicht deployt):**
+Im Raum steht unter dem Code „Freunde einladen“ (Liste `.social-room-invite`, je Freund
+`data-social="room-invite-user"`, `roomRt.invited` zeigt „✓ eingeladen“; Kopf
+`.social-room-invite-head` mit **„Alle online einladen“** → `onlineRoomCandidates`/
+`inviteOnlineFriends`/`inviteFriendsToRoom`, eine Anfrage `{ ids }` für bis zu 10, Antwort
+`{ sent, results }`), zusätzlich im ⋯-Menü jedes Freundes, als ＋ an Online-Zeilen des
+Freunde-Menüs und an jeder Freundeskachel. Eingeladene sehen die Einladung oben in der
+Freunde-Ansicht (Panel `.social-invites`, Zeile `.social-invite-row` mit Beitreten/Später und
+Restzeit `data-left`/`inviteLeft`, Ticker in `socialAgoTick`), im Freunde-Menü und als Karte
+`presence-invite` (`inviteToast`, 20 s, nicht im Smoke); offene Einladungen zählt
+`SOC.navBadge(requests, live, invites)` (Klasse `.nav-count.invites`) in der Seitenleiste und am
+oberen Symbol. Der Host benennt den Raum („Raum benennen“ → `renameRoom`/`askText`,
+`POST /v1/room/name`, Header `esc(roomTitle(room))`, Socket-Nachricht `t: 'name'`), Einladungen
+zeigen `inviteHint` (Raumname, „N im Raum“, „Jam“); im Jam-Kopf lädt „Alle in die Jam einladen“
+(`startJamAndInvite`) erst die Jam und dann alle Online-Freunde ein. Beitreten ist ein Klick
+über `acceptRoomInvite` → `roomEnter` (bei laufendem anderen Raum Rückfrage), kein Code/Link.
+Protokoll: `POST /v1/room/invite` (`id` oder `ids[]`) / `.../accept` / `.../decline`,
+`POST /v1/room/name`, `proto.cleanRoomName` (40 Zeichen, eine Zeile), `LIMITS.roomInvites` 10
+offen je Raum, `roomInviteTtlMs` 10 Minuten. Server (`rooms.js`): Tabelle
+`room_invites` (PK `(room, to_id)`, erneutes Einladen frischt auf), Spalte `rooms.name`
+(Migration), Rate `rinvite` 20/h (12/h für
+neue Konten, ein Treffer je Sammel-Aufruf), Ablehnen `rinvdecl` 60/h, Umbenennen `rname` 20/h,
+nur Freunde, nicht in Mitglieder/Entfernte/vollen Raum, Löschen beim Annehmen/Ablehnen/Konto/Raum/
+Ablauf (`cleanupRooms`); `listInvites` liefert `invites` (mit `roomName`, `jam`) in
+`GET /v1/friends`. Client
+(`core/social.js`): `normalizeInvites`/`newInvites`, `normalizeRoom.name`, `cleanText`,
+`features.invites`. Keine neuen
+Nutzerdaten, kein neuer Persist-Schlüssel. Tests: Worker „S3 rooms“ + „2.10 room invitations“
+(34, inkl. `ids[]`, Raumname, `jam` in der Einladung), `test/social.test.js` (17, inkl.
+`navBadge`, Raumname, `jam`), `test/social-protocol.test.js` (`cleanRoomName`), Smoke
+`SMOKE_SOCIAL_SERVER.rooms`
+(`inviteList`, `inviteRows`, `inviteLeft`, `inviteBadge`, `inviteJoined`, `inviteMembers`,
+`inviteBatch`, `inviteOnline`, `inviteName`, `inviteRowText`, `inviteAgain`, `inviteDeclined`,
+`inviteAfterClose`, `renamed`, `renameState`, `hostRoomName`); Fake-Server
+`social-main.js` mit `invites`, `ids[]` und Raumnamen. Datenschutzseite ergänzt. Ohne Deploy antwortet der Live-Server auf
+die neuen Pfade `unbekannt` → `roomCall(..., { soft: 'invites' | 'name' })` setzt
+`roomRt.noInvites`/`noName`, blendet nur diesen Teil aus (Raum bleibt nutzbar) und nennt
+„Dieser Server kennt Einladungen/Raumnamen noch nicht“. Offen: Deploy zusammen mit 2.8.
+Details: `docs/PLAN-SOCIAL.md`, Abschnitt „2.10.0“.
+
 Social 2.1.1 (nach 2.1.0, noch nicht veröffentlicht) – Freunde-Ansicht mit Cover-Karten und Live-Gefühl: Wer hört, erscheint in `#view-friends` als Karte (`socialListenCard(friend, false, fresh)`, Klasse `social-listen social-card`: Cover, „hört gerade“ mit Equalizer-Balken nur bei `activity.playing`, Name/Avatar, „vor X Min.“ = letzte Meldung – kein Fortschritt, kein geratener Start –, „Mithören“ über `playFriend`/`findSharedEntry`, ⋯-Menü, feste Emojis); die übrigen Freunde kompakt darunter (online zuerst, `.social-all`), Reaktionen als „Reaktionen an dich“ direkt nach den Karten, Startseite mit kleinem Cover. Cover **ohne Server-Änderung**: `CMSocial.coverSource` (Deezer/Apple → `bridge.requestLink`, YouTube → `i.ytimg.com`-Vorschaubild aus der geprüften ID, sonst `bridge.searchCatalog` + `pickCover` mit Titel-/Artist-Abgleich), `safeImage` (nur https, keine Anführungszeichen; Apple 100 → 300 px), `coverId` für `data-cover`; in `app.js` Cache `socialCovers` (nur im Speicher, max. 200, auch „nichts gefunden“), höchstens 2 Abfragen gleichzeitig (`queueCover`/`pumpCovers`), `paintCover` füllt nachträglich ohne Neuzeichnen, kaputte Bilder → Farbverlauf aus dem Theme. Live-Effekte: `socialFx` merkt, was zuletzt gezeichnet war (`CMSocial.freshKeys`, `cardKey`) – neue Karten blenden ein, neue Anfragen leuchten zweimal auf, neue Reaktionen fliegen ein, gesendete steigen per `socialFly` vom Knopf auf; `openFriendsView` setzt Karten/Anfragen zurück. Keine Bewegung bei `prefers-reduced-motion`, `html[data-perf='saver']` und – Equalizer/Live-Punkt pausiert – bei `html.doc-hidden` (`visibilitychange`). Smoke `SMOKE_SOCIAL_SERVER.ui` prüft `cards`/`homeCover` (Hörende sind keine Listenzeile mehr, `rows === 0`). Test „2.1.1 cards“ in `test/social.test.js`.
 
 Social 2.0.0 – weniger Anfragen + PoW 22: `renderer/core/social.js` `pollPlan` (rein, Test in `test/social.test.js`) entscheidet für den 30-s-Poll, ob `/v1/friends` abgefragt wird – nur bei sichtbarem Fenster, im Freunde-Fenster höchstens alle 30 s, sonst alle 3 min; `GET /v1/groups` nur, wenn der Nutzer in einer Gruppe ist oder die letzte Gruppen-Abfrage ≥ 10 min her ist (direktes Erstellen/Beitreten lädt über `refreshFriends` ohnehin). `refreshFriends` holt Gruppen jetzt getrennt über `refreshGroups` (`socialRt.groupsLoaded`), `startSocialTimers` ruft `socialPoll` alle 30 s. `server/social/wrangler.toml`: `POW_BITS = "22"` (Deploy nur mit dem CleanMusic-Konto, siehe `docs/PLAN-2.0-RELEASE.md`). Smoke `SMOKE_SOCIAL_SERVER` unverändert grün.
@@ -389,13 +429,20 @@ Eine animierte Vollbild-Story im Stil von Spotify Wrapped. Verfügbar vom 1. bis
 Test `test/wrapped.test.js` in `test:unit`): `windowTimes`/`availability`/`isOpen`,
 `metrics(input)` (Hörminuten aus `CMStats.review`, Top-Artist + Top 5, Top-Song + Top 5, stärkster
 Monat, Tageszeit-Typ, Artist-/Titelzahl, Lieblingsquelle, Playlist des Jahres, Favoriten/„Mehr
-davon“), `comparison` (Tage/Flüge/Zugfahrten/Filme/Spiele/Songs), `plan` (Folienplan, unter 30
-Minuten Kurzfassung `intro/short/share`), `PALETTES`/`paint` (eigene Farben, Kontrast ≥ 4,5:1,
+davon“, seit 2.10 erster/letzter Titel des Jahres aus dem Verlauf und die Zahl der Skips),
+`facts(m)` (Side-Facts: `FACTS` mit `when`/`params`/`weight`, u. a. häufigster Titel, Anteil des
+Top-Artists, Hörzeit in Tagen, stärkster Monat, erste/letzte Titel, Artists/Titel, Stoßzeit,
+neue Favoriten, Playlist, Skips, Quelle; `when` hält jeden Fakt ehrlich, `last` entfällt bei
+gleichem ersten/letzten Titel, nichts in der Kurzfassung), `comparison` (Tage/Flüge/Zugfahrten/Filme/Spiele/Songs), `plan` (Folienplan, unter 30
+Minuten Kurzfassung `intro/short/share`; seit 2.10 die Folie `facts` ab drei Fakten und eine
+`side`-Randnotiz je inhaltlicher Folie, nie zum selben Thema), `PALETTES`/`paint` (eigene Farben, Kontrast ≥ 4,5:1,
 benachbarte Folien teilen nie eine), `textKeys`/`TEXT_KEYS`/`badges`. **Darstellung** in
 `renderer/wrapped-story.js` (`window.CMWrappedStory.open`, geladen vor app.js): Vollbild-Overlay
 `#wrapped` mit Folien, Fortschrittsbalken, automatischem Weiter, Tippen/Pfeiltasten vor/zurück,
 Pause (Leertaste/Halten), Escape, Tastatur bedienbar, `prefers-reduced-motion` nur Überblenden,
-Sparmodus ohne teure Effekte (`html[data-perf='saver']`), läuft auch in der Handy-Ansicht. **Musik:**
+Sparmodus ohne teure Effekte (`html[data-perf='saver']`), läuft auch in der Handy-Ansicht.
+Side-Facts als `.wr-facts`-Karten mit Symbol je Fakt (Stunde/Monat beschriftet die App über
+`hourLabel`/`monthName`, siehe `factParams`) und als `.wr-sidefact`-Pille; **Musik:**
 Top-Song-Folien streamen die 30-s-Vorschauen der eigenen Top-Titel über ein eigenes `<audio>`
 (`wrappedPreviewUrl` in app.js – Vorschau/`freshPreview`/Katalogsuche, nie lokal/Radio), sonst
 selbst erzeugte Web-Audio-Musik (eigener `AudioContext`, Am–F–C–G-Loop, kein File); Ton-Knopf
@@ -406,7 +453,8 @@ wie `save-png`/`copy-png` im Rückblick (Web-App: Download). Zustand `cleanmusic
 (`STORAGE.wrapped`, Shape `wrapped`). CSS `renderer/wrapped.css` (nach `styles.css`/
 `lyric-stage.css` geladen); Screenshots per `tools/shoot-wrapped.js` + `tools/wrapped-preview.html`
 (`docs/images/wrapped/`). Smoke `SMOKE_WRAPPED` (`wrappedSmoke` in app.js: Beispieldaten, Karte,
-Folien, Weiterschalten, Ton-Knopf, PNG, Karte nach dem Stichtag weg). Web-App: der Rückblick ist in
+Folien, Weiterschalten, Ton-Knopf, PNG, Karte nach dem Stichtag weg; seit 2.10 `factsSlide`,
+`factCards`, `sidefacts`, `factText`). Web-App: der Rückblick ist in
 `web/web.css` ausgeblendet, die Startseiten-Karte erscheint trotzdem (Story, Vorschau-Stream und
 PNG-Download funktionieren dort).
 

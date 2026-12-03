@@ -124,15 +124,18 @@ check('metrics sums the months itself through CMStats', () => {
 check('history, favourites, playlists and taste', () => {
   const stats = sampleStats();
   const review = S.review(stats.months, { period: 'year', now: AT });
-  const t2026 = new Date(2026, 3, 1).getTime();
+  const tApr = new Date(2026, 3, 1).getTime();
+  const tMay = new Date(2026, 4, 1).getTime();
+  const tJun = new Date(2026, 5, 1).getTime();
+  const t2026 = tApr;
   const t2025 = new Date(2025, 3, 1).getTime();
   const m = W.metrics({
     review,
     year: 2026,
     history: [
-      { entry: { id: 'dz:1' }, plays: 40, first: t2026, last: t2026 },
-      { entry: { id: 'dz:2' }, plays: 25, first: t2025, last: t2026 },
-      { entry: { id: 'dz:3' }, plays: 3, first: t2026, last: t2026 },
+      { entry: { id: 'dz:1', title: 'Neon Rain', artist: 'Luna Vale' }, plays: 40, first: tApr, last: tMay },
+      { entry: { id: 'dz:2', title: 'Paper Hearts', artist: 'Luna Vale' }, plays: 25, first: t2025, last: tMay },
+      { entry: { id: 'dz:3', title: 'Northbound', artist: 'The Quiet Owls' }, plays: 3, first: tJun, last: tJun },
       { entry: null, first: t2026 },
     ],
     favorites: [
@@ -150,6 +153,7 @@ check('history, favourites, playlists and taste', () => {
     taste: {
       tracks: { a: { value: 1, at: t2026 }, b: { value: -1, at: t2026 }, c: { value: 1, at: t2025 } },
       artists: { d: { value: 1 } },
+      skips: [{ at: tJun, a: 'x' }, { at: t2025, a: 'y' }],
     },
   });
   assert.equal(m.newCount, 2, 'zwei Titel 2026 zum ersten Mal gehört');
@@ -158,10 +162,49 @@ check('history, favourites, playlists and taste', () => {
   assert.equal(m.playlist.name, 'Nachtfahrt');
   assert.equal(m.playlist.minutes, 540);
   assert.equal(m.playlist.matched, 2, 'Duplikate zählen einmal');
+  // 2.10: first and last title of the year, skips of the year only.
+  assert.equal(m.firstTrack.title, 'Neon Rain');
+  assert.equal(m.lastTrack.title, 'Northbound');
+  assert.equal(m.skips, 1);
   // A playlist needs two heard titles and ten minutes.
   assert.equal(W.topPlaylist([{ id: 'x', name: 'x', items: [{ id: 'a' }] }], { a: { s: 9999 } }), null);
   assert.equal(W.topPlaylist([{ id: 'x', name: 'x', items: [{ id: 'a' }, { id: 'b' }] }], { a: { s: 200 }, b: { s: 200 } }), null);
   assert.equal(W.topPlaylist([{ id: 'x', name: 'x', items: [{ id: 'a' }, { id: 'b' }] }], { a: { s: 400 }, b: { s: 300 } }).minutes, 12);
+});
+
+check('side facts: only true notes, ordered by weight, none in the short version', () => {
+  const stats = sampleStats();
+  const review = S.review(stats.months, { period: 'year', now: AT });
+  const tApr = new Date(2026, 3, 1).getTime();
+  const m = plain(W.metrics({
+    review,
+    year: 2026,
+    history: [{ entry: { id: 'dz:1', title: 'Neon Rain', artist: 'Luna Vale' }, plays: 40, first: tApr, last: tApr }],
+    favorites: [{ id: 'dz:1', addedAt: tApr }],
+    taste: { skips: [{ at: tApr, a: 'x' }, { at: tApr, a: 'y' }, { at: tApr, a: 'z' }, { at: tApr, a: 'q' }, { at: tApr, a: 'w' }] },
+  }));
+  const list = W.facts(m);
+  const ids = list.map((row) => row.id);
+  assert.equal(ids[0], 'repeat', 'meistgehörter Titel zuerst');
+  assert.ok(ids.includes('share') && ids.includes('days') && ids.includes('month'));
+  assert.ok(ids.includes('first') && ids.includes('skips'), 'erster Titel und Skips');
+  assert.ok(!ids.includes('last'), 'erster und letzter Titel sind derselbe');
+  assert.ok(!ids.includes('playlist'), 'keine Playlist dabei');
+  list.forEach((row) => {
+    assert.ok(row.key.startsWith('wr.fact.'));
+    assert.ok(W.TEXT_KEYS.includes(row.key), `${row.key} fehlt in TEXT_KEYS`);
+  });
+  // Raw numbers stay raw – the story labels the hour and the month.
+  assert.equal(list.find((row) => row.id === 'hour').params.hour, 23);
+  assert.equal(list.find((row) => row.id === 'month').params.month, 10);
+  // Thresholds: two plays are no "repeat" story, five skips are.
+  const quiet = W.facts({ short: false, minutes: 10, topTrack: { plays: 2, entry: { title: 'x' } }, artistCount: 0, heart: {}, skips: 4 });
+  assert.ok(!quiet.some((row) => row.id === 'repeat'));
+  assert.ok(!quiet.some((row) => row.id === 'skips'));
+  assert.deepEqual(plain(W.facts({ short: true })), []);
+  assert.deepEqual(plain(W.facts(null)), []);
+  // Each fact definition appears once in the text key list.
+  W.FACTS.forEach((row) => assert.ok(W.TEXT_KEYS.includes(`wr.fact.${row.id}`)));
 });
 
 check('slide plan for a full year', () => {
@@ -176,8 +219,19 @@ check('slide plan for a full year', () => {
   const slides = plain(W.plan(m));
   assert.deepEqual(
     slides.map((row) => row.id),
-    ['intro', 'minutes', 'daytime', 'month', 'variety', 'source', 'playlist', 'heart', 'artist', 'artists', 'song', 'songs', 'share']
+    ['intro', 'minutes', 'daytime', 'month', 'variety', 'facts', 'source', 'playlist', 'heart', 'artist', 'artists', 'song', 'songs', 'share']
   );
+  // 2.10: "Side facts" – up to six cards on the slide, one note on every other slide.
+  const factsSlide = slides.find((row) => row.id === 'facts');
+  assert.equal(factsSlide.list.length, 6);
+  assert.deepEqual(factsSlide.list.map((row) => row.id), ['repeat', 'share', 'days', 'month', 'artists', 'hour']);
+  assert.equal(typeof factsSlide.list[0].key, 'string');
+  const withSide = slides.filter((row) => row.side);
+  assert.equal(withSide.length, 11, 'jede inhaltliche Folie hat eine Randnotiz');
+  withSide.forEach((row) => assert.ok(W.TEXT_KEYS.includes(row.side.key), `${row.id}: ${row.side.key}`));
+  assert.equal(slides.find((row) => row.id === 'minutes').side.id, 'repeat');
+  assert.ok(!slides.find((row) => row.id === 'intro').side);
+  assert.ok(!slides.find((row) => row.id === 'share').side);
   // Music: previews only on the top-song slides, generated music elsewhere.
   slides.forEach((row) => {
     assert.equal(row.music, row.id === 'song' || row.id === 'songs' ? 'preview' : 'synth', row.id);

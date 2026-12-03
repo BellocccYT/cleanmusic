@@ -152,8 +152,14 @@ check('S3: room codes, shared room state, clock offset, socket address', () => {
   assert.equal(P.parseRoomCode('F1-0123-4567-89AZ G1-0123-4567-89AZ'), '');
   assert.equal(P.parseRoomCode('G1-AAAA-BBBB-CCCC R1-0123-4567-89AZ'), code);
   assert.ok(P.isEndpoint('POST', '/v1/room/join') && P.isEndpoint('GET', P.ROOM_LIVE));
+  assert.ok(P.isEndpoint('POST', '/v1/room/name') && P.isEndpoint('POST', '/v1/room/invite'));
   assert.deepEqual(P.ROOM_MESSAGES, ['state', 'react', 'time', 'jam', 'add', 'unqueue', 'queue-clear']);
   assert.equal(P.LIMITS.roomQueue, 50);
+  // 2.9: room names – one line, no control/bidi characters, at most 40 characters.
+  assert.equal(P.cleanRoomName('  Lena \t Wohnzimmer  '), 'Lena Wohnzimmer');
+  assert.equal(P.cleanRoomName('a\u0000b\u202ec'), 'a b c');
+  assert.equal(P.cleanRoomName('x'.repeat(60)).length, 40);
+  assert.equal(P.cleanRoomName(null), '');
 
   const now = 1795500000000;
   const ref = { src: 'deezer', id: '3135553', title: 'One More Time', artist: 'Daft Punk' };

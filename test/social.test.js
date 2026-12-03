@@ -263,12 +263,12 @@ check('2.1 requests + online: payload, old servers, sorting, notices every time 
     sent: [{ to: { id: B, name: 'Rob' }, at: now - 2000, expires: now + 5000 }],
   }, now);
   assert.equal(data.me.showOnline, true);
-  assert.deepEqual(plain(data.features), { requests: true, presence: true, codes: false });
+  assert.deepEqual(plain(data.features), { requests: true, presence: true, codes: false, invites: false });
   assert.deepEqual(plain(data.friends.map((f) => f.online)), [true, false, false], 'nur echtes true');
   assert.deepEqual(plain(data.requests.map((r) => r.from.name)), ['Anna'], 'abgelaufen und kaputt raus');
   assert.equal(data.sent[0].to.id, B);
   const old = S.normalizeFriends({ now, me: { id: A, name: 'Ich' }, friends: [] }, now);
-  assert.deepEqual(plain(old.features), { requests: false, presence: false, codes: false }, 'Server vor 2.1');
+  assert.deepEqual(plain(old.features), { requests: false, presence: false, codes: false, invites: false }, 'Server vor 2.1');
   assert.equal(old.me.showOnline, null);
   assert.deepEqual(plain(old.requests), []);
   assert.deepEqual(plain(S.sortFriends(data.friends, now).map((f) => f.name)), ['Anna', 'Rob', 'Bert'], 'hört gerade, online, Rest');
@@ -295,6 +295,10 @@ check('2.1 requests + online: payload, old servers, sorting, notices every time 
   assert.deepEqual(plain(S.navBadge(data.requests, 3)), { text: '1', kind: 'requests', title: '1 offene Freundschaftsanfrage' });
   assert.deepEqual(plain(S.navBadge([], 2)), { text: '2', kind: 'live', title: '2 Freunde hören gerade' });
   assert.equal(S.navBadge([], 0).text, '');
+  // 2.10: an open invitation counts in the badge – after requests, before "hört gerade".
+  assert.deepEqual(plain(S.navBadge([], 5, 2)), { text: '2', kind: 'invites', title: '2 Einladungen zum Gemeinsam hören' });
+  assert.equal(S.navBadge([], 0, 1).title, '1 Einladung zum Gemeinsam hören');
+  assert.equal(S.navBadge([{ from: {} }], 5, 2).kind, 'requests');
   assert.equal(S.expiresIn(now + 3 * 86400000, now), 'noch 3 Tage');
 });
 
@@ -307,10 +311,12 @@ check('S3 rooms: code, snapshot, guest follows (title, pause, seek), host sends,
   const room = S.normalizeRoom({
     id: 'RRRRABCDEFGHJKMNPQRSTVWX',
     host: A,
+    name: '  Wohnzimmer ',
     members: [{ id: A, name: 'Host', online: true }, { id: B, name: 'Gast' }, { id: 'kaputt' }],
     state: { ref, pos: 10, at: 5, playing: true, full: true },
   }, B);
   assert.equal(room.isHost, false);
+  assert.equal(room.name, 'Wohnzimmer', '2.9: Raumname');
   assert.deepEqual(plain(room.members.map((m) => [m.name, m.host, m.online, m.self])), [['Host', true, true, false], ['Gast', false, false, true]]);
   assert.equal(S.roomState({ ref: { src: 'local', title: 'x' } }), null);
   assert.equal(S.roomState({ ref: null, playing: true }).playing, false);
@@ -387,6 +393,33 @@ check('2.2 Jam: snapshot with queue, clean entries, older servers stay closed', 
   assert.deepEqual(plain(old.queue), []);
   assert.equal(old.supportsJam, false, 'Server vor 2.2');
   assert.deepEqual(plain(S.normalizeRoomQueue(null)), []);
+});
+
+check('2.10 room invitations: cleaned, expired dropped, one per room, only new ones get a card', () => {
+  const now = 1795500000000;
+  const room = 'RRRRABCDEFGHJKMNPQRSTVWX';
+  const clean = plain(S.normalizeInvites([
+    { id: room, from: { id: A, name: 'Lena' }, members: 3, at: 20, expires: now + 600000 },
+    { id: room, from: { id: A, name: 'Lena' }, members: 3, at: 10, expires: now + 600000 }, // doppelt
+    { id: 'RRRRABCDEFGHJKMNPQRSTVWY', from: { id: A, name: 'Lena' }, members: 1, at: 5, expires: now - 1 }, // abgelaufen
+    { id: 'RRRRABCDEFGHJKMNPQRSTVWY', from: { id: 'kaputt' }, members: 1, at: 5, expires: now + 600000 },
+    { id: 'zu-kurz', from: { id: B, name: 'Max' }, members: 1, at: 5, expires: now + 600000 },
+    { id: 'RRRRABCDEFGHJKMNPQRSTVWY', from: { id: B, name: 'Max' }, members: 99, roomName: ' Wohnzimmer ', jam: true, at: 5, expires: now + 600000 },
+  ], now));
+  assert.equal(clean.length, 2);
+  assert.deepEqual(clean[0], { room, from: { id: A, tag: A.slice(0, 4), name: 'Lena' }, name: '', jam: false, members: 3, at: 20, expires: now + 600000 });
+  assert.equal(clean[1].members, 20, 'auf die Raumgröße begrenzt');
+  assert.equal(clean[1].name, 'Wohnzimmer', '2.9: Raumname');
+  assert.equal(clean[1].jam, true, '2.9: offene Jam');
+  assert.deepEqual(plain(S.normalizeInvites(null, now)), []);
+  // Only new invitations get a card – never on the first load.
+  assert.deepEqual(plain(S.newInvites(null, clean)), []);
+  assert.deepEqual(plain(S.newInvites([room], clean).map((row) => row.room)), ['RRRRABCDEFGHJKMNPQRSTVWY']);
+  // The friends payload carries them and knows whether the server has them.
+  const payload = S.normalizeFriends({ me: { id: A, name: 'Lena' }, friends: [], invites: [{ id: room, from: { id: B, name: 'Max' }, members: 2, at: 5, expires: now + 1000 }], now }, now);
+  assert.equal(payload.invites.length, 1);
+  assert.equal(payload.features.invites, true);
+  assert.equal(S.normalizeFriends({ me: { id: A, name: 'Lena' }, friends: [], now }, now).features.invites, false, 'Server vor 2.10');
 });
 
 check('2.1.1 cards: cover source without the server, safe image URLs, careful search pick, fresh keys', () => {

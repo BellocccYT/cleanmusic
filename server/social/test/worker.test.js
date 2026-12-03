@@ -640,10 +640,14 @@ test('S3 rooms: code, live sockets, host steers, reactions, time, kick, host han
   assert.match(made.data.code, proto.ROOM_CODE_RE);
   assert.equal(made.data.room.host, host.id);
   assert.equal((await call(host, 'GET', '/v1/room/live')).status, 426, 'nur WebSocket');
+  // 2.9: the host names the room – the name comes with every snapshot.
+  assert.equal((await call(host, 'POST', '/v1/room/name', { name: '  Lena \t Wohnzimmer ' })).data.name, 'Lena Wohnzimmer');
   assert.equal((await call(guest, 'POST', '/v1/room/join', { code: 'R1-0000-0000-0000' })).status, 404);
   const joined = await call(guest, 'POST', '/v1/room/join', { code: made.data.code.toLowerCase().replace(/-/g, ' ') });
   assert.equal(joined.status, 201, JSON.stringify(joined.data));
   assert.equal(joined.data.room.members.length, 2);
+  assert.equal(joined.data.room.name, 'Lena Wohnzimmer');
+  assert.equal((await call(guest, 'POST', '/v1/room/name', { name: 'Meins' })).data.error, 'nur-host');
 
   const hs = await live(host);
   const gs = await live(guest);
@@ -742,4 +746,76 @@ test('S3 rooms: code, live sockets, host steers, reactions, time, kick, host han
     }
   }
   await wait(300);
+});
+
+test('2.10 room invitations: only friends, one per room, join without code, decline, room closed', async () => {
+  const host = client();
+  const friend = client();
+  const stranger = client();
+  for (const who of [host, friend, stranger]) await account(who);
+  await befriend(host, friend);
+  const made = await call(host, 'POST', '/v1/room', {});
+  assert.equal(made.status, 201, JSON.stringify(made.data));
+  const roomId = made.data.room.id;
+  // 2.9: room name and an open Jam travel with the invitation.
+  const hs = await live(host);
+  await hs.next('hello');
+  assert.equal((await call(host, 'POST', '/v1/room/name', { name: 'Wohnzimmer' })).data.name, 'Wohnzimmer');
+  hs.send({ t: 'jam', on: true });
+  assert.equal((await hs.next('jam')).jam, true);
+  // Own account, unknown ids and non-friends are refused; so is an inviter outside a room.
+  assert.equal((await call(host, 'POST', '/v1/room/invite', { id: host.id })).status, 400);
+  assert.equal((await call(host, 'POST', '/v1/room/invite', { id: 'kaputt' })).status, 400);
+  assert.equal((await call(host, 'POST', '/v1/room/invite', { id: stranger.id })).data.error, 'kein-freund');
+  assert.equal((await call(stranger, 'POST', '/v1/room/invite', { id: host.id })).data.error, 'kein-raum');
+  // 2.10: several friends at once – one call, one report per person (self,
+  // unknown and foreign ids are skipped, never guessed).
+  const batch = await call(host, 'POST', '/v1/room/invite', { ids: [friend.id, stranger.id, host.id, 'kaputt'] });
+  assert.equal(batch.status, 200, JSON.stringify(batch.data));
+  assert.equal(batch.data.sent, 1);
+  assert.equal(batch.data.results.length, 2);
+  assert.deepEqual(batch.data.results.map((row) => [row.ok, row.error || '']), [[true, ''], [false, 'kein-freund']]);
+  const invite = await call(host, 'POST', '/v1/room/invite', { id: friend.id });
+  assert.equal(invite.status, 200, JSON.stringify(invite.data));
+  assert.ok(invite.data.expires > Date.now());
+  // The invited friend sees it in the friends list – the room id is all it takes.
+  let list = await call(friend, 'GET', '/v1/friends');
+  assert.equal(list.data.invites.length, 1);
+  assert.equal(list.data.invites[0].id, roomId);
+  assert.equal(list.data.invites[0].from.id, host.id);
+  assert.equal(list.data.invites[0].members, 1);
+  assert.equal(list.data.invites[0].roomName, 'Wohnzimmer');
+  assert.equal(list.data.invites[0].jam, true);
+  // Inviting again refreshes the same invitation instead of piling up.
+  assert.equal((await call(host, 'POST', '/v1/room/invite', { id: friend.id })).status, 200);
+  list = await call(friend, 'GET', '/v1/friends');
+  assert.equal(list.data.invites.length, 1);
+  // Someone else cannot accept an invitation that is not theirs.
+  assert.equal((await call(stranger, 'POST', '/v1/room/invite/accept', { id: roomId })).data.error, 'einladung');
+  // Accept: member without any code, invitation gone.
+  const joined = await call(friend, 'POST', '/v1/room/invite/accept', { id: roomId });
+  assert.equal(joined.status, 201, JSON.stringify(joined.data));
+  assert.equal(joined.data.room.members.length, 2);
+  assert.equal((await call(friend, 'GET', '/v1/friends')).data.invites.length, 0);
+  assert.equal((await call(friend, 'GET', '/v1/room')).data.room.id, roomId);
+  // Decline: out of the room, invited again, declined – gone and no member.
+  assert.equal((await call(friend, 'POST', '/v1/room/leave', {})).status, 200);
+  assert.equal((await call(host, 'POST', '/v1/room/invite', { id: friend.id })).status, 200);
+  assert.equal((await call(friend, 'GET', '/v1/friends')).data.invites.length, 1);
+  assert.equal((await call(friend, 'POST', '/v1/room/invite/decline', { id: roomId })).data.ok, true);
+  assert.equal((await call(friend, 'GET', '/v1/friends')).data.invites.length, 0);
+  assert.equal((await call(friend, 'POST', '/v1/room/invite/accept', { id: roomId })).status, 404);
+  assert.equal((await call(friend, 'GET', '/v1/room')).data.room, null);
+  // Blocking ends the friendship, so the invitation no longer goes out.
+  await call(friend, 'POST', '/v1/block', { id: host.id });
+  assert.equal((await call(host, 'POST', '/v1/room/invite', { id: friend.id })).status, 404);
+  assert.equal((await call(friend, 'GET', '/v1/friends')).data.invites.length, 0);
+  await call(friend, 'POST', '/v1/block', { id: host.id, block: false });
+  await befriend(host, friend);
+  // A closed room takes its open invitations with it.
+  assert.equal((await call(host, 'POST', '/v1/room/invite', { id: friend.id })).status, 200);
+  assert.equal((await call(host, 'POST', '/v1/room/leave', { close: true })).data.closed, true);
+  assert.equal((await call(friend, 'GET', '/v1/friends')).data.invites.length, 0);
+  assert.equal((await call(friend, 'POST', '/v1/room/invite/accept', { id: roomId })).status, 404);
+  hs.ws.close(1000, 'ende');
 });

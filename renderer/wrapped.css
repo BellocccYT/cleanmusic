@@ -104,6 +104,67 @@ html.wr-open .toast {
   outline-color: #fff;
 }
 
+/* 2.10: „Side-Facts“ – eine Karte je Fakt auf der Fakten-Folie, dazu eine
+   kleine Notiz auf den anderen Folien (wie die Randnotizen bei Spotify). */
+.wr-facts {
+  list-style: none;
+  margin: calc(var(--u) * 1) 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: calc(var(--u) * 1.2);
+  width: 100%;
+}
+
+.wr-facts li {
+  display: flex;
+  align-items: flex-start;
+  gap: calc(var(--u) * 1.1);
+  padding: calc(var(--u) * 1.2) calc(var(--u) * 1.4);
+  border-radius: calc(var(--u) * 1.6);
+  font: 600 calc(var(--u) * 1.85) / 1.32 'Segoe UI', system-ui, sans-serif;
+  background: color-mix(in srgb, var(--wr-ink) 10%, transparent);
+  border: 1px solid color-mix(in srgb, var(--wr-ink) 18%, transparent);
+}
+
+.wr-fact-ic {
+  flex: 0 0 auto;
+  font-size: calc(var(--u) * 2.2);
+  line-height: 1;
+}
+
+.wr-sidefact {
+  margin: calc(var(--u) * 1.2) 0 0;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--u) * 0.7);
+  padding: calc(var(--u) * 0.6) calc(var(--u) * 1.4);
+  border-radius: 999px;
+  font: 600 calc(var(--u) * 1.6) / 1.25 'Segoe UI', system-ui, sans-serif;
+  background: color-mix(in srgb, var(--wr-ink) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--wr-ink) 20%, transparent);
+}
+
+.wr-sidefact span {
+  color: var(--wr-accent);
+}
+
+@media (max-width: 640px), (max-height: 540px) {
+  .wr-facts {
+    grid-template-columns: 1fr;
+  }
+  .wr-facts li {
+    font-size: calc(var(--u) * 1.75);
+  }
+}
+
+html[data-perf='saver'] .wr-sidefact,
+html[data-perf='saver'] .wr-facts li {
+  animation: none;
+  transition: none;
+}
+
 /* Small windows and the phone layout: the story fills the screen. */
 @media (max-width: 640px), (max-height: 540px) {
   .wr {

@@ -135,7 +135,9 @@ export function friends(hub, account, now) {
   const me = Object.assign(hub.me(account), { showOnline: presence.showsOnline(hub, account.id) });
   // 2.8: your open friend codes with their counters (codes.js) – older apps ignore the field.
   const own = codes.listCodes(hub, account, now);
-  return json(Object.assign({ me, friends: list, reactions, blocked, codes: own, now }, requests.listRequests(hub, account, now)));
+  // 2.10: invitations into rooms ("Gemeinsam hören") – older apps ignore them.
+  const invites = rooms.listInvites(hub, account, now);
+  return json(Object.assign({ me, friends: list, reactions, blocked, codes: own, invites, now }, requests.listRequests(hub, account, now)));
 }
 
 export function activity(hub, account, data, now) {

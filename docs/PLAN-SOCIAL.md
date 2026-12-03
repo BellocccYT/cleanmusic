@@ -315,3 +315,78 @@ bräuchte.
 
 Gut aufteilbar: Worker und Namensfilter sind eigenständig und auch mit OpenCode machbar. Die
 App-Anbindung danach.
+
+### 2.10.0 – Freunde direkt zum Gemeinsam hören einladen ✅ gebaut (03.12.2026; Worker noch nicht deployt)
+
+**Vorher** musste man für „Gemeinsam hören“ den Raumcode kopieren bzw. den Link
+`cleanmusic://friend?c=R1-…` weitergeben (`data-social="room-copy"` in `roomPanelHtml`).
+Das ist umständlich, gerade wenn man mehrere Freunde einladen will.
+
+**Jetzt.** Im Raum steht unter dem Code „Freunde einladen“ mit den Freunden, die noch nicht
+dabei sind (ein Klick je Person), dazu **„Alle online einladen“** (eine Anfrage für bis zu 10
+Personen) und **„Alle in die Jam einladen“** (Host: startet die Jam und lädt alle Online-Freunde
+in einem Zug ein) sowie „Zum Gemeinsam hören einladen“ im ⋯-Menü jedes Freundes, als ＋ in der
+Freundeskachel und im Freunde-Menü. Der Host kann den Raum **benennen** („Lenas Wohnzimmer“);
+Einladungen zeigen den Namen und ob die Jam offen ist. Offene Einladungen zählen im
+Freunde-Zähler der Seitenleiste (eigene Farbe, nach Anfragen, vor „hört gerade“) und laufen auf
+der Karte sichtbar ab („noch 9 Min.“, aktualisiert alle 15 s). Der Eingeladene bekommt eine
+kleine Karte oben rechts („X lädt dich zum Gemeinsam hören ein“, **Beitreten** / **Später**),
+sieht die Einladung oben in der Freunde-Ansicht und im Freunde-Menü an `#btn-top-friends` –
+Beitreten ist ein Klick, ohne Code, ohne Link.
+
+- **Protokoll** (`lib/social-protocol.js`): `POST /v1/room/invite` (ein `id` oder `ids[]`),
+  `/v1/room/invite/accept`, `/v1/room/invite/decline`, `POST /v1/room/name`;
+  `LIMITS.roomInvites` = 10 offen je Raum, `roomInviteTtlMs` = 10 Minuten,
+  `cleanRoomName` (eine Zeile, keine Steuer-/Bidi-Zeichen, 40 Zeichen).
+- **Server** (`server/social/src/rooms.js`): Tabelle `room_invites` (Raum-ID, wer, an wen,
+  `at`, `expires`, PK `(room, to_id)` – eine Einladung je Raum und Person, erneutes Einladen
+  frischt sie auf), Rate `rinvite` 20/h (12/h für Konten < 24 h, **ein** Treffer für eine
+  Sammel-Einladung), Ablehnen `rinvdecl` 60/h, Umbenennen `rname` 20/h. Spalte
+  `rooms.name` (Migration `migrateRooms`, `proto.cleanRoomName`), `POST /v1/room/name` nur für
+  den Host (Broadcast `t: 'name'` an die Mitglieder), Name im Snapshot. `inviteToRoom` nur aus
+  einem eigenen Raum, nur an Freunde, nie an sich selbst, nicht an Mitglieder (Antwort
+  `already: true`), nicht an vom Host Entfernte, nicht bei vollem Raum; `ids[]` (max. 10,
+  Duplikate/unsinnige IDs raus) antwortet `{ sent, results: [{ id, ok, error? }] }`; jede
+  Einladung trägt `roomName` und `jam` des Raums. Einladungen
+  werden beim Annehmen, beim Ablehnen, beim Löschen des Kontos, beim Schließen des Raums und nach
+  Ablauf (`cleanupRooms`) gelöscht. `acceptInvite` zählt wie ein Beitritt (`rjoin`) und macht
+  die Person ohne Code zum Mitglied (`leaveCurrent` + `room_members`, `announceMembers`).
+  `listInvites` liefert die offenen Einladungen in `GET /v1/friends` (`invites`), ältere
+  Server/Apps ignorieren das Feld.
+- **Client** (`renderer/core/social.js`): `normalizeInvites` (nur 24-Zeichen-IDs, abgelaufene
+  raus, eine je Raum, Mitgliederzahl auf 20 begrenzt) und `newInvites` (nur neue Einladungen
+  bekommen eine Karte, nie beim ersten Laden); `features.invites` sagt, ob der Server sie kennt;
+  `navBadge(requests, listening, invites)` zählt Einladungen mit. Kein neuer Persist-Schlüssel,
+  keine neuen Nutzerdaten.
+- **UI** (`renderer/app.js`): `socialRt.invites`/`inviteIds`, `inviteToast` (Karte im selben
+  Container wie `presenceToast`, 20 s, `presence-invite`), `dismissInviteCards`,
+  `inviteFriendToRoom` / `inviteFriendsToRoom` (Sammel-Einladung) / `inviteOnlineFriends`
+  („Alle online einladen“, mit Rückfrage) / `startJamAndInvite` (Host: Jam starten + alle Online
+  einladen) / `onlineRoomCandidates` (online oder hört gerade, nicht im Raum, nicht schon
+  eingeladen, max. 10), `renameRoom` (`askText`, `POST /v1/room/name`, Host),
+  `roomTitle`/`inviteHint` (Name, Anzahl, „Jam“), `inviteLeft` + `[data-left]`-Ticker
+  (`socialAgoTick`), `acceptRoomInvite` (fragt beim Wechsel aus einem anderen Raum nach) und
+  `declineRoomInvite`; Panel `.social-invites` in `friendsHtml`, Abschnitt „Einladungen“ in
+  `friendsMenuHtml`, ＋ an Online-Zeilen und Freundeskacheln, Eintrag
+  `data-social="room-invite-user"` in `openFriendMenu`, Liste `.social-room-invite` mit Kopf
+  `.social-room-invite-head` im Raum-Panel (`roomRt.invited` markiert „✓ eingeladen“), Kopf des
+  Panels mit Raumname und „Raum benennen“ (`room-rename`), Jam-Kopf mit „Alle in die Jam laden“
+  (`room-jam-invite`); Socket-Nachricht `t: 'name'` aktualisiert den Namen bei allen. Texte
+  `soc.roomInvite*`/`soc.roomName*` in beiden Katalogen, Styles in `renderer/styles.css` (auch
+  `.nav-count.invites`, `.topbar-badge.invites`, `.room-head-actions`).
+- **Datenschutz** (`site/privacy/social/`): Einladung = Raum-ID + wer/An wen, nur für den
+  Eingeladenen sichtbar, 10 Minuten, in der Tabelle der gespeicherten Daten ergänzt.
+- **Ohne Deploy:** Ein noch nicht aktualisierter Server antwortet `unbekannt`; `roomCall` mit
+  `{ soft: true }` setzt `roomRt.noInvites`, blendet nur die Einladungen aus (Raum-Panel und
+  ⋯-Menü) und sagt „Dieser Server kennt Einladungen noch nicht – teile den Raumcode“
+  (`soc.roomInviteOldServer`) – der Rest des Raums bleibt nutzbar.
+- **Tests:** Worker-Test „2.10 room invitations“ (nur Freunde, eine je Raum, Annehmen ohne
+  Code, Ablehnen, Blocken, Raum schließen, Sammel-Einladung `ids[]`; 34 Tests),
+  `test/social.test.js` (17 Prüfungen, inkl. `navBadge` mit Einladungen),
+  Smoke `SMOKE_SOCIAL_SERVER.rooms` erweitert um `inviteList`/`inviteRows`/`inviteLeft`/
+  `inviteBadge`/`inviteJoined`/`inviteMembers`/`inviteBatch`/`inviteOnline`/`inviteName`/
+  `inviteRowText`/`inviteAgain`/`inviteDeclined`/`inviteAfterClose`, dazu `renamed`/
+  `renameState`/`hostRoomName` (Raumname über HTTP + Socket-Snapshot). Fake-Server in
+  `social-main.js` kennt Einladungen (`invites` in `/v1/friends`, `ids[]`), Raumnamen und
+  `POST /v1/room/name`.
+- **Offen:** Deploy des Workers zusammen mit 2.8.

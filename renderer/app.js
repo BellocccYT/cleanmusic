@@ -9060,6 +9060,11 @@
    * ---------------------------------------------------------------- */
 
   const WHATS_NEW = {
+    '2.10.0': [
+      'Freunde direkt zum Gemeinsam hören einladen: Im Raum steht unter dem Code eine Liste deiner Freunde – ein Klick schickt die Einladung, ohne Code oder Link, „Alle online einladen“ schickt sie an mehrere auf einmal, „Alle in die Jam einladen“ startet gleich die Jam. Ein ＋ an jeder Freundeskachel, an „hört gerade“-Karten und im Freunde-Menü geht genauso. Eingeladene sehen die Einladung oben in der Freunde-Ansicht, im Freunde-Menü und als kleine Karte („Beitreten“ oder „Später“, mit Restzeit) und sind mit einem Klick dabei; offene Einladungen zählt auch der Freunde-Zähler in der Seitenleiste. Einladungen gelten 10 Minuten.',
+      'Räume bekommen einen Namen: Der Host klickt im Raum auf „Raum benennen“ und gibt z. B. „Lenas Wohnzimmer“ ein – alle im Raum sehen den Namen sofort, und jede Einladung zeigt ihn, die Zahl der Leute und ob die Jam offen ist. Im Jam-Kopf lädt „Alle in die Jam einladen“ die Online-Freunde in einem Zug ein.',
+      '„Dein Jahr 2026“ bekommt Side-Facts: eine eigene Folie mit kleinen Fundstücken aus deinem Hörjahr („X Titel übersprungen“, „Dein erster Titel im Jahr war …“, „X % deiner Hörzeit war <Artist>“, „Deine Stoßzeit: 23 Uhr“) und auf jeder anderen Folie eine kleine Randnotiz – alles nur aus deinen lokalen Daten, nichts geraten.',
+    ],
     '2.9.0': [
       'Freunde neu gestaltet: großer Kopfbereich mit deinen Zahlen, eine Reihe „Gerade da“ mit allen, die online sind oder hören, Freunde als Kacheln und Einladen, Gemeinsam hören und Gruppen rechts daneben.',
       'Das Freunde-Symbol oben öffnet jetzt ein Menü: Anfragen annehmen, sehen, wer gerade was hört (ein Klick = mithören), wer online ist, und deine Online-Sichtbarkeit umschalten.',
@@ -9398,6 +9403,11 @@
   // part of the app (2.0.0). Older entries fall back to German – they describe
   // versions that only ever existed in German.
   const WHATS_NEW_EN = {
+    '2.10.0': [
+      'Invite friends straight into listening together: inside a room, a list of your friends sits under the code – one click sends the invitation, no code or link, “Invite everyone online” sends it to several at once and “Invite everyone to the jam” starts the jam right away. A ＋ on every friend tile, on “listening now” cards and in the friends menu works just as well. Invited friends see it at the top of the friends view, in the friends menu and as a small card (“Join” or “Later”, with time left) and are in with one click; open invitations also count in the friends badge in the sidebar. Invitations last 10 minutes.',
+      'Rooms get a name: the host clicks “Name the room” and enters e.g. “Lena’s living room” – everyone in the room sees it at once, and every invitation shows it, the number of people and whether the jam is open. In the jam header, “Invite everyone to the jam” invites all online friends in one go.',
+      '“Your 2026” gets side facts: a slide of its own with little finds from your listening year (“you skipped X tracks”, “your first track of the year was …”, “X% of your listening time was <artist>”, “your rush hour: 11 pm”) and a small note on every other slide – all from your local data, nothing guessed.',
+    ],
     '2.9.0': [
       'Friends redesigned: a big header with your numbers, an “Around right now” row with everyone who is online or listening, friends as tiles, and inviting, listening together and groups right next to them.',
       'The friends icon at the top now opens a menu: accept requests, see who is listening to what (one click = listen along), who is online, and switch your own online visibility.',
@@ -13390,8 +13400,10 @@
     blocked: [],
     requests: [], // 2.1: friend requests to you
     sent: [], // 2.1: your requests that still wait
-    features: { requests: false, presence: false, codes: false }, // what the server knows (older servers: none)
+    features: { requests: false, presence: false, codes: false, invites: false }, // what the server knows (older servers: none)
     codes: [], // 2.8: your open friend codes with counters (server list; the text lives in socialLocal.codes)
+    invites: [], // 2.10: invitations into a room ("Gemeinsam hören")
+    inviteIds: null, // room ids of the last poll – only new invitations get a card
     friendIds: null, // 2.8: friend ids of the last poll – "neu dabei" via a code without asking
     onlineSeen: null, // { id: online } of the last poll – null until the first one (no toasts on start)
     onlineNotified: {},
@@ -13421,7 +13433,7 @@
   const coverPending = new Set();
   let coverBusy = 0;
   // 2.1.1: what was drawn last time – only new cards, requests and reactions animate.
-  const socialFx = { cards: null, requests: null, reactionsAt: -1 };
+  const socialFx = { cards: null, requests: null, invites: null, reactionsAt: -1 };
 
   function socialAvailable() {
     return Boolean(SOC && bridge.socialRequest && bridge.socialInfo && bridge.socialSetup);
@@ -13570,6 +13582,7 @@
     const clean = SOC.normalizeFriends(data, Date.now());
     const newReqs = SOC.newRequests(socialRt.requestIds, clean.requests);
     const joined = SOC.newFriends(socialRt.friendIds, clean.friends);
+    const inv = SOC.newInvites(socialRt.inviteIds, clean.invites);
     const notices = SOC.onlineNotices({ prev: socialRt.onlineSeen, friends: clean.friends, now: Date.now(), notified: socialRt.onlineNotified });
     Object.assign(socialRt, clean, {
       loaded: Date.now(),
@@ -13577,6 +13590,7 @@
       onlineNotified: notices.notified,
       requestIds: clean.requests.map((row) => row.from.id),
       friendIds: clean.friends.map((row) => row.id),
+      inviteIds: clean.invites.map((row) => row.room),
     });
     // 2.8: keep the text of own codes only while the server still lists them.
     const kept = SOC.rememberCodes(socialLocal.codes, null, clean.features.codes ? clean.codes.map((row) => row.id) : null, Date.now() + socialRt.skew);
@@ -13596,6 +13610,12 @@
     }
     if (newReqs.length) {
       socialNote(newReqs.length === 1 ? `Neue Freundschaftsanfrage von ${SOC.display(newReqs[0].from)}` : `${newReqs.length} neue Freundschaftsanfragen`);
+    }
+    // 2.10: an invitation into a room – noted for the smoke test, a small card
+    // with "Beitreten" everywhere else (never two cards at once).
+    if (inv.length) {
+      inv.forEach((invite) => socialNote(t('soc.roomInviteNote', { name: SOC.display(invite.from) }), { quiet: true }));
+      if (!(state.info && state.info.smoke)) inviteToast(inv[0]);
     }
     if (notices.ids.length && socialLocal.onlineToasts) {
       // A small, silent card at the top right – every time a friend comes online.
@@ -13694,6 +13714,11 @@
     document.querySelectorAll('[data-ago]').forEach((node) => {
       const at = Number(node.dataset.ago) || 0;
       const text = SOC.ago(at, now);
+      if (node.textContent !== text) node.textContent = text;
+    });
+    // 2.10: invitations count down ("noch 9 Min.").
+    document.querySelectorAll('[data-left]').forEach((node) => {
+      const text = inviteLeft({ expires: Number(node.dataset.left) || 0 }, now);
       if (node.textContent !== text) node.textContent = text;
     });
   }
@@ -14184,6 +14209,7 @@
     const friend = kind === 'friend' ? socialRt.friends.find((row) => row.id === id) : null;
     menu.innerHTML = `<div class="service-menu-label">${esc(SOC.display(who))}</div>
       ${friend && friend.activity ? item('play', `„${esc(friend.activity.ref.title)}“ abspielen`) + '<div class="menu-sep"></div>' : ''}
+      ${friend && roomAvailable() && roomRt.supported && !roomRt.noInvites ? item('room-invite-user', t('soc.roomInviteTo')) : ''}
       ${friend ? item('remove', 'Aus Freunden entfernen') : ''}
       ${kind === 'request' ? item('accept', 'Annehmen') + item('decline', 'Ablehnen') + '<div class="menu-sep"></div>' : ''}
       ${item('block', 'Blockieren')}
@@ -14272,7 +14298,8 @@
     roomForget();
     socialLocal = SOC.normalizeState({});
     persistSocial();
-    Object.assign(socialRt, { me: null, friends: [], reactions: [], blocked: [], requests: [], sent: [], features: { requests: false, presence: false }, onlineSeen: null, onlineNotified: {}, requestIds: null, code: null, last: null, nameMsg: '', loaded: 0, groupsLoaded: 0, groups: [], groupWeek: '', groupCodes: {}, lastWeek: null });
+    Object.assign(socialRt, { me: null, friends: [], reactions: [], blocked: [], requests: [], sent: [], invites: [], inviteIds: null, features: { requests: false, presence: false, codes: false, invites: false }, onlineSeen: null, onlineNotified: {}, requestIds: null, code: null, last: null, nameMsg: '', loaded: 0, groupsLoaded: 0, groups: [], groupWeek: '', groupCodes: {}, lastWeek: null });
+    dismissInviteCards();
     await refreshSocialInfo();
     renderFriends();
     renderHomeFriends();
@@ -14310,15 +14337,18 @@
     const count = $('#friends-count');
     if (!count) return;
     const live = socialLocal.enabled ? SOC.listening(socialRt.friends, Date.now(), socialRt.skew).length : 0;
-    const badge = SOC.navBadge(socialLocal.enabled ? socialRt.requests : [], live);
+    const invites = socialLocal.enabled ? socialRt.invites.length : 0;
+    const badge = SOC.navBadge(socialLocal.enabled ? socialRt.requests : [], live, invites);
     count.textContent = badge.text;
     count.title = badge.title;
     count.classList.toggle('requests', badge.kind === 'requests');
+    count.classList.toggle('invites', badge.kind === 'invites');
     const topCount = $('#top-friends-count');
     if (topCount) {
       topCount.textContent = badge.text;
       topCount.title = badge.title;
       topCount.classList.toggle('requests', badge.kind === 'requests');
+      topCount.classList.toggle('invites', badge.kind === 'invites');
     }
   }
 
@@ -14422,6 +14452,17 @@
   // Home: a compact row with a small cover. Friends view: a big card with cover,
   // "Mithören" and the fixed reactions. Shown is only what the activity says:
   // title, artist, when it was last reported – no progress, no guessed start.
+  /** 2.10: a ＋ that invites this friend into the room you are in. */
+  function friendInviteButton(friend, className = 'icon-btn small social-invite-btn') {
+    try {
+      if (!friend || !roomAvailable() || !roomRt.room || !roomRt.supported || roomRt.noInvites) return '';
+      if (roomRt.room.members.some((member) => member.id === friend.id) || roomRt.invited.has(friend.id)) return '';
+      return `<button class="${className}" data-social="room-invite-user" data-id="${esc(friend.id)}" title="${esc(t('soc.roomInviteTo'))}" aria-label="${esc(t('soc.roomInviteToShort', { name: friend.name }))}">＋</button>`;
+    } catch {
+      return ''; // called before the room state exists (start-up)
+    }
+  }
+
   function socialListenCard(friend, compact, fresh) {
     const act = friend.activity;
     const ago = SOC.ago(act.at, Date.now() + socialRt.skew);
@@ -14455,6 +14496,7 @@
           <span class="social-card-artist">${esc(act.ref.artist || '\u00a0')}</span>
           <div class="social-card-actions">
             <button class="btn primary small" data-social="play" data-id="${esc(friend.id)}">${t('soc.listenAlong')}</button>
+            ${friendInviteButton(friend, 'icon-btn small social-invite-btn')}
             <div class="social-emojis">${emojis}</div>
           </div>
         </div>
@@ -14477,6 +14519,8 @@
     const live = sorted.filter((friend) => statusOf(friend) === 'listening');
     const online = sorted.filter((friend) => statusOf(friend) === 'online');
     const me = socialRt.me;
+    // 2.10: inviting is possible while in a room (and the server knows it).
+    const canInvite = roomAvailable() && Boolean(roomRt.room) && roomRt.supported && !roomRt.noInvites;
     const section = (title, count, rows) => (rows
       ? `<div class="fm-sec"><div class="fm-sec-title">${title} <span>${count}</span></div><ul class="fm-list">${rows}</ul></div>`
       : '');
@@ -14499,8 +14543,18 @@
     const onlineRows = online.slice(0, 8).map((friend) => `<li class="fm-row">
         ${socialAvatar(friend, 'online')}
         <span class="fm-text"><strong>${esc(friend.name)}</strong><small>${t('soc.statusOnline')}</small></span>
+        ${canInvite && !roomRt.invited.has(friend.id) ? `<span class="fm-actions"><button class="fm-btn ok" data-social="room-invite-user" data-id="${esc(friend.id)}" title="${esc(t('soc.roomInviteTo'))}" aria-label="${esc(t('soc.roomInviteToShort', { name: friend.name }))}">＋</button></span>` : ''}
       </li>`).join('');
-    const empty = !requests && !listening && !onlineRows
+    // 2.10: room invitations – join right from the menu.
+    const inviteRows = socialRt.invites.slice(0, 3).map((invite) => `<li class="fm-row">
+        ${socialAvatar(invite.from)}
+        <span class="fm-text"><strong>${esc(invite.from.name)}</strong><small>${esc(inviteHint(invite))}</small></span>
+        <span class="fm-actions">
+          <button class="fm-btn ok" data-social="room-invite-accept" data-id="${esc(invite.room)}" title="${esc(t('soc.roomInviteJoin'))}" aria-label="${esc(t('soc.roomInviteJoin'))}">✓</button>
+          <button class="fm-btn" data-social="room-invite-decline" data-id="${esc(invite.room)}" title="${esc(t('soc.roomInviteLater'))}" aria-label="${esc(t('soc.roomInviteLater'))}">✕</button>
+        </span>
+      </li>`).join('');
+    const empty = !requests && !inviteRows && !listening && !onlineRows
       ? `<div class="fm-empty"><span class="fm-empty-ic" aria-hidden="true">🌙</span><p>${t('soc.menu.nobody')}</p></div>`
       : '';
     const meRow = me
@@ -14514,6 +14568,7 @@
       : '';
     return `${head(`<button class="link-btn" data-social="menu-all">${t('soc.allFriends')}</button>`)}
       ${meRow}
+      ${section(t('soc.roomInviteMenu'), socialRt.invites.length, inviteRows)}
       ${section(t('soc.requests'), socialRt.requests.length, requests)}
       ${section(t('soc.listening'), live.length, listening)}
       ${section(t('soc.menu.online'), online.length, onlineRows)}
@@ -14561,9 +14616,7 @@
     else openFriendsMenu();
   }
 
-  function presenceToast(people) {
-    const list = (Array.isArray(people) ? people : []).filter(Boolean);
-    if (!list.length) return 0;
+  function presenceHost() {
     let host = $('#presence-toasts');
     if (!host) {
       host = document.createElement('div');
@@ -14572,6 +14625,13 @@
       host.setAttribute('aria-live', 'polite');
       document.body.appendChild(host);
     }
+    return host;
+  }
+
+  function presenceToast(people) {
+    const list = (Array.isArray(people) ? people : []).filter(Boolean);
+    if (!list.length) return 0;
+    const host = presenceHost();
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'presence-toast';
@@ -14592,6 +14652,44 @@
       setTimeout(() => card.remove(), 320);
     }, 5200);
     return host.children.length;
+  }
+
+  /**
+   * 2.10: "X lädt dich zum Gemeinsam hören ein" – a small card with Beitreten
+   * and Später, the same corner as the online notes. It waits a while (the
+   * invitation itself stays 10 minutes on the server).
+   */
+  function inviteToast(invite) {
+    if (!invite) return 0;
+    const host = presenceHost();
+    const card = document.createElement('div');
+    card.className = 'presence-toast presence-invite';
+    card.dataset.invite = invite.room;
+    card.innerHTML = `<span class="presence-avatars">${socialAvatar(invite.from)}</span>
+      <span class="presence-text">${esc(t('soc.roomInviteNote', { name: SOC.display(invite.from) }))}
+        <small>${esc(inviteHint(invite))} · <span data-left="${invite.expires}">${esc(inviteLeft(invite, Date.now() + socialRt.skew))}</span></small></span>
+      <span class="presence-actions">
+        <button class="btn primary small" data-social="room-invite-accept" data-id="${esc(invite.room)}">${esc(t('soc.roomInviteJoin'))}</button>
+        <button class="btn ghost small" data-social="room-invite-decline" data-id="${esc(invite.room)}">${esc(t('soc.roomInviteLater'))}</button>
+      </span>`;
+    host.appendChild(card);
+    while (host.children.length > 3) host.firstElementChild.remove();
+    requestAnimationFrame(() => card.classList.add('in'));
+    setTimeout(() => {
+      if (!card.isConnected) return;
+      card.classList.remove('in');
+      card.classList.add('out');
+      setTimeout(() => card.remove(), 320);
+    }, 20000);
+    return host.children.length;
+  }
+
+  function dismissInviteCards(roomId) {
+    const host = $('#presence-toasts');
+    if (!host) return;
+    host.querySelectorAll('.presence-invite').forEach((card) => {
+      if (!roomId || card.dataset.invite === roomId) card.remove();
+    });
   }
 
   function renderHomeFriends() {
@@ -14621,6 +14719,7 @@
     if (socialLocal.enabled && SOC) {
       socialFx.cards = new Set(SOC.listening(socialRt.friends, Date.now(), socialRt.skew).map(SOC.cardKey));
       socialFx.requests = new Set(socialRt.requests.map((row) => row.from.id));
+      socialFx.invites = new Set(socialRt.invites.map((row) => row.room));
       socialFx.reactionsAt = socialRt.reactions.reduce((max, row) => Math.max(max, row.at), Math.max(0, socialFx.reactionsAt));
     }
     Object.entries(keep).forEach(([id, value]) => {
@@ -14748,6 +14847,8 @@
     const code = socialRt.code && socialRt.code.expires > now ? socialRt.code : null;
     const tag = (person) => `<span class="social-tag">· ${esc(person.tag)}</span>`;
     const more = (person, kind) => `<button class="icon-btn small social-more" data-social="menu" data-kind="${kind}" data-id="${esc(person.id)}" title="${esc(t('soc.more'))}" aria-label="${esc(t('soc.moreAbout', { name: person.name }))}">⋯</button>`;
+    // 2.10: invite straight from the friend's row while in a room.
+    const inviteBtn = (friend) => friendInviteButton(friend);
 
     const freshRequests = new Set(SOC.freshKeys(socialFx.requests, socialRt.requests.map((row) => row.from.id)));
     const requestRows = socialRt.requests.map((request) => `<li class="social-friend social-request${freshRequests.has(request.from.id) ? ' is-new' : ''}">
@@ -14770,6 +14871,25 @@
         </div>`
       : '';
 
+    // 2.10: invitations into a room – one click, no code to type.
+    const freshInvites = new Set(SOC.freshKeys(socialFx.invites, socialRt.invites.map((row) => row.room)));
+    const inviteRows = socialRt.invites.map((invite) => `<li class="social-friend social-invite-row${freshInvites.has(invite.room) ? ' is-new' : ''}">
+        ${socialAvatar(invite.from)}
+        <span class="social-friend-name"><strong>${esc(invite.from.name)}</strong> ${tag(invite.from)}
+          <small>${esc(inviteHint(invite))} · <span data-left="${invite.expires}">${esc(inviteLeft(invite, now))}</span></small></span>
+        <span class="social-friend-actions">
+          <button class="btn primary small" data-social="room-invite-accept" data-id="${esc(invite.room)}">${t('soc.roomInviteJoin')}</button>
+          <button class="btn ghost small" data-social="room-invite-decline" data-id="${esc(invite.room)}">${t('soc.roomInviteLater')}</button>
+        </span>
+      </li>`).join('');
+    const invitesPanel = inviteRows
+      ? `<div class="panel social-invites">
+          <div class="home-section-head"><h3>${t('soc.roomInviteMenu')} <span class="social-count">${socialRt.invites.length}</span></h3></div>
+          <p class="muted small">${t('soc.roomInvitePanelHint')}</p>
+          <ul class="social-list">${inviteRows}</ul>
+        </div>`
+      : '';
+
     // 2.1.1: who is listening gets a big card; everyone else a compact row (online first).
     const freshCards = new Set(SOC.freshKeys(socialFx.cards, live.map(SOC.cardKey)));
     const livePanel = live.length
@@ -14789,7 +14909,7 @@
             return `<li class="social-friend compact tile ${status}">
             ${socialAvatar(friend, status)}
             <span class="social-friend-name"><strong>${esc(friend.name)}</strong> ${tag(friend)}<small>${esc(friendStatusText(friend, status))}</small></span>
-            <span class="social-friend-actions">${more(friend, 'friend')}</span>
+            <span class="social-friend-actions">${inviteBtn(friend)}${more(friend, 'friend')}</span>
           </li>`;
           })
           .join('') || `<li class="muted small social-empty">${t('soc.allListening')}</li>`;
@@ -14846,6 +14966,8 @@
       ${strip}
       <div class="social-grid">
         <div class="social-main">
+      ${invitesPanel}
+
       ${requestsPanel}
 
       ${livePanel}
@@ -15128,6 +15250,24 @@
         case 'room-kick':
           kickRoomMember(id);
           break;
+        case 'room-invite-user':
+          inviteFriendToRoom(id);
+          break;
+        case 'room-invite-accept':
+          acceptRoomInvite(id);
+          break;
+        case 'room-invite-decline':
+          declineRoomInvite(id);
+          break;
+        case 'room-invite-online':
+          inviteOnlineFriends();
+          break;
+        case 'room-rename':
+          renameRoom();
+          break;
+        case 'room-jam-invite':
+          startJamAndInvite();
+          break;
         case 'room-react':
           reactInRoom(button.dataset.emoji);
           break;
@@ -15262,6 +15402,9 @@
     jamStarted: new Set(),
     jamRetryAt: 0,
     jamChain: Promise.resolve(),
+    invited: new Set(), // 2.10: friends invited into this room by you
+    noInvites: false, // 2.10: the server does not know invitations yet (older deployment)
+    noName: false, // 2.9: the server does not know room names yet
     addError: '',
     entries: new Map(),
     timer: 0,
@@ -15288,6 +15431,18 @@
     const room = roomRt.room;
     const host = room && room.members.find((member) => member.host);
     return host ? SOC.display(host) : 'dem Host';
+  }
+
+  /** 2.9: the room's own name ("Lenas Wohnzimmer"), else "Gemeinsam hören". */
+  function roomTitle(room) {
+    return (room && room.name) || t('soc.roomTitle');
+  }
+
+  /** Where an invitation leads: room name (or "Gemeinsam hören"), people, Jam. */
+  function inviteHint(invite) {
+    const parts = [invite.name || t('soc.roomTitle'), t('soc.roomInviteCount', { count: invite.members })];
+    if (invite.jam) parts.push(t('soc.roomInviteJam'));
+    return parts.join(' · ');
   }
 
   // Full title (plugin / matched) or a 30-second preview?
@@ -15675,7 +15830,7 @@
       queue: room.queue,
     });
     if (!same) {
-      Object.assign(roomRt, { loadedKey: '', loadedEntryId: '', lastSeekAt: 0, jamApplied: new Set(), jamApplying: new Set(), jamMissing: new Set(), jamStarted: new Set(), jamRetryAt: 0, jamChain: Promise.resolve() });
+      Object.assign(roomRt, { loadedKey: '', loadedEntryId: '', lastSeekAt: 0, jamApplied: new Set(), jamApplying: new Set(), jamMissing: new Set(), jamStarted: new Set(), jamRetryAt: 0, jamChain: Promise.resolve(), invited: new Set() });
     }
     if (code) roomLocal = { code, room: room.id, at: Date.now(), noAuto: roomLocal.noAuto };
     else if (roomLocal.room !== room.id) roomLocal = { code: '', room: room.id, at: Date.now(), noAuto: roomLocal.noAuto };
@@ -15711,6 +15866,7 @@
       jamStarted: new Set(),
       jamRetryAt: 0,
       jamChain: Promise.resolve(),
+      invited: new Set(),
     });
     roomLocal = { code: '', room: '', at: 0, noAuto: roomLocal.noAuto };
     persistRoomLocal();
@@ -15727,6 +15883,15 @@
     }
     if (result && result.ok) return result.data || {};
     if (result && result.error === 'unbekannt') {
+      // A server without invitations/room names (before the deploy) must not
+      // lose the whole room panel – only the part it does not know.
+      if (options.soft) {
+        if (options.soft === 'name') roomRt.noName = true;
+        else roomRt.noInvites = true;
+        if (!options.quiet) toast(t(options.soft === 'name' ? 'soc.roomNameOldServer' : 'soc.roomInviteOldServer'));
+        renderRoomViews();
+        return null;
+      }
       roomRt.supported = false;
       if (!options.quiet) toast(t('tst.roomNeedsUpdate'));
     } else if (!options.quiet) toast((result && result.message) || t('soc.roomFailed'));
@@ -15735,6 +15900,12 @@
 
   function roomInviteText(code) {
     return t('soc.roomInviteText', { link: SOC.friendLink(code), code });
+  }
+
+  /** 2.10: how long an invitation is still good ("noch 9 Min."). */
+  function inviteLeft(invite, now) {
+    const minutes = Math.max(0, Math.ceil(((Number(invite && invite.expires) || 0) - now) / 60000));
+    return minutes <= 0 ? t('soc.roomInviteLeftSoon') : t('soc.roomInviteLeft', { min: minutes });
   }
 
   async function createRoom(options = {}) {
@@ -15801,6 +15972,137 @@
     if (!member) return false;
     if (!options.confirm && !(await askConfirm({ title: t('soc.kickRoomTitle'), text: t('soc.kickRoomText', { name: SOC.display(member) }), confirm: t('soc.remove'), danger: true }))) return false;
     return Boolean(await roomCall('POST', '/v1/room/kick', { id }));
+  }
+
+  /* --- 2.10: invite a friend into the room ------------------------------- *
+   * The server keeps the invitation (10 minutes, only friends). The friend
+   * sees it in the friends list (or gets a small card) and joins with one
+   * click – no code to copy, no link to open.                              */
+
+  async function inviteFriendToRoom(id, options = {}) {
+    if (!roomAvailable() || !id) return false;
+    const friend = socialFriend(id);
+    if (!friend) return false;
+    if (!socialLocal.enabled && !(await enableSocial({ confirm: options.confirm }))) return false;
+    if (!roomRt.room && !(await createRoom({ confirm: options.confirm }))) return false;
+    const data = await roomCall('POST', '/v1/room/invite', { id }, { soft: 'invites' });
+    if (!data) return false;
+    roomRt.invited.add(id);
+    toast(data.already
+      ? t('soc.roomInviteAlready', { name: SOC.display(friend) })
+      : t('soc.roomInviteSent', { name: SOC.display(friend) }));
+    renderRoomViews();
+    return true;
+  }
+
+  async function acceptRoomInvite(roomId, options = {}) {
+    if (!roomAvailable() || !roomId) return null;
+    if (!socialLocal.enabled && !(await enableSocial({ confirm: options.confirm }))) return null;
+    if (roomRt.room && roomRt.room.id !== roomId && !options.confirm) {
+      const ok = await askConfirm({ title: t('soc.roomInviteSwitchTitle'), text: t('soc.roomInviteSwitchText'), confirm: t('soc.roomInviteJoin') });
+      if (!ok) return null;
+    }
+    const data = await roomCall('POST', '/v1/room/invite/accept', { id: roomId }, { soft: 'invites' });
+    if (!data || !data.room) return null;
+    socialRt.invites = socialRt.invites.filter((row) => row.room !== roomId);
+    socialRt.inviteIds = (socialRt.inviteIds || []).filter((id) => id !== roomId);
+    dismissInviteCards(roomId);
+    const room = roomEnter(data.room, '');
+    toast(t('tst.listeningWith', { name: roomHostName() }));
+    if (state.view !== 'friends') showView('friends');
+    return room;
+  }
+
+  async function declineRoomInvite(roomId, options = {}) {
+    if (!roomId) return false;
+    const data = await roomCall('POST', '/v1/room/invite/decline', { id: roomId }, { quiet: !options.confirm, soft: 'invites' });
+    socialRt.invites = socialRt.invites.filter((row) => row.room !== roomId);
+    socialRt.inviteIds = (socialRt.inviteIds || []).filter((id) => id !== roomId);
+    dismissInviteCards(roomId);
+    renderRoomViews();
+    return Boolean(data);
+  }
+
+  /** 2.10: several friends at once – one request, one rate-limit hit. */
+  async function inviteFriendsToRoom(ids, options = {}) {
+    if (!roomAvailable()) return null;
+    const list = Array.from(new Set((Array.isArray(ids) ? ids : []).map(String).filter(Boolean))).slice(0, 10);
+    if (!list.length) return null;
+    if (!socialLocal.enabled && !(await enableSocial({ confirm: options.confirm }))) return null;
+    if (!roomRt.room && !(await createRoom({ confirm: options.confirm }))) return null;
+    const data = await roomCall('POST', '/v1/room/invite', { ids: list }, { soft: 'invites' });
+    if (!data) return null;
+    (data.results || []).forEach((row) => {
+      if (row && row.ok) roomRt.invited.add(row.id);
+    });
+    const sent = Number(data.sent) || 0;
+    const skipped = (Array.isArray(data.results) ? data.results : []).filter((row) => row && !row.ok).length;
+    if (sent) toast(t('soc.roomInviteManySent', { count: sent }));
+    if (skipped) toast(t('soc.roomInviteManySkipped', { count: skipped }));
+    if (!sent && !skipped) toast(t('soc.roomInviteNoneOnline'));
+    renderRoomViews();
+    return data;
+  }
+
+  /** Friends who are around and not in the room yet (for "Alle online einladen"). */
+  function onlineRoomCandidates() {
+    if (!roomRt.room || roomRt.noInvites || !roomRt.supported) return [];
+    const now = Date.now();
+    return socialRt.friends
+      .filter((friend) => !roomRt.room.members.some((member) => member.id === friend.id) && !roomRt.invited.has(friend.id))
+      .filter((friend) => SOC.friendStatus(friend, now, socialRt.skew) !== 'offline')
+      .slice(0, 10);
+  }
+
+  async function inviteOnlineFriends(options = {}) {
+    const list = onlineRoomCandidates();
+    if (!list.length) {
+      toast(t('soc.roomInviteNoneOnline'));
+      return null;
+    }
+    if (!options.confirm && !(await askConfirm({ title: t('soc.roomInviteManyTitle'), text: t('soc.roomInviteManyText', { count: list.length }), confirm: t('soc.roomInviteOnline') }))) return null;
+    return inviteFriendsToRoom(list.map((friend) => friend.id), { confirm: options.confirm });
+  }
+
+  /** 2.9: the host names the room – invitations then say "Wohnzimmer · 2 im Raum". */
+  async function renameRoom(options = {}) {
+    if (!roomRt.room || !roomRt.room.isHost) return null;
+    const entered = options.name != null
+      ? String(options.name)
+      : await askText({
+          title: t('soc.roomNameTitle'),
+          text: t('soc.roomNameText'),
+          value: roomRt.room.name || '',
+          confirm: t('soc.save'),
+        });
+    if (entered == null) return null;
+    const data = await roomCall('POST', '/v1/room/name', { name: entered }, { soft: 'name' });
+    if (!data) return null;
+    if (roomRt.room) roomRt.room.name = data.name || '';
+    renderRoomViews();
+    toast(t('soc.roomNameSaved', { name: roomRt.room.name || t('soc.roomTitle') }));
+    return roomRt.room.name;
+  }
+
+  /** 2.9: host starts the Jam and invites everyone online in one go. */
+  async function startJamAndInvite(options = {}) {
+    if (!roomRt.room || !roomRt.room.isHost) return null;
+    const list = onlineRoomCandidates();
+    if (!list.length) {
+      toast(t('soc.roomInviteNoneOnline'));
+      return null;
+    }
+    if (!options.confirm && !(await askConfirm({ title: t('soc.roomInviteManyTitle'), text: t('soc.roomInviteJamText', { count: list.length }), confirm: t('soc.roomJamInvite') }))) return null;
+    if (!roomRt.jam) {
+      const result = await bridge.socialRoom('send', { t: 'jam', on: true });
+      if (!result || !result.ok) {
+        toast((result && result.message) || t('soc.roomFailed'));
+        return null;
+      }
+      roomRt.jam = true;
+      if (roomRt.room) roomRt.room.jam = true;
+    }
+    return inviteFriendsToRoom(list.map((friend) => friend.id), { confirm: options.confirm });
   }
 
   async function reactInRoom(emoji) {
@@ -15892,6 +16194,9 @@
       roomRt.missingKey = roomRt.state && roomRt.state.ref && SOC.refKey(roomRt.state.ref) === roomRt.missingKey ? roomRt.missingKey : '';
       roomFollow();
       renderRoomViews();
+    } else if (data.t === 'name' && roomRt.room) {
+      roomRt.room.name = SOC.cleanText(data.name, 40);
+      renderRoomViews();
     } else if (data.t === 'members' && roomRt.room) {
       const wasHost = roomRt.room.isHost;
       roomRt.room.host = String(data.host || '');
@@ -15982,6 +16287,23 @@
     const emojis = SOC.EMOJIS.map((emoji) => `<button class="social-emoji" data-social="room-react" data-emoji="${esc(emoji)}" title="${esc(t('soc.roomReact', { emoji }))}" aria-label="${esc(t('soc.roomReaction', { emoji }))}">${emoji}</button>`).join('');
     const reactions = roomRt.reactions.map((reaction) => `<span class="social-room-react" title="${esc(reaction.from.name)}">${reaction.emoji} <small>${esc(reaction.from.name)}</small></span>`).join('');
     const code = roomLocal.room === room.id ? roomLocal.code : '';
+    // 2.10: invite friends directly – no code, one click in their list.
+    const inviteCandidates = roomRt.noInvites ? [] : socialRt.friends.filter((friend) => !room.members.some((member) => member.id === friend.id)).slice(0, 12);
+    const onlineInvites = onlineRoomCandidates();
+    const inviteHead = onlineInvites.length
+      ? `<div class="social-room-invite-head"><h4>${t('soc.roomInviteFriends')}</h4><button class="btn ghost small" data-social="room-invite-online">${t('soc.roomInviteOnline')}</button></div>`
+      : `<h4>${t('soc.roomInviteFriends')}</h4>`;
+    const inviteList = inviteCandidates.length
+      ? `<div class="social-room-invite">
+          ${inviteHead}
+          <div class="social-room-invite-list">${inviteCandidates
+            .map((friend) => {
+              const done = roomRt.invited.has(friend.id);
+              return `<button class="btn ghost small${done ? ' is-done' : ''}" data-social="room-invite-user" data-id="${esc(friend.id)}"${done ? ' disabled' : ''}>${done ? '✓' : '＋'} ${esc(friend.name)}</button>`;
+            })
+            .join('')}</div>
+        </div>`
+      : '';
     const jamRows = roomRt.queue
       .map((item) => {
         const mine = item.by.id === socialMyId();
@@ -16002,6 +16324,7 @@
     const jamPanel = room.supportsJam
       ? `<div class="social-room-jam">
           <div class="home-section-head"><h4>${t('soc.roomJam')} <span class="muted small">· ${roomRt.queue.length}/${SOC.ROOM_MAX_QUEUE}</span></h4>
+            ${room.isHost && !roomRt.noInvites ? `<button class="btn ghost small" data-social="room-jam-invite">${t('soc.roomJamInvite')}</button>` : ''}
             ${room.isHost ? `<button class="btn ${roomRt.jam ? 'ghost' : 'primary'} small" data-social="room-jam" data-on="${roomRt.jam ? '0' : '1'}">${roomRt.jam ? t('soc.roomJamEnd') : t('soc.roomJamStart')}</button>` : ''}</div>
           ${roomRt.jam
             ? `<p class="muted small">${room.isHost ? t('soc.roomJamHost') : t('soc.roomJamGuest')}</p>
@@ -16015,13 +16338,15 @@
         </div>`
       : '';
     return `<div class="panel social-room active">
-        <div class="home-section-head"><h3>${t('soc.roomTitle')} <span class="muted small">· ${room.members.length}/${SOC.ROOM_MAX}</span></h3><span class="chip social-room-status ${esc(roomRt.status)}">${esc(statusText)}</span></div>
+        <div class="home-section-head"><h3>${esc(roomTitle(room))} <span class="muted small">· ${room.members.length}/${SOC.ROOM_MAX}</span></h3>
+          <span class="room-head-actions">${room.isHost && !roomRt.noName ? `<button class="link-btn" data-social="room-rename">${t('soc.roomRename')}</button>` : ''}<span class="chip social-room-status ${esc(roomRt.status)}">${esc(statusText)}</span></span></div>
         <p>${role}${!room.isHost && !roomRt.following ? ` <button class="btn primary small" data-social="room-follow">${t('soc.roomSync')}</button>` : ''}</p>
         ${now}
         ${previewHint}
         <label class="social-room-auto"><input type="checkbox" id="social-room-noauto" ${roomLocal.noAuto ? 'checked' : ''} /> ${t('soc.roomNoAuto')}</label>
         <label class="social-room-auto"><input type="checkbox" id="social-room-preview" ${roomLocal.previewOnly ? 'checked' : ''} /> ${t('soc.roomPreviewOnly')}</label>
         ${code ? `<p class="small">${t('soc.roomCode', { code: esc(code) })} · <a href="${esc(SOC.friendLink(code))}" target="_blank" rel="noreferrer">Link</a> <button class="btn ghost small" data-social="room-copy">${t('soc.roomCopyInvite')}</button></p>` : ''}
+        ${inviteList}
         ${jamPanel}
         <div class="social-emojis">${emojis}</div>
         ${reactions ? `<div class="social-room-reactions">${reactions}</div>` : ''}
@@ -26146,6 +26471,7 @@ ${updatePanel()}
       blocked: socialRt.blocked,
       requests: socialRt.requests,
       sent: socialRt.sent,
+      invites: socialRt.invites,
       features: socialRt.features,
       notes: socialRt.notes,
       groups: socialRt.groups,
@@ -26207,6 +26533,14 @@ ${updatePanel()}
     socialRoomUnqueue: (rid) => removeRoomQueue(rid),
     socialRoomNoAuto: (on) => setRoomNoAuto(on),
     socialRoomPreviewOnly: (on) => setRoomPreviewOnly(on),
+    socialRoomInvite: (id) => inviteFriendToRoom(id, { confirm: true }),
+    socialRoomInviteMany: (ids) => inviteFriendsToRoom(ids, { confirm: true }),
+    socialRoomInviteOnline: () => inviteOnlineFriends({ confirm: true }),
+    socialRoomRename: (name) => renameRoom({ name }),
+    socialRoomJamInvite: () => startJamAndInvite({ confirm: true }),
+    socialRoomAcceptInvite: (roomId) => acceptRoomInvite(roomId, { confirm: true }),
+    socialRoomDeclineInvite: (roomId) => declineRoomInvite(roomId, { confirm: true }),
+    inviteToastDemo: (name) => inviteToast({ room: 'RRRRRRRRRRRRRRRRRRRRRRRR', from: { id: 'demo', name: name || 'Lena Sommer', tag: 'AB12' }, members: 2, at: Date.now(), expires: Date.now() + 600000 }),
     socialRoomState: () => JSON.parse(JSON.stringify({
       room: roomRt.room,
       state: roomRt.state,
@@ -27794,6 +28128,11 @@ ${updatePanel()}
         out.slides = first.count;
         out.ids = story.slides.map((row) => row.id).join(',');
         out.segments = document.querySelectorAll('#wrapped .wr-progress span').length;
+        // 2.10: side facts – a whole slide plus a small note on the other slides.
+        out.factsSlide = story.slides.some((row) => row.id === 'facts');
+        out.factCards = document.querySelectorAll('#wrapped .wr-slide[data-slide="facts"] .wr-facts li').length;
+        out.sidefacts = document.querySelectorAll('#wrapped .wr-slide .wr-sidefact').length;
+        out.factText = ((document.querySelector('#wrapped .wr-slide[data-slide="facts"] .wr-facts li') || {}).textContent || '').trim().length > 0;
         out.first = first.id;
         out.music = first.music;
         out.headline = (document.querySelector('#wrapped .wr-slide.active h2') || {}).textContent || '';

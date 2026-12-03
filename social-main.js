@@ -441,6 +441,7 @@ function createFakeServer() {
   let enabled = true;
   const rooms = new Map(); // id -> { id, code, host, created, members: [{ id, joined }], bans: Set, state, jam, queue: [] }
   const roomSockets = new Set(); // { conn, a, r }
+  const invites = new Map(); // `${to}>${room}` -> { to, room, from, at, expires } (2.10)
   const POW = 8;
 
   const set = (id) => (friends.has(id) ? friends.get(id) : friends.set(id, new Set()).get(id));
@@ -490,7 +491,7 @@ function createFakeServer() {
   };
   const roomQueue = (room) => (Array.isArray(room.queue) ? room.queue : []).slice(0, proto.LIMITS.roomQueue);
   const roomQueueView = (room) => roomQueue(room).map((row) => ({ rid: row.rid, ref: row.ref, by: person(row.by), at: row.at }));
-  const roomSnap = (room) => ({ id: room.id, host: room.host, created: room.created, members: roomMembers(room), state: room.state, jam: Boolean(room.jam), queue: roomQueueView(room) });
+  const roomSnap = (room) => ({ id: room.id, host: room.host, name: room.name || '', created: room.created, members: roomMembers(room), state: room.state, jam: Boolean(room.jam), queue: roomQueueView(room) });
   const roomSend = (s, message) => s.conn.send(JSON.stringify(message));
   const roomCast = (room, message, except) => roomSockets.forEach((s) => {
     if (s.r === room.id && s !== except) roomSend(s, message);
@@ -519,7 +520,13 @@ function createFakeServer() {
       roomSockets.delete(s);
     });
     rooms.delete(room.id);
+    Array.from(invites.values()).forEach((row) => row.room === room.id && invites.delete(`${row.to}>${row.room}`));
   }
+  // 2.10: open invitations of one person, for GET /v1/friends.
+  const roomInvites = (toId) =>
+    Array.from(invites.values())
+      .filter((row) => row.to === toId && row.expires > Date.now() && rooms.has(row.room))
+      .map((row) => ({ id: row.room, from: person(row.from), roomName: rooms.get(row.room).name || '', jam: Boolean(rooms.get(row.room).jam), members: rooms.get(row.room).members.length, at: row.at, expires: row.expires }));
   function roomLeaveCurrent(id) {
     const room = roomOf(id);
     if (room) roomDrop(room, id, 4000, 'verlassen');
@@ -597,6 +604,7 @@ function createFakeServer() {
         activity.delete(auth.id);
         presence.delete(auth.id);
         Array.from(requests.values()).forEach((row) => (row.from === auth.id || row.to === auth.id) && forget(row.from, row.to));
+        Array.from(invites.values()).forEach((row) => (row.to === auth.id || row.from === auth.id) && invites.delete(`${row.to}>${row.room}`));
         return [200, { ok: true, deleted: true }];
       case 'POST /v1/name': {
         if (data.random) Object.assign(me, { name: names.randomName(), random: true });
@@ -708,6 +716,7 @@ function createFakeServer() {
                 .filter((row) => row.owner === auth.id && row.expires > now)
                 .map((row) => ({ id: row.id, max: row.max, uses: row.uses, expires: row.expires, requests: row.ask, created: row.created })),
           sent: open.filter((row) => row.from === auth.id).map((row) => ({ to: person(row.to), at: row.at, expires: row.at + proto.LIMITS.requestTtlMs })),
+          invites: roomInvites(auth.id),
           reactions: reactions.filter((r) => r.to === auth.id).map((r) => ({ from: person(r.from), emoji: r.emoji, title: r.title, at: r.at })),
           blocked: Array.from(blocks).filter((pair) => pair.startsWith(`${auth.id}>`)).map((pair) => person(pair.split('>')[1])),
           now,
@@ -812,9 +821,16 @@ function createFakeServer() {
         roomLeaveCurrent(auth.id);
         const id = names.accountIdFromDigest(crypto.randomBytes(15));
         const code = proto.roomCodeFrom(crypto.randomBytes(12));
-        const room = { id, code, host: auth.id, created: Date.now(), members: [{ id: auth.id, joined: Date.now() }], bans: new Set(), state: null, jam: false, queue: [] };
+        const room = { id, code, name: proto.cleanRoomName(data.name), host: auth.id, created: Date.now(), members: [{ id: auth.id, joined: Date.now() }], bans: new Set(), state: null, jam: false, queue: [] };
         rooms.set(id, room);
         return [201, { room: roomSnap(room), code, now: Date.now() }];
+      }
+      case 'POST /v1/room/name': {
+        const room = roomOf(auth.id);
+        if (!room || room.host !== auth.id) return [403, { error: 'nur-host', message: 'Nur der Host.' }];
+        room.name = proto.cleanRoomName(data.name);
+        roomCast(room, { t: 'name', name: room.name, now: Date.now() });
+        return [200, { ok: true, name: room.name }];
       }
       case 'GET /v1/room': {
         const room = roomOf(auth.id);
@@ -848,6 +864,51 @@ function createFakeServer() {
         room.bans.add(other);
         roomDrop(room, other, 4403, 'raus');
         return [200, { ok: true }];
+      }
+      // 2.10: invitations into a room – only friends, 10 minutes, no code.
+      case 'POST /v1/room/invite': {
+        const room = roomOf(auth.id);
+        if (!room) return [404, { error: 'kein-raum', message: 'Du bist in keinem Raum.' }];
+        const one = (target) => {
+          if (!target || target === auth.id || !accounts.has(target)) return { ok: false, error: 'id' };
+          if (!set(auth.id).has(target)) return { ok: false, error: 'kein-freund' };
+          if (room.bans.has(target)) return { ok: false, error: 'raus' };
+          if (room.members.some((m) => m.id === target)) return { ok: true, already: true };
+          const expires = Date.now() + proto.LIMITS.roomInviteTtlMs;
+          invites.set(`${target}>${room.id}`, { to: target, room: room.id, from: auth.id, at: Date.now(), expires });
+          return { ok: true, already: false };
+        };
+        if (Array.isArray(data.ids)) {
+          const ids = Array.from(new Set(data.ids.map((value) => String(value || '')))).filter((id) => id && id !== auth.id).slice(0, proto.LIMITS.roomInvites);
+          if (!ids.length) return [400, { error: 'id', message: 'Unbekannte Person.' }];
+          const results = ids.map((id) => Object.assign({ id }, one(id)));
+          return [200, { ok: true, sent: results.filter((row) => row.ok && !row.already).length, results }];
+        }
+        const result = one(other);
+        if (!result.ok) return [404, { error: result.error, message: 'Diese Person kann nicht eingeladen werden.' }];
+        return [200, result.already ? { ok: true, already: true } : { ok: true, expires: Date.now() + proto.LIMITS.roomInviteTtlMs }];
+      }
+      case 'POST /v1/room/invite/accept': {
+        const key = `${auth.id}>${String(data.id || '')}`;
+        const invite = invites.get(key);
+        if (!invite || invite.expires <= Date.now()) return [404, { error: 'einladung', message: 'Diese Einladung gibt es nicht mehr.' }];
+        const room = rooms.get(invite.room);
+        if (!room) {
+          invites.delete(key);
+          return [404, { error: 'kein-raum', message: 'Der Raum ist zu.' }];
+        }
+        invites.delete(key);
+        if (room.bans.has(auth.id)) return [403, { error: 'raus', message: 'Der Host hat dich aus diesem Raum entfernt.' }];
+        if (room.members.some((m) => m.id === auth.id)) return [200, { room: roomSnap(room), already: true, now: Date.now() }];
+        if (room.members.length >= proto.LIMITS.roomMembers) return [409, { error: 'voll', message: 'Der Raum ist voll.' }];
+        roomLeaveCurrent(auth.id);
+        room.members.push({ id: auth.id, joined: Date.now() });
+        roomAnnounce(room);
+        return [201, { room: roomSnap(room), now: Date.now() }];
+      }
+      case 'POST /v1/room/invite/decline': {
+        const declined = invites.delete(`${auth.id}>${String(data.id || '')}`);
+        return [200, { ok: true, declined }];
       }
       case 'GET /v1/room/live':
         return [426, { error: 'websocket', message: 'Nur per WebSocket.' }];
@@ -1010,6 +1071,7 @@ function createFakeServer() {
       groups: Array.from(groups.values()).map((group) => ({ id: group.id, owner: group.owner, members: group.members.length, tracks: group.tracks.length })),
       weeks: Array.from(weeks.keys()),
       rooms: Array.from(rooms.values()).map((room) => ({ id: room.id, host: room.host, members: room.members.length, online: roomOnline(room).size, state: room.state, jam: Boolean(room.jam), queue: roomQueueView(room) })),
+      invites: Array.from(invites.values()),
     }),
   };
 }

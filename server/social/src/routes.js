@@ -60,14 +60,22 @@ export function dispatch(hub, method, path, account, data, extra, now) {
       return groups.removeTrack(hub, account, data);
     case '/v1/room':
       return method === 'POST'
-        ? rooms.createRoom(hub, account, extra, now)
+        ? rooms.createRoom(hub, account, data, extra, now)
         : rooms.getRoom(hub, account, now);
+    case '/v1/room/name':
+      return rooms.setRoomName(hub, account, data, now);
     case '/v1/room/join':
       return rooms.joinRoom(hub, account, extra, now);
     case '/v1/room/leave':
       return rooms.leaveRoom(hub, account, data, now);
     case '/v1/room/kick':
       return rooms.kickMember(hub, account, data, now);
+    case '/v1/room/invite':
+      return rooms.inviteToRoom(hub, account, data, now);
+    case '/v1/room/invite/accept':
+      return rooms.acceptInvite(hub, account, data, now);
+    case '/v1/room/invite/decline':
+      return rooms.declineInvite(hub, account, data, now);
     case '/v1/room/live':
       return rooms.openLive(hub, account, extra.request, now);
     default:
