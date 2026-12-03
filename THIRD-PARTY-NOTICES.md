@@ -28,6 +28,16 @@ Der Ausschnitt ist für den Assistenten gekürzt und mit Ein-/Ausblendung verseh
 Der vollständige Credit steht zusätzlich in
 `renderer/assets/onboarding/CREDITS.txt`.
 
+## Achievement-Sound
+
+`renderer/assets/achievements/achievement.ogg` ist eine für CleanMusic erzeugte
+Opus-Fassung von „Dramatic Game – Angelic Achievement Impact“ von **SoundCrib**
+(SoundCrib / Artlist), bereitgestellt vom Nutzer. Die Datei wurde auf 48 kHz
+gebracht und am Ende ausgeblendet; sie wird nur als kurze Fanfare bei
+freigeschalteten Erfolgen abgespielt. Die Lizenz liegt beim Rechteinhaber, die
+Datei wird nicht einzeln weitergegeben. Zusätzlicher Hinweis:
+`renderer/assets/achievements/CREDITS.txt`.
+
 ## Schriftart „Bebas Neue“ (Songtext-Effekt „Lyric Video“)
 
 `renderer/assets/fonts/bebas-neue-latin.woff2` und

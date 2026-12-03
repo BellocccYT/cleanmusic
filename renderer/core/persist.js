@@ -41,6 +41,7 @@
     group: 'cleanmusic.group.v1', // { name, members: { key: weekCard } } – see core/group.js
     supporter: 'cleanmusic.supporter.v1', // { unlocked, how: code|free|legacy, at, trialUntil, trialReset, trialNotice } – see core/supporter.js
     kofiHint: 'cleanmusic.kofihint.v1', // { at, off } Ko-fi hint after 10 h of listening – see core/supporter.js
+    achievements: 'cleanmusic.achievements.v1', // { enabled, counters, unlocked, claims, unique } – see core/achievements.js
     perfHint: 'cleanmusic.perfhint.v1', // { off: [style] } motion styles whose performance hint was dismissed
     social: 'cleanmusic.social.v1', // { enabled, showActivity, seenReactions } – see core/social.js (Weg B)
     room: 'cleanmusic.room.v1', // { code, room, at } – the listening room you are in (S3), to share its code again

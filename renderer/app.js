@@ -60,6 +60,11 @@
   const CMState = window.CMState;
   if (!CMState) throw new Error('renderer/core/state.js fehlt');
 
+  // Optional achievements (renderer/core/achievements.js). Pure logic, local
+  // only; app.js tracks the milestones and turns points into extra keys.
+  const CMAchievements = window.CMAchievements;
+  if (!CMAchievements) throw new Error('renderer/core/achievements.js fehlt');
+
   const CMCollection = window.CMCollection;
   if (!CMCollection) throw new Error('renderer/core/collection.js fehlt');
 
@@ -328,6 +333,17 @@
     writeJSON(STORAGE.lyricPicker, state.lyricPicker);
   }
 
+  // Optional achievements: stored as counters + unlocked ids, never as a score
+  // that could be edited elsewhere. clean() also repairs an old/broken value.
+  function loadAchievements() {
+    const raw = readJSON(STORAGE.achievements, null);
+    return CMAchievements.clean(raw) || CMAchievements.fresh();
+  }
+
+  function saveAchievements() {
+    writeJSON(STORAGE.achievements, state.achievements);
+  }
+
   function lyricPickerData() {
     if (!state.lyricPicker || typeof state.lyricPicker !== 'object') state.lyricPicker = normalizeLyricPicker(null);
     if (!Array.isArray(state.lyricPicker.favorites)) state.lyricPicker.favorites = [];
@@ -345,6 +361,7 @@
     info: null,
     library: { tracks: [], entries: [], folder: null },
     search: { query: '', tracks: [], loading: false, errors: [], sources: null },
+    searchArtist: { query: '', name: '', loading: false, data: null, error: null }, // top artist profile in the search
     charts: { tracks: [], loading: false, loaded: false, errors: [] },
     releases: { tracks: [], loading: false, loaded: false, error: null },
     pluginCharts: { pluginId: null, items: [], loading: false, loaded: false, error: null },
@@ -411,6 +428,8 @@
     searches: (readJSON(STORAGE.searches, []) || []).filter((item) => typeof item === 'string').slice(0, 8),
     session: loadSession(),
     lyricPicker: loadLyricPicker(),
+    achievements: loadAchievements(),
+    achievementFilter: 'all', // view only
   };
 
   // 0.5.0 settings → plugin settings.
@@ -428,6 +447,7 @@
   let favIds = new Set(state.collection.favorites.map((entry) => entry.id));
   let toastTimer = null;
   let searchRequestId = 0;
+  let searchArtistRequestId = 0;
   let pluginSearchRequestId = 0;
   let albumSearchRequestId = 0;
   let albumStub = null; // smoke test only: stand-in album catalogue (window.cm is frozen)
@@ -788,6 +808,7 @@
     updateNowPlayingActions();
     updateStatusChips();
     if (what.favorites) scheduleRecsRefresh();
+    syncAchievements();
   }
 
   function toggleFavorite(entry) {
@@ -1786,6 +1807,7 @@
     const list = listEntries(key);
     const entry = list[index];
     if (!entry) return;
+    if (entry.kind === 'radio') bumpAchievement('radio', 1);
     // A search hit plays on its own – autoplay continues with suggestions
     // instead of the other search results.
     const single = CMPlayback.singleContext(autoplayOn(), key, SINGLE_CONTEXTS);
@@ -2076,6 +2098,7 @@
     'playPause',
     'seek',
     'volumeFs',
+    'ctrlArrows',
     'track',
     'close',
     'media',
@@ -2269,6 +2292,125 @@
     return promise.then((accepted) => (accepted ? read() : null));
   }
 
+  /* --- Pick the songs that travel into the new playlist ------------------ *
+   * The list uses the source tracks (title/artist/length) before matching, so
+   * a long playlist can be trimmed without doing lookups for songs that were
+   * never wanted. `wireImportPick` is shared by the import dialog and the
+   * shared-playlist dialog. */
+  function importPickHtml(tracks) {
+    const rows = tracks
+      .map((track, index) => {
+        const seconds = Number(track && track.durationMs ? track.durationMs / 1000 : track && track.duration) || 0;
+        const meta = [track && track.artist, seconds ? fmtTime(seconds) : ''].filter(Boolean).join(' · ');
+        const search = normKey(`${(track && track.title) || ''} ${(track && track.artist) || ''}`);
+        return `
+          <label class="import-pick-row" data-import-pick-row data-search="${esc(search)}">
+            <input type="checkbox" data-import-pick-index="${index}" checked />
+            <span class="import-pick-meta">
+              <strong>${esc((track && track.title) || '')}</strong>
+              ${meta ? `<small>${esc(meta)}</small>` : ''}
+            </span>
+          </label>`;
+      })
+      .join('');
+    return `
+      <div class="import-pick" data-import-pick>
+        <p class="import-pick-summary" data-import-pick-summary>${esc(
+          t('import.pickSummary', { selected: tracks.length, total: tracks.length })
+        )}</p>
+        <p class="muted small">${t('import.pickIntro')}</p>
+        <div class="import-pick-tools">
+          <input class="import-pick-search" id="import-pick-search" type="search" placeholder="${t(
+            'import.pickSearch'
+          )}" autocomplete="off" spellcheck="false" />
+          <span class="extend-links">
+            <button type="button" class="link-btn" data-import-pick-all>${t('common.all')}</button>
+            <button type="button" class="link-btn" data-import-pick-none>${t('playlist.none')}</button>
+          </span>
+        </div>
+        <div class="import-pick-list">${rows}</div>
+      </div>`;
+  }
+
+  // Returns a reader for the selected indexes. "Alle"/"Keine" only affect
+  // visible rows, so a search can be used for a quick bulk selection.
+  function wireImportPick(scope, tracks, onCount = () => {}) {
+    const rows = () => Array.from(scope.querySelectorAll('[data-import-pick-row]'));
+    const boxes = () => Array.from(scope.querySelectorAll('[data-import-pick-index]'));
+    const search = scope.querySelector('#import-pick-search');
+    const selected = () =>
+      new Set(boxes().filter((box) => box.checked).map((box) => Number(box.dataset.importPickIndex)));
+    const filter = () => {
+      const words = String((search && search.value) || '')
+        .toLowerCase()
+        .normalize('NFKD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .split(/\s+/)
+        .filter(Boolean);
+      rows().forEach((row) => {
+        const haystack = String(row.dataset.search || '');
+        row.hidden = words.length ? !words.every((word) => haystack.includes(word)) : false;
+      });
+    };
+    const update = () => {
+      const chosen = selected();
+      const summary = scope.querySelector('[data-import-pick-summary]');
+      if (summary) {
+        summary.textContent = t('import.pickSummary', { selected: chosen.size, total: tracks.length });
+      }
+      rows().forEach((row) => {
+        const box = row.querySelector('[data-import-pick-index]');
+        row.classList.toggle('off', Boolean(box) && !box.checked);
+      });
+      onCount(chosen.size);
+    };
+    const setAll = (value) => (event) => {
+      event.preventDefault();
+      rows().forEach((row) => {
+        if (row.hidden) return;
+        const box = row.querySelector('[data-import-pick-index]');
+        if (box) box.checked = value;
+      });
+      update();
+    };
+    if (search) search.addEventListener('input', filter);
+    scope.querySelector('[data-import-pick-all]')?.addEventListener('click', setAll(true));
+    scope.querySelector('[data-import-pick-none]')?.addEventListener('click', setAll(false));
+    boxes().forEach((box) => box.addEventListener('change', update));
+    update();
+    filter();
+    return selected;
+  }
+
+  // Shared-playlist variant: its own dialog, null = cancelled.
+  function chooseImportTracks(data) {
+    const tracks = Array.isArray(data && data.tracks) ? data.tracks.slice() : [];
+    if (!tracks.length) return Promise.resolve([]);
+    const promise = openDialog({
+      title: t('import.pickTitle', { name: (data && data.name) || '' }),
+      html: importPickHtml(tracks),
+      input: false,
+      confirm: t('import.pickConfirm', { count: tracks.length }),
+      className: 'extend-dialog import-pick-dialog',
+    });
+    const ok = $('#dialog-ok');
+    const read = wireImportPick($('#dialog-text'), tracks, (count) => {
+      ok.textContent = t('import.pickConfirm', { count });
+      ok.disabled = count === 0;
+    });
+    return promise.then((accepted) => {
+      if (!accepted) return null;
+      const chosen = Array.from(read())
+        .sort((a, b) => a - b)
+        .map((index) => tracks[index]);
+      if (!chosen.length) {
+        toast(t('import.chooseAtLeastOneTrack'));
+        return null;
+      }
+      return chosen;
+    });
+  }
+
   /**
    * Spotify link / CSV / JSON: match every title with a public preview, then
    * (with `options.review`) look for similar titles and let the user choose.
@@ -2386,6 +2528,7 @@
     let done = false;
     let generation = 0;
     let pendingReview = null;
+    let pendingPick = null;
 
     const finish = () => {
       if (done) return;
@@ -2395,6 +2538,11 @@
         const review = pendingReview;
         pendingReview = null;
         review.resolve(null);
+      }
+      if (pendingPick) {
+        const pick = pendingPick;
+        pendingPick = null;
+        pick.resolve(null);
       }
       root.hidden = true;
       field.hidden = false;
@@ -2481,7 +2629,25 @@
         showError(result && result.error ? result.error : t('import.noTracks'));
         return;
       }
-      const imported = importPluginPlaylist(plugin, result);
+      const items = result.items.slice(0, 2000);
+      let chosenItems = items;
+      if (!smoke) {
+        const display = items.map((item, index) => ({
+          title: item && item.title,
+          artist: item && item.artist,
+          durationMs: item && item.duration ? Number(item.duration) * 1000 : 0,
+          __index: index,
+        }));
+        const picked = await chooseTracks({ name: result.name || '', tracks: display }, token);
+        if (!picked) return;
+        if (done || cancelled || token !== generation) return;
+        chosenItems = picked.map((track) => items[track.__index]).filter(Boolean);
+      }
+      if (!chosenItems.length) {
+        showError(t('import.chooseAtLeastOneTrack'));
+        return;
+      }
+      const imported = importPluginPlaylist(plugin, Object.assign({}, result, { items: chosenItems }));
       setView(t('import.doneTitle'), `
         <section class="spotify-import-result">
           <strong>${esc(imported.name)}</strong>
@@ -2505,23 +2671,63 @@
       pendingReview = { resolve, read };
     });
 
+    // Track picker before matching: untick anything that should not travel.
+    const chooseTracks = (data, token) => new Promise((resolve) => {
+      if (done || cancelled || token !== generation) {
+        resolve(null);
+        return;
+      }
+      const tracks = Array.isArray(data && data.tracks) ? data.tracks.slice(0, 2000) : [];
+      if (!tracks.length) {
+        resolve([]);
+        return;
+      }
+      setView(
+        t('import.pickTitle', { name: (data && data.name) || '' }),
+        `${importPickHtml(tracks)}
+          <button class="btn primary small" data-spotify-action="pick-create">${t('import.pickConfirm', {
+            count: tracks.length,
+          })}</button>`,
+        t('common.cancel')
+      );
+      const create = textEl.querySelector('[data-spotify-action="pick-create"]');
+      const read = wireImportPick(textEl, tracks, (count) => {
+        if (create) {
+          create.textContent = t('import.pickConfirm', { count });
+          create.disabled = count === 0;
+        }
+      });
+      pendingPick = { resolve, read, tracks };
+    });
+
     const startImport = async (playlists, token) => {
       cancelled = false;
       const results = [];
       for (const data of playlists) {
         if (done || cancelled || token !== generation) return;
-        let progress = { found: 0, processed: 0, total: (data.tracks || []).length };
+        let tracks = Array.isArray(data && data.tracks) ? data.tracks.slice(0, 2000) : [];
+        if (!smoke) {
+          const picked = await chooseTracks(data, token);
+          if (!picked) return;
+          tracks = picked;
+        }
+        if (!tracks.length) {
+          showError(t('import.noTracks'));
+          return;
+        }
+        const source = Object.assign({}, data, { tracks });
+        let progress = { found: 0, processed: 0, total: tracks.length };
         setView(t('import.transferring', { name: data.name }), `<div class="spotify-progress-box">${spotifyImportProgressHtml(progress)}</div><p class="muted small">${t(
           'import.canCancel'
         )}</p>`, t('common.cancel'));
         let result;
         try {
-          result = await importSpotifyPlaylist(data, () => cancelled || done || token !== generation, (next) => {
+          result = await importSpotifyPlaylist(source, () => cancelled || done || token !== generation, (next) => {
             progress = next;
             const box = textEl.querySelector('.spotify-progress-box');
             if (box && !done && !cancelled && token === generation) box.innerHTML = spotifyImportProgressHtml(progress);
           }, {
-            review: (rows) => reviewSimilar(data, rows, token),
+            review: (rows) => reviewSimilar(source, rows, token),
             match: smoke && smoke.match,
             sources: smoke && smoke.sources,
           });
@@ -2605,6 +2811,19 @@
         const review = pendingReview;
         pendingReview = null;
         if (review) review.resolve(review.read());
+      }
+      else if (action === 'pick-create') {
+        const pick = pendingPick;
+        if (!pick) return;
+        const chosen = Array.from(pick.read())
+          .sort((a, b) => a - b)
+          .map((index) => pick.tracks[index]);
+        if (!chosen.length) {
+          toast(t('import.chooseAtLeastOneTrack'));
+          return;
+        }
+        pendingPick = null;
+        pick.resolve(chosen);
       }
       else if (action === 'copy-missing') {
         bridge.copyText(textEl._spotifyMissingText || '').then((ok) => toast(ok ? t('import.copiedMissing') : t('import.copyFailed')));
@@ -3231,6 +3450,7 @@
     invalidateMixes();
     renderHomeRecent();
     statsPlay(entry);
+    syncAchievements();
   }
 
   /* ---------------------------------------------------------------- *
@@ -3349,6 +3569,12 @@
     listen.secs += delta;
     statsListen(item, delta);
     listen.last = now;
+    // Minutes come from the same stats; sync a few times a minute instead of on
+    // every timeupdate.
+    if (!listen.achAt || Date.now() - listen.achAt > 20000) {
+      listen.achAt = Date.now();
+      syncAchievements();
+    }
     const needed = state.nowMode === 'preview' || item.kind === 'preview' ? 12 : 20;
     if (!listen.counted && listen.secs >= needed) {
       listen.counted = true;
@@ -3612,6 +3838,7 @@
     writeJSON(STORAGE.later, state.later);
     renderLibraryNav();
     if (state.view === 'later') renderLater();
+    syncAchievements();
     return at < 0;
   }
 
@@ -3854,6 +4081,17 @@
 
         <section class="home-section wr-home" id="home-wrapped" hidden></section>
 
+        <section class="home-section ach-home" id="home-achievements-section" hidden>
+          <div class="home-section-head">
+            <div class="home-section-title">
+              <h2>${t('nav.achievements')}</h2>
+              <span class="muted small">${t('ach.homeSub')}</span>
+            </div>
+            <button class="btn ghost small" data-home-action="achievements">${t('ach.open')}</button>
+          </div>
+          <div id="home-achievements"></div>
+        </section>
+
         <section class="home-section" id="home-resume-section" hidden>
           <div class="home-section-head">
             <div class="home-section-title">
@@ -4003,6 +4241,7 @@
 
     updateStatusChips();
     renderHomeWrapped();
+    renderHomeAchievements();
     renderHomeResume();
     renderHomeSession();
     renderHomeRecent();
@@ -4757,9 +4996,13 @@
       return;
     }
     if (!mixDef(id)) return;
-    if (action === 'play') playMix(id, false);
-    else if (action === 'shuffle') playMix(id, true);
-    else if (action === 'save') saveMix(id);
+    if (action === 'play') {
+      bumpAchievement('mixes', 1);
+      playMix(id, false);
+    } else if (action === 'shuffle') {
+      bumpAchievement('mixes', 1);
+      playMix(id, true);
+    } else if (action === 'save') saveMix(id);
     else if (action === 'recipe') saveMixAsRecipe(id);
   }
 
@@ -6082,6 +6325,7 @@
     persistPodcasts();
     toast(t('podcasts.subscribedToast', { title: (podcast && podcast.title) || 'Podcast' }));
     refreshPodcastViews();
+    syncAchievements();
     return true;
   }
 
@@ -6287,6 +6531,7 @@
   // Plays one episode on its own; what follows is decided at its end.
   function playEpisode(entry) {
     if (!isPodcast(entry)) return;
+    bumpAchievement('podcastPlays', 1);
     const pending = state.queue.items.length ? pendingQueued() : [];
     const items = [queueCopy(entry)].concat(pending);
     state.queue = queueSlice.replace(items, 0, 'podcast', { shuffleBase: null });
@@ -6553,7 +6798,10 @@
 
   function buildSearch(query) {
     state.query = String(query || '').trim();
-    if (state.query) rememberSearch(state.query);
+    if (state.query) {
+      rememberSearch(state.query);
+      bumpAchievement('searches', 1);
+    }
     renderSearchShell();
 
     if (state.query) {
@@ -6655,6 +6903,8 @@
 
         ${recent}
 
+        <div id="search-artist" class="search-artist" hidden></div>
+
         ${localSection}
 
         ${pluginHint}
@@ -6692,6 +6942,116 @@
 
     renderPluginResults();
     renderAlbumResults();
+    renderSearchArtist();
+  }
+
+  // An artist wins the top card only when the query really names them (or a
+  // clear prefix), not for every song title. Counts make sure a one-off
+  // feature credit does not beat the artist of most results.
+  function searchArtistCandidate(query, tracks) {
+    const keyOf = (value) => normKey(value) || String(value || '').toLowerCase().trim();
+    const q = keyOf(query);
+    if (!q || q.length < 3) return '';
+    const counts = new Map();
+    (Array.isArray(tracks) ? tracks : []).forEach((entry) => {
+      const name = primaryArtist(entry && entry.artist);
+      if (name) counts.set(name, (counts.get(name) || 0) + 1);
+    });
+    let best = { name: '', score: 0 };
+    counts.forEach((count, name) => {
+      const artist = keyOf(name);
+      if (!artist) return;
+      let score = 0;
+      if (artist === q) score = 100;
+      else if (q.includes(artist) && artist.length >= 3) score = 80;
+      else if (artist.includes(q) && q.length >= 3) score = 70;
+      else {
+        const words = q.split(' ').filter((word) => word.length >= 3);
+        const artistWords = artist.split(' ');
+        if (words.length && words.every((word) => artistWords.includes(word))) score = 60;
+      }
+      if (!score) return;
+      score += Math.min(10, count);
+      if (score > best.score) best = { name, score };
+    });
+    return best.score >= 70 ? best.name : '';
+  }
+
+  function resetSearchArtist(query = '') {
+    searchArtistRequestId += 1;
+    state.searchArtist = { query, name: '', loading: false, data: null, error: null };
+    renderSearchArtist();
+  }
+
+  function renderSearchArtist() {    const host = $('#search-artist');
+    if (!host) return;
+    const info = state.searchArtist;
+    if (!state.query || !info || info.query !== state.query || !info.name) {
+      host.hidden = true;
+      host.innerHTML = '';
+      return;
+    }
+    const artist = info.data && info.data.artist ? info.data.artist : null;
+    const name = (artist && artist.name) || info.name;
+    const meta = [
+      artist && artist.fans ? t('artist.fans', { count: artist.fans.toLocaleString(CMI18n.locale() === 'en' ? 'en-GB' : 'de-DE') }) : '',
+      artist && artist.albums ? t('artist.releases', { count: artist.albums }) : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    const photo = artist && artist.picture
+      ? `<img src="${esc(artist.picture)}" alt="" loading="lazy" />`
+      : '♪';
+    const deezer = artist && artist.id ? ` data-artist-deezer="${esc(artist.id)}"` : '';
+    host.hidden = false;
+    host.innerHTML = `
+      <button class="search-artist-card" data-artist="${esc(name)}"${deezer} title="${esc(name)}">
+        <span class="search-artist-photo">${photo}</span>
+        <span class="search-artist-body">
+          <span class="eyebrow">${t('search.artistEyebrow')}</span>
+          <strong>${esc(name)}</strong>
+          ${meta ? `<small>${esc(meta)}</small>` : ''}
+          <span class="search-artist-go">${
+            info.loading
+              ? `<span class="spinner small"></span> ${t('search.artistLoading')}`
+              : t('search.artistOpen')
+          }</span>
+        </span>
+        <span class="search-artist-arrow" aria-hidden="true">→</span>
+      </button>`;
+  }
+
+  async function loadSearchArtist(term, name) {
+    const requestId = ++searchArtistRequestId;
+    if (typeof bridge.artistPage !== 'function') {
+      if (state.searchArtist && state.searchArtist.query === term && state.searchArtist.name === name) {
+        state.searchArtist.loading = false;
+        renderSearchArtist();
+      }
+      return;
+    }
+    let result;
+    try {
+      result = await bridge.artistPage({ name });
+    } catch (error) {
+      result = { error: error.message };
+    }
+    if (
+      requestId !== searchArtistRequestId ||
+      state.query !== term ||
+      !state.searchArtist ||
+      state.searchArtist.name !== name
+    ) {
+      return;
+    }
+    state.searchArtist = {
+      query: term,
+      name,
+      loading: false,
+      data: result && !result.error ? result : null,
+      error: (result && result.error) || null,
+    };
+    renderSearchArtist();
   }
 
   async function fetchCatalog(query) {
@@ -6700,6 +7060,7 @@
 
     const requestId = ++searchRequestId;
     state.search = { query: term, tracks: [], loading: true, errors: [], sources: null };
+    resetSearchArtist(term);
     renderSearchResults();
 
     try {
@@ -6713,6 +7074,15 @@
         errors: Array.isArray(result.errors) ? result.errors : [],
         sources: result.sources || null,
       };
+      const candidate = searchArtistCandidate(term, state.search.tracks);
+      if (candidate) {
+        state.searchArtist = { query: term, name: candidate, loading: true, data: null, error: null };
+        renderSearchArtist();
+        loadSearchArtist(term, candidate);
+      } else {
+        state.searchArtist = { query: term, name: '', loading: false, data: null, error: null };
+        renderSearchArtist();
+      }
     } catch (error) {
       if (requestId !== searchRequestId) return;
 
@@ -6723,6 +7093,7 @@
         errors: [{ source: t('search.source'), message: error.message }],
         sources: null,
       };
+      resetSearchArtist(term);
     }
 
     renderSearchResults();
@@ -6827,6 +7198,7 @@
   function renderSearchResults() {
     const host = $('#search-results');
     if (!host) return;
+    renderSearchArtist();
 
     const usingCharts = !state.query;
     const listKey = usingCharts ? 'charts' : 'search';
@@ -7394,6 +7766,7 @@
     renderHomeLocal();
     updateStatusChips();
     toast(added.length ? t('tst.folderAdded', { count: added.length }) : t('tst.folderNone'));
+    syncAchievements();
   }
 
   function clearLibrary() {
@@ -9060,6 +9433,12 @@
    * ---------------------------------------------------------------- */
 
   const WHATS_NEW = {
+    '2.11.0': [
+      'Optionale Erfolge: 112 Meilensteine fürs Hören, Sammeln, Entdecken und Machen – vom ersten Titel über 5.000 Titel und 1.000 Stunden bis zu allen 27 Motion-Stilen und allen Extras. Jeder Erfolg gibt Punkte; alle 10 Punkte gibt es einen Schlüssel. Damit lassen sich ausschließlich **neue Profil-Abzeichen** freischalten (12 Stück, vom „Anfang“ bis „Marathon“) – alle bestehenden Funktionen, Themes, Hintergründe, Effekte und Extras bleiben unverändert frei nutzbar. Die Erfolge sind standardmäßig aktiv, lassen sich jederzeit abschalten, Fortschritt bleibt lokal und reist im Backup mit. Erreichte Erfolge erscheinen als große Einblendung mit kurzer Fanfare (Ton in der Ansicht abschaltbar). Zu finden unter Bibliothek → Erfolge und als Karte auf der Startseite.',
+      'Titel beim Playlist-Import abwählen: Nach dem Laden einer Spotify-/YouTube-Playlist oder CSV/JSON-Datei zeigt CleanMusic die Titelliste mit Suchfeld, Zähler und „Alle/Keine“ – nicht gewünschte Songs fliegen schon vor dem Abgleich raus. Gilt auch für geteilte Playlists und YouTube-Plugin-Listen; die Reihenfolge bleibt erhalten.',
+      'Artist-Profil oben in der Suche: Wenn der Suchbegriff ein Künstler ist (z. B. „Daft Punk“ oder „Daft“), steht das Profil mit Foto, Fans, Veröffentlichungen und direktem Link zu Top-Titeln, Alben und Radio vor allen Songtreffern. Bei reinen Songtiteln bleibt die Suche wie bisher.',
+      'Neue Tastenkürzel: Strg + ←/→ wechselt den Titel, Strg + ↑/↓ regelt die Lautstärke – auch außerhalb des Vollbilds. In Textfeldern bleiben die Pfeiltasten normal.',
+    ],
     '2.10.0': [
       'Freunde direkt zum Gemeinsam hören einladen: Im Raum steht unter dem Code eine Liste deiner Freunde – ein Klick schickt die Einladung, ohne Code oder Link, „Alle online einladen“ schickt sie an mehrere auf einmal, „Alle in die Jam einladen“ startet gleich die Jam. Ein ＋ an jeder Freundeskachel, an „hört gerade“-Karten und im Freunde-Menü geht genauso. Eingeladene sehen die Einladung oben in der Freunde-Ansicht, im Freunde-Menü und als kleine Karte („Beitreten“ oder „Später“, mit Restzeit) und sind mit einem Klick dabei; offene Einladungen zählt auch der Freunde-Zähler in der Seitenleiste. Einladungen gelten 10 Minuten.',
       'Räume bekommen einen Namen: Der Host klickt im Raum auf „Raum benennen“ und gibt z. B. „Lenas Wohnzimmer“ ein – alle im Raum sehen den Namen sofort, und jede Einladung zeigt ihn, die Zahl der Leute und ob die Jam offen ist. Im Jam-Kopf lädt „Alle in die Jam einladen“ die Online-Freunde in einem Zug ein.',
@@ -9403,6 +9782,12 @@
   // part of the app (2.0.0). Older entries fall back to German – they describe
   // versions that only ever existed in German.
   const WHATS_NEW_EN = {
+    '2.11.0': [
+      'Optional achievements: 112 milestones for listening, collecting, discovering and creating – from your first track and 5,000 tracks to 1,000 hours, all 27 motion styles and every extra. Every achievement gives points; every 10 points earn a key. Keys unlock **new profile badges only** (12 of them, from “The beginning” to “Marathon”) – every existing feature, theme, background, effect and extra stays freely usable and unchanged. Achievements are enabled by default, can be switched off at any time, progress stays local and travels with your backup. Reached achievements appear as a large overlay with a short fanfare (sound can be switched off in the view). Find them under Library → Achievements and as a card on the home page.',
+      'Untick songs during playlist import: after loading a Spotify/YouTube playlist or a CSV/JSON file, CleanMusic shows the track list with a search field, a counter and “All/None” – unwanted songs are dropped before matching even starts. Also works for shared playlists and YouTube plugin lists; the original order stays.',
+      'Artist profile at the top of the search: when the query is an artist (e.g. “Daft Punk” or “Daft”), the profile with photo, fans, releases and a direct link to top tracks, albums and radio appears before every song hit. Pure song titles keep the search as before.',
+      'New keyboard shortcuts: Ctrl + ←/→ changes the track, Ctrl + ↑/↓ adjusts the volume – also outside the fullscreen player. Arrow keys keep working normally in text fields.',
+    ],
     '2.10.0': [
       'Invite friends straight into listening together: inside a room, a list of your friends sits under the code – one click sends the invitation, no code or link, “Invite everyone online” sends it to several at once and “Invite everyone to the jam” starts the jam right away. A ＋ on every friend tile, on “listening now” cards and in the friends menu works just as well. Invited friends see it at the top of the friends view, in the friends menu and as a small card (“Join” or “Later”, with time left) and are in with one click; open invitations also count in the friends badge in the sidebar. Invitations last 10 minutes.',
       'Rooms get a name: the host clicks “Name the room” and enters e.g. “Lena’s living room” – everyone in the room sees it at once, and every invitation shows it, the number of people and whether the jam is open. In the jam header, “Invite everyone to the jam” invites all online friends in one go.',
@@ -10672,6 +11057,7 @@
     applyLyricsStyle(host);
     renderLyricsTools();
     if (host.hidden) return;
+    noteLyricAchievements();
     if (lyricsState.sync.active) {
       renderLyricsSync(host);
       return;
@@ -13063,6 +13449,7 @@
       setSupporter(S.unlock('code', Date.now(), supporterState()));
       if ($('#support-card').dataset.kind === 'trial') hideSupportCard();
       toast(t('sup.unlocked'));
+      syncAchievements();
       return true;
     }
     // A single extra with its own code (e.g. a theme background) works here too.
@@ -13070,6 +13457,7 @@
     if (item) {
       setSupporter(S.grant(supporterState(), answer, Date.now()));
       toast(t('sup.itemUnlocked', { name: itemName(item) }));
+      syncAchievements();
       return true;
     }
     toast(t('sup.wrongCode'));
@@ -13110,6 +13498,7 @@
     }
     setSupporter(next);
     toast(t('sup.itemUnlocked', { name }));
+    syncAchievements();
     return true;
   }
 
@@ -13263,6 +13652,659 @@
     setInterval(supportTick, 60 * 60 * 1000);
   }
 
+  /* ---------------------------------------------------------------- *
+   * Optional achievements
+   *
+   * Pure catalog and counters live in core/achievements.js. This block only
+   * collects the numbers the app already knows, shows the view and turns
+   * points into single extra unlocks. The feature is off-switchable; while it
+   * is off nothing is bumped and no toast appears.
+   * ---------------------------------------------------------------- */
+
+  function achievementsOn() {
+    return Boolean(state.achievements && state.achievements.enabled);
+  }
+
+  function achievementLang() {
+    return CMI18n.lang();
+  }
+
+  function achievementDate(stamp) {
+    return stamp ? CMI18n.date(stamp) : '';
+  }
+
+  const achievementSound = $('#achievement-sound');
+  let achievementPopTimer = null;
+  const achievementPopQueue = [];
+
+  function playAchievementSound() {
+    if (!achievementSound || (state.info && state.info.smoke)) return;
+    if (state.achievements.sound === false || vol.muted || volumeLevel() <= 0.001) return;
+    try {
+      achievementSound.pause();
+      achievementSound.currentTime = 0;
+      // Relative to the music volume, but never louder than 80 % and still
+      // audible at low levels.
+      achievementSound.volume = Math.min(0.8, Math.max(0.18, volumeLevel() * 0.85));
+      const played = achievementSound.play();
+      if (played && typeof played.catch === 'function') played.catch(() => {});
+    } catch {
+      /* sound is feedback, never a reason to break the unlock */
+    }
+  }
+
+  function queueAchievementPop(unlocked) {
+    const list = (Array.isArray(unlocked) ? unlocked : []).filter(Boolean);
+    if (!list.length) return;
+    achievementPopQueue.push({ list });
+    if (!achievementPopTimer) showNextAchievementPop();
+  }
+
+  function showNextAchievementPop() {
+    const host = $('#achievement-pop');
+    if (!host || !achievementPopQueue.length) {
+      achievementPopTimer = null;
+      return;
+    }
+    const { list } = achievementPopQueue.shift();
+    const first = list[0];
+    const info = CMAchievements.text(first, achievementLang());
+    const many = list.length > 1;
+    const points = list.reduce((sum, entry) => sum + entry.reward, 0);
+    const title = many ? t('ach.popManyTitle', { count: list.length }) : info.title;
+    const desc = many
+      ? list.map((entry) => CMAchievements.text(entry, achievementLang()).title).join(' · ')
+      : info.desc;
+    host.innerHTML = `
+      <div class="ach-pop-glow" aria-hidden="true"></div>
+      <div class="ach-pop-card">
+        <span class="ach-pop-rays" aria-hidden="true"></span>
+        <span class="ach-pop-spark s1" aria-hidden="true"></span>
+        <span class="ach-pop-spark s2" aria-hidden="true"></span>
+        <span class="ach-pop-spark s3" aria-hidden="true"></span>
+        <span class="ach-pop-spark s4" aria-hidden="true"></span>
+        <span class="ach-pop-icon" aria-hidden="true">${esc(many ? '🏆' : info.icon)}</span>
+        <div class="ach-pop-body">
+          <span class="ach-pop-kicker">${esc(
+            many ? t('ach.popManyKicker', { count: list.length }) : t('ach.popKicker')
+          )}</span>
+          <strong>${esc(title)}</strong>
+          <small>${esc(desc)}</small>
+          <span class="ach-pop-reward">${esc(t('ach.popReward', { points }))}</span>
+        </div>
+      </div>`;
+    host.hidden = false;
+    host.classList.remove('leaving');
+    playAchievementSound();
+    clearTimeout(achievementPopTimer);
+    achievementPopTimer = setTimeout(() => {
+      host.classList.add('leaving');
+      achievementPopTimer = setTimeout(() => {
+        host.hidden = true;
+        host.classList.remove('leaving');
+        host.innerHTML = '';
+        achievementPopTimer = null;
+        showNextAchievementPop();
+      }, 480);
+    }, 5200);
+  }
+
+  // Lyrics count once per title (not on every re-render); motion styles count
+  // once per style (core `mark` keeps the distinct list).
+  let achievementLyricTrack = '';
+  function noteLyricAchievements() {
+    if (!lyricsOn()) return;
+    const item = currentItem();
+    if (item && achievementLyricTrack !== item.id) {
+      achievementLyricTrack = item.id;
+      bumpAchievement('lyrics', 1);
+    }
+    if (MOTION_EFFECTS.includes(lyricsEffect()) && lyricsStageOn()) {
+      markAchievement('motionStyles', lyricsEffect());
+    }
+  }
+
+  function achievementMetrics() {
+    const months = stats && stats.months && typeof stats.months === 'object' ? Object.values(stats.months) : [];
+    const plays = months.reduce((sum, month) => sum + (Number(month && month.plays) || 0), 0);
+    const seconds = months.reduce((sum, month) => sum + (Number(month && month.secs) || 0), 0);
+    const artists = new Set(
+      (Array.isArray(history) ? history : [])
+        .map((row) => primaryArtist(row && row.entry && row.entry.artist))
+        .filter(Boolean)
+    );
+    const supporter = window.CMSupporter ? supporterState() : null;
+    const openedExtras = supporter && window.CMSupporter ? window.CMSupporter.unlockedItems(supporter).length : 0;
+    return {
+      plays,
+      minutes: Math.floor(seconds / 60),
+      artists: artists.size,
+      favorites: state.collection.favorites.length,
+      playlists: state.collection.playlists.length,
+      local: state.library.tracks.length,
+      later: state.later.length,
+      podcastSubs: Array.isArray(state.podcasts.subs) ? state.podcasts.subs.length : 0,
+      downloads: creatorDownloads.length + Object.keys(downloads).length,
+      friends: Array.isArray(socialRt.friends) ? socialRt.friends.length : 0,
+      // The public code opens everything at once; trial extras are not "unlocked".
+      extras:
+        supporter && supporter.unlocked && window.CMSupporter
+          ? Math.max(openedExtras, window.CMSupporter.lockedCount())
+          : openedExtras,
+    };
+  }
+
+  function publishAchievements(result, options = {}) {
+    if (!result) return [];
+    if (!result.changed && !result.unlocked.length) {
+      renderAchievementBadge();
+      return [];
+    }
+    state.achievements = result.state;
+    if (result.changed || result.unlocked.length) saveAchievements();
+    if (result.unlocked.length && !options.quiet && !(state.info && state.info.smoke)) {
+      queueAchievementPop(result.unlocked);
+    }
+    renderAchievementBadge();
+    renderHomeAchievements();
+    if (state.view === 'achievements') renderAchievements();
+    return result.unlocked;
+  }
+
+  function syncAchievements(options = {}) {
+    if (!achievementsOn()) {
+      renderAchievementBadge();
+      return [];
+    }
+    return publishAchievements(
+      CMAchievements.sync(state.achievements, achievementMetrics(), Date.now()),
+      options
+    );
+  }
+
+  function bumpAchievement(metric, amount = 1, options = {}) {
+    if (!achievementsOn()) return [];
+    return publishAchievements(CMAchievements.bump(state.achievements, metric, amount, Date.now()), options);
+  }
+
+  function markAchievement(metric, key, options = {}) {
+    if (!achievementsOn()) return [];
+    return publishAchievements(CMAchievements.mark(state.achievements, metric, key, Date.now()), options);
+  }
+
+  function activeAchievementBadge() {
+    return CMAchievements.BADGES.find((badge) => badge.id === state.achievements.activeBadge) || null;
+  }
+
+  function renderActiveBadge() {
+    const host = $('#profile-badge');
+    if (!host) return;
+    const badge = achievementsOn() ? activeAchievementBadge() : null;
+    if (!badge) {
+      host.hidden = true;
+      host.textContent = '';
+      host.removeAttribute('title');
+      return;
+    }
+    const info = CMAchievements.badgeText(badge, achievementLang());
+    host.hidden = false;
+    host.textContent = info.icon;
+    host.title = info.name;
+  }
+
+  function renderAchievementBadge() {
+    renderActiveBadge();
+    const badge = $('#achievements-count');
+    if (!badge) return;
+    const overview = CMAchievements.overview(state.achievements);
+    badge.textContent = overview.available ? String(overview.available) : '';
+    badge.classList.toggle('ready', overview.available > 0);
+    badge.title = t('ach.badgeTitle', {
+      done: overview.done,
+      total: overview.total,
+      keys: overview.available,
+    });
+  }
+
+  function achievementProgressText(def) {
+    const progress = CMAchievements.progress(state.achievements, def);
+    if (progress.done) return t('ach.unlocked', { date: achievementDate(progress.at) });
+    return CMAchievements.formatProgress(def.metric, progress.value, def.target, achievementLang());
+  }
+
+  function achievementCardHtml(def) {
+    const info = CMAchievements.text(def, achievementLang());
+    const progress = CMAchievements.progress(state.achievements, def);
+    return `
+      <article class="ach-card ${progress.done ? 'done' : ''}">
+        <span class="ach-icon" aria-hidden="true">${esc(info.icon)}</span>
+        <div class="ach-body">
+          <div class="ach-title-row">
+            <strong>${esc(info.title)}</strong>
+            ${progress.done ? `<span class="ach-check" title="${t('ach.done')}">✓</span>` : ''}
+          </div>
+          <p>${esc(info.desc)}</p>
+          <div class="ach-progress" role="progressbar" aria-valuemin="0" aria-valuemax="${def.target}" aria-valuenow="${Math.round(progress.value)}">
+            <i style="width:${Math.round(progress.ratio * 100)}%"></i>
+          </div>
+          <small>${esc(achievementProgressText(def))}</small>
+        </div>
+        <span class="ach-reward" title="${t('ach.points')}">+${def.reward}</span>
+      </article>`;
+  }
+
+  function achievementBadgeCardHtml(badge) {
+    const status = CMAchievements.badgeStatus(state.achievements, badge);
+    const info = CMAchievements.badgeText(badge, achievementLang());
+    const requirement = badge.requires ? t('ach.badgeRequires', { count: badge.requires }) : t('ach.badgeStarter');
+    const hint = status.claimed
+      ? status.active
+        ? t('ach.badgeRemove')
+        : t('ach.badgeUse')
+      : status.locked
+        ? t('ach.badgeLocked')
+        : status.claimable
+          ? t('ach.badgeClaim')
+          : t('ach.badgeNoKey');
+    return `
+      <article class="ach-badge-card ${status.claimed ? 'claimed' : ''} ${status.active ? 'active' : ''} ${
+        status.locked ? 'locked' : ''
+      }">
+        <span class="ach-badge-icon" aria-hidden="true">${esc(info.icon)}</span>
+        <div class="ach-badge-body">
+          <strong>${esc(info.name)}</strong>
+          <small>${esc(info.desc)}</small>
+          <span>${esc(status.claimed ? t('ach.badgeOwned') : `${requirement} · ${t('ach.badgeCost')}`)}</span>
+        </div>
+        <button class="btn ghost small" data-ach-badge="${esc(badge.id)}" ${
+          !status.claimed && !status.claimable ? 'disabled' : ''
+        }>${esc(hint)}</button>
+      </article>`;
+  }
+
+  function refreshAchievementUi() {
+    saveAchievements();
+    renderAchievementBadge();
+    renderHomeAchievements();
+    renderAchievements();
+  }
+
+  function claimAchievementBadge(id) {
+    const result = CMAchievements.claimBadge(state.achievements, id, Date.now());
+    if (!result.ok) {
+      const key =
+        result.reason === 'locked'
+          ? 'ach.badgeLocked'
+          : result.reason === 'no-key'
+            ? 'ach.badgeNoKey'
+            : 'ach.claimFail';
+      toast(t(key));
+      return false;
+    }
+    state.achievements = result.state;
+    refreshAchievementUi();
+    toast(
+      t('ach.badgeUnlocked', {
+        name: CMAchievements.badgeText(result.badge, achievementLang()).name,
+      })
+    );
+    return true;
+  }
+
+  function useAchievementBadge(id) {
+    const active = state.achievements.activeBadge === id;
+    state.achievements = CMAchievements.setActiveBadge(state.achievements, active ? '' : id);
+    refreshAchievementUi();
+    if (active) {
+      toast(t('ach.badgeCleared'));
+    } else {
+      const badge = CMAchievements.BADGES.find((entry) => entry.id === id);
+      toast(
+        t('ach.badgeActivated', {
+          name: badge ? CMAchievements.badgeText(badge, achievementLang()).name : id,
+        })
+      );
+    }
+    return !active;
+  }
+
+  function renderAchievements() {
+    const host = $('#view-achievements');
+    if (!host) return;
+    const overview = CMAchievements.overview(state.achievements);
+    const activeBadge = activeAchievementBadge();
+    const activeInfo = activeBadge ? CMAchievements.badgeText(activeBadge, achievementLang()) : null;
+    const filter = CMAchievements.GROUPS.some((group) => group.id === state.achievementFilter)
+      ? state.achievementFilter
+      : 'all';
+    state.achievementFilter = filter;
+    const groups = CMAchievements.GROUPS.filter((group) => filter === 'all' || group.id === filter);
+    const cards = groups
+      .map((group) => {
+        const list = CMAchievements.ACHIEVEMENTS.filter((def) => def.group === group.id);
+        const done = list.filter((def) => CMAchievements.isUnlocked(state.achievements, def.id)).length;
+        return `
+          <section class="ach-group" data-ach-group="${group.id}">
+            <div class="ach-group-head">
+              <h3><span aria-hidden="true">${esc(group.icon)}</span> ${esc(
+                achievementLang() === 'en' && group.labelEn ? group.labelEn : group.label
+              )}</h3>
+              <span class="muted small">${done} / ${list.length}</span>
+            </div>
+            <div class="ach-grid">${list.map(achievementCardHtml).join('')}</div>
+          </section>`;
+      })
+      .join('');
+    host.innerHTML = `
+      <div class="page achievements-page">
+        <div class="page-head">
+          <div>
+            <div class="eyebrow">${t('ach.eyebrow')}</div>
+            <h2>${t('ach.title')}</h2>
+            <p>${t('ach.intro')}</p>
+          </div>
+          <div class="page-actions">
+            <button class="btn ghost small" data-ach-action="reset">${t('ach.reset')}</button>
+          </div>
+        </div>
+
+        <div class="panel ach-summary ${overview.enabled ? '' : 'off'}">
+          <div class="ach-summary-left">
+            <div class="ach-ring" style="--ach-p:${overview.percent}%"><span>${overview.percent}%</span></div>
+            <div>
+              <strong>${t('ach.progress', { done: overview.done, total: overview.total })}</strong>
+              <small>${t('ach.progressHint')}</small>
+              <small class="ach-active-line">${
+                activeInfo
+                  ? `${esc(activeInfo.icon)} ${esc(activeInfo.name)}`
+                  : t('ach.noBadge')
+              }</small>
+            </div>
+          </div>
+          <div class="ach-figures">
+            <div><strong>${overview.points}</strong><small>${t('ach.points')}</small></div>
+            <div><strong>${overview.available}</strong><small>${t('ach.keys')}</small></div>
+            <div><strong>${overview.nextKeyIn}</strong><small>${t('ach.untilKey')}</small></div>
+          </div>
+          <button class="btn primary" data-ach-action="rewards">
+            ${ICONS.star} ${t('ach.rewardsOpen')}
+          </button>
+        </div>
+
+        <div class="panel ach-settings">
+          <label class="toggle-row">
+            <span>
+              <strong>${t('ach.enabled')}</strong>
+              <small>${t('ach.enabledText')}</small>
+            </span>
+            <input type="checkbox" id="opt-achievements" ${overview.enabled ? 'checked' : ''} />
+          </label>
+          <label class="toggle-row">
+            <span>
+              <strong>${t('ach.sound')}</strong>
+              <small>${t('ach.soundText')}</small>
+            </span>
+            <input type="checkbox" id="opt-ach-sound" ${state.achievements.sound !== false ? 'checked' : ''} />
+          </label>
+          <p class="muted small">${t('ach.keyHint', { cost: CMAchievements.KEY_COST })}</p>
+          ${overview.enabled ? '' : `<p class="ach-off-note">${t('ach.disabled')}</p>`}
+        </div>
+
+        <section class="ach-rewards" id="ach-rewards">
+          <div class="ach-group-head">
+            <h3><span aria-hidden="true">🎖️</span> ${t('ach.rewardsTitle')}</h3>
+            <span class="muted small">${overview.badgesDone} / ${overview.badgesTotal} · ${t('ach.keys')}: ${overview.available}</span>
+          </div>
+          <p class="muted small">${t('ach.rewardsIntro')}</p>
+          <div class="ach-badge-grid">${CMAchievements.BADGES.map(achievementBadgeCardHtml).join('')}</div>
+        </section>
+
+        <div class="ach-filters" role="tablist" aria-label="${t('ach.filters')}">
+          <button class="radio-tag ${filter === 'all' ? 'active' : ''}" data-ach-filter="all">${t('ach.all')}</button>
+          ${CMAchievements.GROUPS.map(
+            (group) =>
+              `<button class="radio-tag ${filter === group.id ? 'active' : ''}" data-ach-filter="${group.id}">${esc(
+                achievementLang() === 'en' && group.labelEn ? group.labelEn : group.label
+              )}</button>`
+          ).join('')}
+        </div>
+
+        ${cards || `<div class="panel empty-search"><h3>${t('ach.emptyTitle')}</h3><p>${t('ach.emptyText')}</p></div>`}
+      </div>`;
+  }
+
+  function renderHomeAchievements() {
+    const host = $('#home-achievements');
+    const section = $('#home-achievements-section');
+    if (!host || !section) return;
+    const overview = CMAchievements.overview(state.achievements);
+    section.hidden = !overview.enabled;
+    if (!overview.enabled) {
+      host.innerHTML = '';
+      return;
+    }
+    const next = CMAchievements.ACHIEVEMENTS.filter((def) => !CMAchievements.isUnlocked(state.achievements, def.id))
+      .map((def) => ({ def, progress: CMAchievements.progress(state.achievements, def) }))
+      .sort((a, b) => b.progress.ratio - a.progress.ratio || b.def.reward - a.def.reward)
+      .slice(0, 3);
+    const cards = next.length
+      ? next
+          .map(({ def, progress }) => {
+            const info = CMAchievements.text(def, achievementLang());
+            return `
+              <button class="ach-mini" data-home-action="achievements" title="${esc(info.title)}">
+                <span class="ach-mini-icon" aria-hidden="true">${esc(info.icon)}</span>
+                <span class="ach-mini-body">
+                  <strong>${esc(info.title)}</strong>
+                  <span class="ach-mini-bar"><i style="width:${Math.round(progress.ratio * 100)}%"></i></span>
+                  <small>${esc(CMAchievements.formatProgress(def.metric, progress.value, def.target, achievementLang()))}</small>
+                </span>
+                <span class="ach-mini-reward">+${def.reward}</span>
+              </button>`;
+          })
+          .join('')
+      : `<p class="muted small">${t('ach.allDone')}</p>`;
+    host.innerHTML = `
+      <div class="ach-home-summary">
+        <span>${t('ach.progress', { done: overview.done, total: overview.total })}</span>
+        <span>${overview.points} ${t('ach.points')}</span>
+        ${
+          overview.available
+            ? `<span class="ach-key-pill">${t('ach.keysReady', { count: overview.available })}</span>`
+            : `<span class="muted">${t('ach.nextKey', { points: overview.nextKeyIn })}</span>`
+        }
+      </div>
+      <div class="ach-home-row">${cards}</div>`;
+  }
+
+  function achievementExtraName(kind, id) {
+    if (kind === 'theme') {
+      const theme = THEMES.find((entry) => entry.id === id);
+      return theme ? theme.name : id;
+    }
+    if (kind === 'background') {
+      const bg = BACKGROUNDS.find((entry) => entry.id === id);
+      return bg ? backgroundLabel(bg) : id;
+    }
+    if (kind === 'lyricsEffect') return lyricEffectLabel(id);
+    if (kind === 'vizStyle') {
+      const keys = {
+        radial: 'settings.look.vizRadial',
+        bars: 'settings.look.vizBars',
+        wave: 'settings.look.vizWave',
+        mirror: 'settings.look.vizMirror',
+        particles: 'settings.look.vizParticles',
+      };
+      return keys[id] ? t(keys[id]) : id;
+    }
+    return id;
+  }
+
+  function achievementExtraChoices() {
+    const supporterApi = window.CMSupporter;
+    if (!supporterApi) return [];
+    const choices = [];
+    Object.entries(supporterApi.LOCKED).forEach(([kind, ids]) => {
+      ids.forEach((id) => {
+        // Item-only extras (a small public code, e.g. a background) and the
+        // custom video folder keep their own way in.
+        if (supporterApi.itemOnly(kind, id)) return;
+        if (kind === 'background' && id === 'custom') return;
+        if (!supporterApi.isLocked(kind, id, supporterState(), Date.now())) return;
+        choices.push({ kind, id, name: achievementExtraName(kind, id) });
+      });
+    });
+    return choices.sort((a, b) => a.name.localeCompare(b.name, CMI18n.locale()));
+  }
+
+  function applyAchievementExtra(kind, id) {
+    if (kind === 'theme') setTheme(id);
+    else if (kind === 'background') setBackground(id);
+    else if (kind === 'lyricsEffect') setLyricsOption({ lyricsEffect: id });
+    else if (kind === 'vizStyle') setVisualizerStyle(id);
+  }
+
+  async function claimAchievementExtra() {
+    const supporterApi = window.CMSupporter;
+    if (!supporterApi) return false;
+    if (!achievementsOn()) {
+      toast(t('ach.disabled'));
+      return false;
+    }
+    const overview = CMAchievements.overview(state.achievements);
+    if (!overview.available) {
+      toast(t('ach.noKey'));
+      return false;
+    }
+    const choices = achievementExtraChoices();
+    if (!choices.length) {
+      toast(t('ach.claimNone'));
+      return false;
+    }
+    let chosen = '';
+    const html = `
+      <p>${t('ach.claimText')}</p>
+      <div class="ach-claim-grid">${choices
+        .map(
+          (choice) =>
+            `<button type="button" class="ach-claim-option" data-ach-claim="${esc(choice.kind)}:${esc(choice.id)}">
+              <span>${esc(choice.name)}</span>
+              <small>${t(`ach.kind.${choice.kind}`)}</small>
+            </button>`
+        )
+        .join('')}</div>`;
+    const promise = openDialog({
+      title: t('ach.claimTitle'),
+      html,
+      input: false,
+      confirm: t('common.close'),
+      className: 'dialog-ach',
+    });
+    const host = $('#dialog-text');
+    const onClick = (event) => {
+      const button = event.target.closest('[data-ach-claim]');
+      if (!button) return;
+      event.preventDefault();
+      chosen = button.dataset.achClaim;
+      const ok = $('#dialog-ok');
+      if (ok) ok.click();
+    };
+    if (host) host.addEventListener('click', onClick);
+    await promise;
+    if (host) host.removeEventListener('click', onClick);
+    if (!chosen) return false;
+    const split = chosen.indexOf(':');
+    const kind = split > 0 ? chosen.slice(0, split) : '';
+    const id = split > 0 ? chosen.slice(split + 1) : '';
+    const nextSupporter = supporterApi.grantExtra(supporterState(), kind, id, Date.now());
+    if (!nextSupporter) {
+      toast(t('ach.claimFail'));
+      return false;
+    }
+    const claimed = CMAchievements.claim(state.achievements, kind, id, Date.now());
+    if (!claimed.ok) {
+      toast(t('ach.claimFail'));
+      return false;
+    }
+    setSupporter(nextSupporter);
+    state.achievements = claimed.state;
+    saveAchievements();
+    syncAchievements({ quiet: true });
+    applyAchievementExtra(kind, id);
+    renderAchievements();
+    renderAchievementBadge();
+    renderHomeAchievements();
+    toast(t('ach.claimDone', { name: achievementExtraName(kind, id) }));
+    return true;
+  }
+
+  function setAchievementsEnabled(enabled, options = {}) {
+    state.achievements = CMAchievements.setEnabled(state.achievements, enabled);
+    saveAchievements();
+    if (enabled) syncAchievements({ quiet: true });
+    renderAchievements();
+    renderAchievementBadge();
+    renderHomeAchievements();
+    if (!options.quiet) toast(enabled ? t('ach.onToast') : t('ach.offToast'));
+  }
+
+  async function resetAchievements() {
+    const ok = await askConfirm({
+      title: t('ach.resetTitle'),
+      text: t('ach.resetText'),
+      confirm: t('ach.reset'),
+      danger: true,
+    });
+    if (!ok) return;
+    const enabled = state.achievements.enabled;
+    state.achievements = CMAchievements.fresh(Date.now());
+    state.achievements.enabled = enabled;
+    saveAchievements();
+    renderAchievements();
+    renderAchievementBadge();
+    renderHomeAchievements();
+    toast(t('ach.resetDone'));
+  }
+
+  function wireAchievements() {
+    const view = $('#view-achievements');
+    if (!view) return;
+    view.addEventListener('click', (event) => {
+      const filter = event.target.closest('[data-ach-filter]');
+      if (filter) {
+        state.achievementFilter = filter.dataset.achFilter;
+        renderAchievements();
+        return;
+      }
+      const badgeButton = event.target.closest('[data-ach-badge]');
+      if (badgeButton) {
+        if (badgeButton.disabled) return;
+        const id = badgeButton.dataset.achBadge;
+        if (CMAchievements.hasBadge(state.achievements, id)) useAchievementBadge(id);
+        else claimAchievementBadge(id);
+        return;
+      }
+      const action = event.target.closest('[data-ach-action]');
+      if (!action) return;
+      if (action.dataset.achAction === 'rewards') {
+        const rewards = $('#ach-rewards');
+        if (rewards) rewards.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      } else if (action.dataset.achAction === 'reset') {
+        resetAchievements();
+      }
+    });
+    view.addEventListener('change', (event) => {
+      if (event.target.id === 'opt-achievements') setAchievementsEnabled(event.target.checked);
+      if (event.target.id === 'opt-ach-sound') {
+        state.achievements = CMAchievements.setSound(state.achievements, event.target.checked);
+        saveAchievements();
+        if (event.target.checked) playAchievementSound();
+        renderHomeAchievements();
+      }
+    });
+  }
+
+
   async function shareQueue() {
     if (!window.CMShare) return;
     const { items, index } = state.queue;
@@ -13280,6 +14322,7 @@
     const link = `${PLAYLIST_PAGE}#${result.code}`;
     const text = t('share.text', { name, count: result.shared, link });
     const ok = await bridge.copyText(text);
+    if (ok) bumpAchievement('shares', 1);
     toast(
       ok
         ? t('share.copied', {
@@ -13301,6 +14344,7 @@
     const link = `${PLAYLIST_PAGE}#${result.code}`;
     const text = t('share.text', { name: playlist.name, count: result.shared, link });
     const ok = await bridge.copyText(text);
+    if (ok) bumpAchievement('shares', 1);
     toast(
       ok
         ? t('share.copied', {
@@ -13327,20 +14371,28 @@
       });
       if (!ok) return null;
     }
+    // Let the user untick songs before CleanMusic looks them up. Programmatic
+    // callers (deep-link smoke, social import) skip this with `confirm: true`.
+    let tracks = Array.isArray(data.tracks) ? data.tracks.slice() : [];
+    if (!options.confirm && options.pick !== false && tracks.length > 1) {
+      const picked = await chooseImportTracks({ name: data.name, tracks });
+      if (!picked) return null;
+      tracks = picked;
+    }
     toast(t('share.importing', { name: data.name }));
     // options.find/options.sources: stand-ins for the smoke test.
     const find = typeof options.find === 'function' ? options.find : findSharedEntry;
-    const found = new Array(data.tracks.length).fill(null);
+    const found = new Array(tracks.length).fill(null);
     let next = 0;
     let done = 0;
     const worker = async () => {
-      while (next < data.tracks.length) {
+      while (next < tracks.length) {
         const index = next;
         next += 1;
-        found[index] = await find(data.tracks[index]);
+        found[index] = await find(tracks[index]);
         done += 1;
-        if (done % 10 === 0 && done < data.tracks.length) {
-          toast(t('share.progress', { done, total: data.tracks.length }));
+        if (done % 10 === 0 && done < tracks.length) {
+          toast(t('share.progress', { done, total: tracks.length }));
         }
       }
     };
@@ -13348,7 +14400,7 @@
 
     // Similar titles for what was not found – only when someone can choose
     // (a deep link asks first; `confirm: true` callers opt in with `similar`).
-    const rows = data.tracks.map((track, index) => ({
+    const rows = tracks.map((track, index) => ({
       track: { title: String((track && track.title) || ''), artist: String((track && track.artist) || '') },
       entry: found[index] || null,
     }));
@@ -13367,17 +14419,17 @@
     const entries = built.entries;
     if (!entries.length) {
       toast(t('share.noneFound'));
-      return { id: null, count: 0, total: data.tracks.length, similar: 0 };
+      return { id: null, count: 0, total: tracks.length, similar: 0 };
     }
     const playlist = createPlaylist(uniquePlaylistName(data.name, t('share.defaultName')));
     addToPlaylist(playlist.id, entries, { quiet: true });
     openPlaylist(playlist.id);
     toast(
       built.replaced.length
-        ? t('share.importedSimilar', { name: playlist.name, found: entries.length, total: data.tracks.length, similar: built.replaced.length })
-        : t('share.imported', { name: playlist.name, found: entries.length, total: data.tracks.length })
+        ? t('share.importedSimilar', { name: playlist.name, found: entries.length, total: tracks.length, similar: built.replaced.length })
+        : t('share.imported', { name: playlist.name, found: entries.length, total: tracks.length })
     );
-    return { id: playlist.id, count: entries.length, total: data.tracks.length, similar: built.replaced.length };
+    return { id: playlist.id, count: entries.length, total: tracks.length, similar: built.replaced.length };
   }
 
   /* --- Social (Weg B): friends, "hört gerade", reactions -------------------- *
@@ -13641,6 +14693,7 @@
     if (state.view === 'friends') renderFriends();
     renderHomeFriends();
     if (friendsMenuOpen) renderFriendsMenu();
+    syncAchievements();
     return clean;
   }
 
@@ -15837,6 +16890,7 @@
     persistRoomLocal();
     startRoomTimer();
     bridge.socialRoom('connect');
+    markAchievement('rooms', room.id);
     if (room.isHost) applyRoomQueue();
     else pruneJamQueue();
     renderRoomViews();
@@ -17775,6 +18829,7 @@
         })),
         folder: state.settings.downloadDir,
       });
+      if (result && result.ok) bumpAchievement('studio', 1);
       toast(result && result.ok ? `Projekt gespeichert: ${result.name} – inklusive Credit-.txt` : (result && result.error) || 'Export fehlgeschlagen');
     } catch (error) {
       toast(`Export fehlgeschlagen: ${error.message}`);
@@ -19385,6 +20440,13 @@
     vol.muted = Boolean(muted);
     // Unmuting at 0 % would stay silent – come back at a sensible level.
     if (!vol.muted) vol.level = CMVolume.unmuteLevel(vol.level);
+    if (vol.muted && achievementSound && !achievementSound.paused) {
+      try {
+        achievementSound.pause();
+      } catch {
+        /* feedback only */
+      }
+    }
     applyVolume();
     persistVolume();
   }
@@ -19570,6 +20632,7 @@
       creatorDownloads.splice(30);
       writeJSON(STORAGE.creatorDownloads, creatorDownloads);
       toast(t('cut.savedToCutting', { service: info.service, name: info.name }));
+      syncAchievements();
       renderCredits();
       return;
     }
@@ -19727,6 +20790,7 @@
     if (result && result.ok) {
       downloads[entry.id] = { path: result.path, at: Date.now() };
       writeJSON(STORAGE.downloads, downloads);
+      syncAchievements();
       if (state.settings.downloads === 'cutting') addEntryToCutProject(entry, true);
       if (state.view === 'downloads') loadDownloads();
       toast(
@@ -21027,6 +22091,7 @@
   function setTheme(id) {
     if (!THEMES.some((theme) => theme.id === id)) return;
     state.settings.theme = id;
+    markAchievement('themes', id);
     saveSettings();
     applyTheme();
     renderSettings();
@@ -21490,6 +22555,7 @@
       // Hörminuten (Rückblick) reisen mit – sonst wären sie nach einer
       // Neuinstallation oder beim Wechsel zwischen Geräten verloren.
       stats,
+      achievements: state.achievements,
     };
   }
 
@@ -21779,6 +22845,18 @@
     if (added > 0) {
       writeJSON(STORAGE.stats, stats);
       counts.statsSecs = added;
+    }
+
+    // Optional achievements: counters take the larger value, unlocked ids and
+    // redeemed keys are united. The local on/off switch stays a choice.
+    if (data.achievements) {
+      const before = CMAchievements.overview(state.achievements).done;
+      state.achievements = CMAchievements.merge(state.achievements, data.achievements);
+      saveAchievements();
+      const after = CMAchievements.overview(state.achievements).done;
+      counts.achievements = Math.max(0, after - before);
+      renderAchievementBadge();
+      renderHomeAchievements();
     }
 
     return counts;
@@ -23490,6 +24568,7 @@ ${updatePanel()}
     setActiveService(name === 'service' ? state.currentService : null);
 
     if (name === 'review') renderReview();
+    if (name === 'achievements') renderAchievements();
     if (name === 'history') renderHistory();
     if (name === 'later') renderLater();
     if (name === 'podcasts') renderPodcasts();
@@ -23516,6 +24595,7 @@ ${updatePanel()}
     if (name === 'friends') openFriendsView();
 
     if (name === 'creator') {
+      if (!CMAchievements.isUnlocked(state.achievements, 'cutter-1')) bumpAchievement('cutter', 1);
       renderCreator();
       loadCreator();
     }
@@ -23585,6 +24665,7 @@ ${updatePanel()}
       ['presets', 'nav.presets'],
       ['downloads', 'nav.downloads'],
       ['review', 'nav.review'],
+      ['achievements', 'nav.achievements'],
     ].forEach(([id, key]) => items.push(view(id, key)));
     if (wrappedOpen()) {
       items.push({
@@ -24430,6 +25511,9 @@ ${updatePanel()}
             return;
           case 'settings':
             showView('settings');
+            return;
+          case 'achievements':
+            showView('achievements');
             return;
           case 'refresh':
             if (state.trend === 'releases') loadReleases(true);
@@ -25836,9 +26920,25 @@ ${updatePanel()}
 
     // Player shortcuts: F everywhere, the rest while the fullscreen player is open.
     document.addEventListener('keydown', (event) => {
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (!$('#dialog').hidden) return;
       const typing = event.target.closest && event.target.closest('input, textarea, select, [contenteditable]');
+      // Ctrl/Cmd + arrows work everywhere (outside text fields): volume and
+      // title skipping without opening the fullscreen player.
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)
+      ) {
+        if (typing && event.target.type !== 'range') return;
+        event.preventDefault();
+        if (event.key === 'ArrowUp') nudgeVolume(0.05);
+        else if (event.key === 'ArrowDown') nudgeVolume(-0.05);
+        else if (event.key === 'ArrowRight') $('#btn-next').click();
+        else $('#btn-prev').click();
+        return;
+      }
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (typing && event.target.type !== 'range') return;
 
       const key = event.key;
@@ -25950,6 +27050,7 @@ ${updatePanel()}
     renderFavorites();
     supporterState();
     checkTrialReset(Date.now(), true);
+    syncAchievements({ quiet: true });
     renderSettings();
     initSocial();
     applyNavLayout(state.settings.navLayout, { save: false });
@@ -25962,6 +27063,7 @@ ${updatePanel()}
     wireQueuePanel();
     wireOnboarding();
     wireSupport();
+    wireAchievements();
     wireLocalExtras();
     wireArtistPage();
     wireAlbumPage();
@@ -26458,6 +27560,143 @@ ${updatePanel()}
       return { theme: s.theme, background: s.background, lyricsEffect: s.lyricsEffect, vizStyle: s.vizStyle };
     },
     extraLocked: (kind, id) => extraLocked(kind, id),
+    // Smoke only: exercise catalog, view, claim dialog, a real extra grant,
+    // the on/off switch and the home cards; restores everything afterwards.
+    achievementsSmoke: async () => {
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const savedAchievements = JSON.parse(JSON.stringify(state.achievements));
+      const savedSupporter = JSON.parse(JSON.stringify(supporterState()));
+      const savedView = state.view;
+      const appearance = {
+        theme: state.settings.theme,
+        background: state.settings.background,
+        lyricsEffect: state.settings.lyricsEffect,
+        vizStyle: state.settings.vizStyle,
+      };
+      const out = {};
+      try {
+        state.achievements = CMAchievements.fresh(Date.now());
+        state.achievementFilter = 'all';
+        const seeded = CMAchievements.sync(
+          state.achievements,
+          { plays: 100, minutes: 10, artists: 10, favorites: 10 },
+          Date.now()
+        );
+        state.achievements = seeded.state;
+        saveAchievements();
+        // A locked profile without trial: every extra is a real choice.
+        supporter = {
+          unlocked: false,
+          how: '',
+          at: 0,
+          trialUntil: 0,
+          trialReset: true,
+          trialNotice: true,
+          items: [],
+        };
+        writeJSON(STORAGE.supporter, supporter);
+        showView('achievements');
+        // Fanfare overlay: queue the batch exactly like a real unlock (the
+        // smoke profile keeps the audio element silent) and inspect it.
+        queueAchievementPop(seeded.unlocked);
+        await wait(140);
+        out.pop = Boolean(
+          document.querySelector('#achievement-pop:not([hidden]) .ach-pop-card')
+        );
+        out.popTitle = (
+          document.querySelector('#achievement-pop .ach-pop-body strong') || {}
+        ).textContent || '';
+        out.popIcon = Boolean(document.querySelector('#achievement-pop .ach-pop-icon'));
+        out.soundFile = Boolean(
+          document.querySelector('#achievement-sound') &&
+            /achievement\.ogg/.test(
+              document.querySelector('#achievement-sound').getAttribute('src') || ''
+            )
+        );
+        clearTimeout(achievementPopTimer);
+        achievementPopTimer = null;
+        achievementPopQueue.length = 0;
+        const popHost = document.querySelector('#achievement-pop');
+        if (popHost) {
+          popHost.hidden = true;
+          popHost.innerHTML = '';
+        }
+        out.cards = document.querySelectorAll('#view-achievements .ach-card').length;
+        out.groups = document.querySelectorAll('#view-achievements .ach-group').length;
+        out.points = CMAchievements.overview(state.achievements).points;
+        out.keys = CMAchievements.overview(state.achievements).available;
+        out.badges = document.querySelectorAll('#ach-rewards .ach-badge-card').length;
+        out.starterEnabled = Boolean(
+          document.querySelector('#ach-rewards [data-ach-badge="starter"]:not([disabled])')
+        );
+        out.badgeLocked = Boolean(
+          document.querySelector('#ach-rewards [data-ach-badge="collector"]')?.disabled
+        );
+        const starter = document.querySelector('#ach-rewards [data-ach-badge="starter"]');
+        if (starter) starter.click();
+        await wait(80);
+        out.badgeClaimed = CMAchievements.hasBadge(state.achievements, 'starter');
+        out.badgeActive = state.achievements.activeBadge === 'starter';
+        out.profileBadge = Boolean(
+          $('#profile-badge') &&
+            !$('#profile-badge').hidden &&
+            $('#profile-badge').textContent === '🌱'
+        );
+        out.keysAfter = CMAchievements.overview(state.achievements).available;
+        const starterActive = document.querySelector('#ach-rewards [data-ach-badge="starter"]');
+        if (starterActive) starterActive.click();
+        await wait(60);
+        out.badgeCleared =
+          state.achievements.activeBadge === '' &&
+          Boolean($('#profile-badge') && $('#profile-badge').hidden);
+        const starterWear = document.querySelector('#ach-rewards [data-ach-badge="starter"]');
+        if (starterWear) starterWear.click();
+        await wait(60);
+        out.badgeWorn = state.achievements.activeBadge === 'starter';
+        const soundToggle = document.querySelector('#opt-ach-sound');
+        out.soundToggle = Boolean(soundToggle);
+        if (soundToggle) soundToggle.click();
+        await wait(40);
+        out.soundOff = state.achievements.sound === false;
+        if (soundToggle) soundToggle.click();
+        await wait(40);
+        out.soundOn = state.achievements.sound === true;
+        const toggle = document.querySelector('#opt-achievements');
+        if (toggle) toggle.click();
+        await wait(80);
+        out.off = state.achievements.enabled === false;
+        const toggleAgain = document.querySelector('#opt-achievements');
+        if (toggleAgain) toggleAgain.click();
+        await wait(80);
+        out.on = state.achievements.enabled === true;
+        const chip = document.querySelector('#view-achievements [data-ach-filter="listening"]');
+        if (chip) chip.click();
+        out.filtered = document.querySelectorAll('#view-achievements .ach-group').length === 1;
+        const all = document.querySelector('#view-achievements [data-ach-filter="all"]');
+        if (all) all.click();
+        out.homeCards = document.querySelectorAll('#home-achievements .ach-mini').length;
+        out.badge = document.querySelector('#achievements-count').textContent;
+      } finally {
+        state.achievements = savedAchievements;
+        supporter = savedSupporter;
+        writeJSON(STORAGE.achievements, state.achievements);
+        writeJSON(STORAGE.supporter, supporter);
+        Object.assign(state.settings, appearance);
+        saveSettings();
+        applyTheme();
+        applyBackground();
+        if (window.CMVisualizer && window.CMVisualizer.setStyle) {
+          window.CMVisualizer.setStyle($('#fs-viz'), state.settings.vizStyle);
+        }
+        renderLyrics();
+        renderSettings();
+        renderAchievementBadge();
+        renderHomeAchievements();
+        renderAchievements();
+        showView(savedView || 'home');
+      }
+      return out;
+    },
     playlistImportLink: (code, options) => importPlaylistLink(code, options),
     // Social (Weg B) – smoke + manual checks
     socialServer: (url) => saveSocialServer(url),
@@ -26601,6 +27840,88 @@ ${updatePanel()}
       }
       $('#dialog-cancel').click();
       return Object.assign(result, { closed: $('#dialog').hidden });
+    },
+    searchArtistSmoke: () => {
+      const saved = { query: state.query, search: state.search, artist: state.searchArtist };
+      const entries = [
+        previewEntry({ id: 'smoke-artist-1', title: 'One More Time', artist: 'Daft Punk', duration: 30 }),
+        previewEntry({ id: 'smoke-artist-2', title: 'Get Lucky', artist: 'Daft Punk', duration: 30 }),
+      ];
+      const out = {
+        candidate: searchArtistCandidate('Daft Punk', entries),
+        partial: searchArtistCandidate('Daft', entries),
+        none: searchArtistCandidate('One More Time', entries),
+      };
+      try {
+        state.query = 'Daft Punk';
+        state.search = { query: 'Daft Punk', tracks: entries, loading: false, errors: [], sources: null };
+        state.searchArtist = {
+          query: 'Daft Punk',
+          name: 'Daft Punk',
+          loading: false,
+          data: {
+            artist: { id: 27, name: 'Daft Punk', picture: 'https://example.com/artist.jpg', fans: 1234, albums: 7 },
+          },
+          error: null,
+        };
+        renderSearchArtist();
+        const host = document.querySelector('#search-artist');
+        const results = document.querySelector('#search-results');
+        const card = document.querySelector('#search-artist .search-artist-card');
+        out.card = Boolean(card);
+        out.name = card ? card.dataset.artist : '';
+        out.deezer = card ? card.dataset.artistDeezer : '';
+        out.photo = Boolean(card && card.querySelector('.search-artist-photo img'));
+        out.before = Boolean(host && results && host.compareDocumentPosition(results) & 4);
+        out.open = Boolean(card && /Daft Punk/.test(card.textContent || ''));
+      } finally {
+        state.query = saved.query;
+        state.search = saved.search;
+        state.searchArtist = saved.artist;
+        renderSearchArtist();
+      }
+      return out;
+    },
+    importPickSmoke: async () => {      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const tracks = [
+        { title: 'Alpha', artist: 'Smoke Band' },
+        { title: 'Beta', artist: 'Smoke Band', durationMs: 125000 },
+        { title: 'Gamma', artist: 'Other Artist' },
+      ];
+      const running = chooseImportTracks({ name: 'Pick Smoke', tracks });
+      await wait(100);
+      const host = $('#dialog-text');
+      const rows = host.querySelectorAll('.import-pick-row').length;
+      host.querySelector('[data-import-pick-index="1"]')?.click();
+      const summary = (host.querySelector('[data-import-pick-summary]') || {}).textContent || '';
+      const label = $('#dialog-ok').textContent;
+      const search = host.querySelector('#import-pick-search');
+      if (search) {
+        search.value = 'Beta';
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      const visible = Array.from(host.querySelectorAll('.import-pick-row')).filter((row) => !row.hidden).length;
+      if (search) {
+        search.value = '';
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      host.querySelector('[data-import-pick-none]')?.click();
+      const disabled = $('#dialog-ok').disabled;
+      host.querySelector('[data-import-pick-all]')?.click();
+      host.querySelector('[data-import-pick-index="1"]')?.click();
+      const finalLabel = $('#dialog-ok').textContent;
+      $('#dialog-ok').click();
+      const picked = await running;
+      return {
+        rows,
+        summary,
+        label,
+        visible,
+        disabled,
+        finalLabel,
+        picked: picked ? picked.map((track) => track.title) : [],
+        closed: $('#dialog').hidden,
+      };
     },
     youtubePlaylistSmoke: async (url = 'https://music.youtube.com/playlist?list=PL4fGSI1pDJn6puJdseH2Rt9sMvt9E2M4i') => {
       const plugin = readyPlugins('playlist')[0];
@@ -28562,6 +29883,9 @@ ${updatePanel()}
         shuffle: state.playback.shuffle,
         repeat: state.playback.repeat,
       };
+      const beforeVolume = volumeLevel();
+      const beforeMuted = vol.muted;
+      let arrowVolume = false;
       try {
         state.playback.repeat = 'off';
         const first = CMPlayback.nextRepeat(state.playback.repeat);
@@ -28572,6 +29896,17 @@ ${updatePanel()}
         state.playback.shuffle = true;
         syncPlaybackButtons();
         const shuffleActive = $('#btn-shuffle').classList.contains('active');
+        // Ctrl + arrow volume works outside the fullscreen player. Use the
+        // direction that can actually move (the slider may sit at its limit).
+        const key = beforeVolume >= maxVolume() - 0.001 ? 'ArrowDown' : 'ArrowUp';
+        const keyboard = new KeyboardEvent('keydown', {
+          key,
+          ctrlKey: true,
+          bubbles: true,
+          cancelable: true,
+        });
+        const prevented = !document.dispatchEvent(keyboard);
+        arrowVolume = prevented && volumeLevel() !== beforeVolume;
         return {
           cycle: first === 'all' && second === 'one',
           oneActive,
@@ -28579,11 +29914,16 @@ ${updatePanel()}
           label: CMPlayback.repeatLabel('all') === 'Alle wiederholen',
           normalized: CMPlayback.normalize({ repeat: 'quatsch' }).repeat === 'off',
           blocks: CMPlayback.blocksAutoplay('all') === true && CMPlayback.blocksAutoplay('off') === false,
+          arrowVolume,
         };
       } finally {
         state.playback.shuffle = before.shuffle;
         state.playback.repeat = before.repeat;
         syncPlaybackButtons();
+        setVolume(beforeVolume);
+        vol.muted = beforeMuted;
+        applyVolume();
+        persistVolume();
       }
     },
     statsSliceTest: () => {

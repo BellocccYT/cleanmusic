@@ -164,6 +164,23 @@ check('a theme background can carry its own code – the trial and the public co
   assert.equal(S.unlock('code', 5, granted).items.join(','), 'background:fv');
 });
 
+check('an achievement key opens exactly one ordinary extra', () => {
+  const locked = { unlocked: false, how: '', at: 0, trialUntil: 0, trialReset: false, trialNotice: false, items: [] };
+  assert.equal(S.isLocked('theme', 'synthwave', locked), true);
+  const opened = S.grantExtra(locked, 'theme', 'synthwave', NOW);
+  assert.deepEqual(plain(opened.items), ['theme:synthwave']);
+  assert.equal(S.isLocked('theme', 'synthwave', opened), false);
+  // The public code and the trial are not involved, and the item-only
+  // background keeps its own code.
+  assert.equal(S.grantExtra(locked, 'background', 'fv', NOW), null);
+  assert.equal(S.grantExtra(locked, 'theme', 'nacht', NOW), null);
+  assert.equal(S.grantExtra(locked, 'unknown', 'x', NOW), null);
+  // A granted extra survives the trial reset.
+  assert.deepEqual(plain(S.resetPlan({ theme: 'synthwave' }, opened)), {});
+  // And a second grant does not duplicate the key.
+  assert.deepEqual(plain(S.grantExtra(opened, 'theme', 'synthwave', NOW).items), ['theme:synthwave']);
+});
+
 check('unlocking records how and ends the trial', () => {
   assert.deepEqual(plain(S.unlock('free', 9)), open('free', 9));
   assert.deepEqual(plain(S.unlock('code', 9)), open('code', 9));

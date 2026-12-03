@@ -73,7 +73,7 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2.4M12 19.6V22M2 12h2.4M19.6 12H22M4.9 4.9l1.7 1.7M17.4 17.4l1.7 1.7M19.1 4.9l-1.7 1.7M6.6 17.4l-1.7 1.7"></path></svg>
         </button>
         <span id="topbar-clock" class="topbar-clock topmode-only"></span>
-        <button id="btn-top-profile" class="topbar-avatar topmode-only" title="Einstellungen" data-i18n-title="topbar.settings" aria-label="Einstellungen" data-i18n-aria-label="topbar.settings">CM</button>
+        <button id="btn-top-profile" class="topbar-avatar topmode-only" title="Einstellungen" data-i18n-title="topbar.settings" aria-label="Einstellungen" data-i18n-aria-label="topbar.settings">CM<span id="profile-badge" class="profile-badge" hidden></span></button>
       </div>
     </header>
 
@@ -199,6 +199,13 @@
           </span>
           <span class="svc-name" data-i18n="nav.review">Dein Rückblick</span>
         </button>
+        <button class="nav-item" data-view="achievements" id="nav-achievements" title="Optionale Erfolge" data-i18n-title="nav.achievementsTitle">
+          <span class="nav-ic">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0V4Z"></path><path d="M8 6H5v1a4 4 0 0 0 4 4"></path><path d="M16 6h3v1a4 4 0 0 1-4 4"></path><path d="M12 13v4"></path><path d="M8.5 21h7"></path><path d="M10 17h4l1 4H9l1-4Z"></path></svg>
+          </span>
+          <span class="svc-name" data-i18n="nav.achievements">Erfolge</span>
+          <span class="nav-count" id="achievements-count"></span>
+        </button>
       </div>
 
       <div class="nav-group grow">
@@ -235,6 +242,7 @@
       <section id="view-artist" class="view"></section>
       <section id="view-album" class="view"></section>
       <section id="view-review" class="view"></section>
+      <section id="view-achievements" class="view"></section>
       <section id="view-friends" class="view"></section>
       <section id="view-downloads" class="view"></section>
       <section id="view-presets" class="view"></section>
@@ -538,6 +546,9 @@
 
   <div id="toast" class="toast"></div>
 
+  <div id="achievement-pop" class="ach-pop" role="status" aria-live="polite" hidden></div>
+  <audio id="achievement-sound" preload="auto" src="assets/achievements/achievement.ogg"></audio>
+
   <script src="services.js"></script>
   <script src="themes.js"></script>
   <script src="creator-data.js"></script>
@@ -566,6 +577,7 @@
   <script src="core/freeaudio.js"></script>
   <script src="core/podcasts.js"></script>
   <script src="core/supporter.js"></script>
+  <script src="core/achievements.js"></script>
   <script src="core/social.js"></script>
 <script src="core/resume.js"></script>
   <script src="core/wrapped.js"></script>

@@ -67,6 +67,7 @@
     schemaSnapshot: 'object',
     group: 'object',
     supporter: 'object',
+    achievements: 'object',
     kofiHint: 'object',
     perfHint: 'object',
     silentRefs: 'array',
@@ -98,6 +99,7 @@
     lyricsOffset: 'Songtext-Versatz',
     lyricsCache: 'Songtexte offline',
     lyricPicker: 'Songtext-Effekte',
+    achievements: 'Erfolge',
   };
 
   /**

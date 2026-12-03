@@ -123,6 +123,17 @@
     return Object.assign({}, base, { items: keys.slice(0, 32) });
   }
 
+  // Open exactly one ordinary extra (the achievement key path). Item-only
+  // extras keep their own code and are refused here.
+  function grantExtra(state, kind, id, now) {
+    if (!isExtra(kind, id) || itemOnly(kind, id)) return null;
+    const base = clean(state) || fresh(now);
+    const keys = unlockedItems(base);
+    const key = itemKey(kind, id);
+    if (!keys.includes(key)) keys.push(key);
+    return Object.assign({}, base, { items: keys.slice(0, 32) });
+  }
+
   // True while a trial runs (only for profiles that are not unlocked).
   function inTrial(state, now) {
     return Boolean(state && !state.unlocked && stamp(state.trialUntil) > at(now));
@@ -136,6 +147,9 @@
 
   function isLocked(kind, id, state, now) {
     if (itemOnly(kind, id)) return !hasItem(state, kind, id);
+    // An extra can also be opened on its own – achievements hand out single
+    // keys. `items` already survives the trial reset and backups.
+    if (hasItem(state, kind, id)) return false;
     if (state && state.unlocked) return false;
     if (inTrial(state, now)) return false;
     return isExtra(kind, id);
@@ -259,6 +273,7 @@
     unlockedItems,
     hasItem,
     grant,
+    grantExtra,
     isLocked,
     inTrial,
     trialDaysLeft,

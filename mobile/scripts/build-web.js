@@ -158,6 +158,8 @@ const mustExist = [
   'core/freeaudio.js',
   'core/podcasts.js',
   'core/supporter.js',
+  'core/achievements.js',
+  'assets/achievements/achievement.ogg',
   'core/lyricvideo.js',
   'core/lyrics.js',
   'core/resume.js',

@@ -16,7 +16,7 @@
 > Inoffizielles Projekt. Nicht verbunden mit Spotify, Apple, Google/YouTube,
 > Amazon, TIDAL, Deezer oder SoundCloud.
 
-**Version 2.10.0**
+**Version 2.11.0**
 
 Ein Startpunkt für alle großen Musik-Streaming-Dienste. Jeder Dienst läuft in
 seinem **eigenen offiziellen Web-Player** in einem eingebetteten Browser-Fenster
@@ -31,7 +31,10 @@ gibt es **Podcasts** (Suche, Abos, Streamen mit Weiterhören und Tempo), den
 **Jahresrückblick „Dein Jahr 2026“** im Wrapped-Stil und **mehr freie Auswahl im
 Cutter-Modus** (mehr Kategorien, Wikimedia Commons und Internet Archive, Filter
 und „Mehr laden“). Seit 2.10.0 lädst du Freunde **direkt in den Raum** ein –
-ohne Code, auch mehrere auf einmal – und gibst Räumen einen **Namen**.
+ohne Code, auch mehrere auf einmal – und gibst Räumen einen **Namen**. Neu in
+2.11.0: **112 optionale Erfolge** mit Fanfare und Einblendung, **12 neue
+Profil-Abzeichen**, Titel-Auswahl beim **Playlist-Import**, das **Artist-Profil
+oben in der Suche** und **Strg + Pfeiltasten** für Titel und Lautstärke.
 
 Optional lassen sich **Quellen-Plugins** einbinden: einzelne Dateien, die du
 selbst in den Plugin-Ordner legst und bewusst aktivierst. Es werden **keine
@@ -140,7 +143,9 @@ importiert. Inoffiziell – nicht von CORSAIR; Details in
 
 Die **Suche** zeigt Treffer aus dem Apple-Music- und Deezer-Katalog direkt in
 CleanMusic: Cover, Artist, Album, Quelle und ein Play-Button. Beim Start der
-Suche erscheinen zusätzlich die aktuellen Deezer-Charts.
+Suche erscheinen zusätzlich die aktuellen Deezer-Charts. Ist der Suchbegriff ein
+**Künstler**, steht sein Profil mit Foto, Fans und Veröffentlichungen ganz oben –
+ein Klick öffnet Top-Titel, Alben und Künstler-Radio.
 
 - **Vorschauen (30 s)** laufen komplett in der App – über die offiziellen
   Preview-URLs von Apple (iTunes Search API) und Deezer. Kein Login nötig.
@@ -399,6 +404,11 @@ Für private Spotify-Playlists kannst du bei exportify.app mit deinem Spotify-Ko
 CSV-Datei exportieren. Auch CSV-Dateien von TuneMyMusic und Soundiiz sowie Spotifys
 Playlist-JSON aus dem persönlichen Datenexport werden unterstützt. Bei JSON-Exporten
 mit mehreren Playlists kannst du auswählen, welche du übertragen möchtest.
+
+Vor dem Abgleich zeigt CleanMusic die Titelliste der gewählten Playlist: Mit Suchfeld,
+Zähler und **Alle/Keine** hakst du ab, was wirklich in die neue Playlist soll – die
+Reihenfolge bleibt erhalten. Das gilt auch für YouTube-Plugin-Listen und geteilte
+Playlists; nicht angehakte Titel werden gar nicht erst gesucht.
 
 Spotify-Playlists werden wie bisher mit öffentlichen Deezer-Vorschauen abgeglichen.
 Findet CleanMusic einen Titel nicht, sucht es einen **ähnlichen Ersatz vom selben Artist**:
@@ -1015,6 +1025,13 @@ da ist, bleibt der „Im Browser öffnen"-Fallback. Details:
 
 - **Sidebar** → Dienst anklicken: der offizielle Web-Player öffnet sich eingebettet.
 - **Bibliothek** → Favoriten, lokale Musik, deine Playlists, *Neue Playlist*.
+- **Optionale Erfolge** (Bibliothek → Erfolge): 112 Meilensteine fürs
+  Hören, Sammeln, Entdecken und Machen. Jeder Erfolg gibt Punkte; alle 10 Punkte
+  gibt es einen Schlüssel. Schlüssel öffnen ausschließlich **neue Profil-Abzeichen**
+  (12 Stück, vom „Anfang“ bis „Marathon“) – alle bestehenden Funktionen, Themes,
+  Hintergründe, Effekte und Extras bleiben frei nutzbar. Erreichte Erfolge
+  erscheinen als große Einblendung mit kurzer Fanfare (abschaltbar). Alles bleibt
+  lokal, lässt sich jederzeit ausschalten und reist im Backup mit.
 - **Suche oben** → Enter: Treffer mit Vorschau (und mit aktivem Plugin dessen Treffer).
 - **♥ / +** an jedem Titel, auch im Player unten links.
 - **Drag & Drop** von Titeln auf Favoriten oder Playlists in der Seitenleiste.
@@ -1063,6 +1080,8 @@ da ist, bleibt der „Im Browser öffnen"-Fallback. Details:
   ergänzen (es wird nichts gelöscht).
 - **Einstellungen → Darstellung** → Theme wählen, Akzentfarbe aus dem Cover.
 - **Strg + K** fokussiert die Suche.
+- **Strg + ←/→** wechselt den Titel, **Strg + ↑/↓** regelt die Lautstärke –
+  auch außerhalb des Vollbilds (in Textfeldern bleiben die Pfeiltasten normal).
 - **?** (oder **F1**) zeigt alle Tastenkürzel – auch unter *Einstellungen → System*.
 
 Jeder Dienst bekommt eine eigene persistente Session (`persist:cm-<dienst>`),

@@ -3333,6 +3333,42 @@ function createMainWindow() {
             console.error('SMOKE_SUPPORTER_FAIL:', error.message);
           }
 
+          // Optional achievements: 112 milestones, new profile badges (existing
+          // features stay free), fanfare overlay, on/off switch and home cards.
+          try {
+            const ach = await mainWindow.webContents.executeJavaScript('window.CleanMusic.achievementsSmoke()');
+            const achOk =
+              ach &&
+              ach.cards >= 100 &&
+              ach.groups === 6 &&
+              ach.points >= 10 &&
+              ach.keys >= 1 &&
+              ach.badges === 12 &&
+              ach.starterEnabled &&
+              ach.badgeLocked &&
+              ach.badgeClaimed &&
+              ach.badgeActive &&
+              ach.profileBadge &&
+              ach.keysAfter === 0 &&
+              ach.badgeCleared &&
+              ach.badgeWorn &&
+              ach.pop &&
+              ach.popTitle &&
+              ach.popIcon &&
+              ach.soundFile &&
+              ach.soundToggle &&
+              ach.soundOff &&
+              ach.soundOn &&
+              ach.off &&
+              ach.on &&
+              ach.filtered &&
+              ach.homeCards > 0;
+            if (!achOk) console.error('SMOKE_ACHIEVEMENTS_FAIL:', JSON.stringify(ach));
+            else console.log('SMOKE_ACHIEVEMENTS:', JSON.stringify(ach));
+          } catch (error) {
+            console.error('SMOKE_ACHIEVEMENTS_FAIL:', cleanText(error && error.message, 200));
+          }
+
           // "Warum läuft das?" explains source, license and queue origin.
           const whySmoke = await mainWindow.webContents.executeJavaScript(`
             (async () => {
@@ -3715,6 +3751,7 @@ function createMainWindow() {
               (async () => ({
                 dialog: await window.CleanMusic.playlistImportDialogSmoke(),
                 import: await window.CleanMusic.importSpotifySmoke(),
+                pick: await window.CleanMusic.importPickSmoke(),
               }))()
             `);
           } catch (error) {
@@ -4061,7 +4098,8 @@ function createMainWindow() {
               playbackSmoke.shuffleActive &&
               playbackSmoke.label &&
               playbackSmoke.normalized &&
-              playbackSmoke.blocks;
+              playbackSmoke.blocks &&
+              playbackSmoke.arrowVolume;
             if (!playbackOk) throw new Error(JSON.stringify(playbackSmoke));
             console.log('SMOKE_PLAYBACK:', JSON.stringify(playbackSmoke));
           } catch (error) {
@@ -4947,6 +4985,28 @@ function createMainWindow() {
           else console.log('SMOKE_SEARCH_ALBUMS:', JSON.stringify(albums));
         } catch (error) {
           console.error('SMOKE_SEARCH_ALBUMS_FAIL:', cleanText(error && error.message, 200));
+        }
+
+        // Artist profile at the top of the search: exact, prefix, not for a
+        // song query; the card sits before the track list and links to the
+        // profile (with Deezer id and photo).
+        try {
+          const artist = await mainWindow.webContents.executeJavaScript('window.CleanMusic.searchArtistSmoke()');
+          const artistOk =
+            artist &&
+            artist.candidate === 'Daft Punk' &&
+            artist.partial === 'Daft Punk' &&
+            artist.none === '' &&
+            artist.card &&
+            artist.name === 'Daft Punk' &&
+            artist.deezer === '27' &&
+            artist.photo &&
+            artist.before &&
+            artist.open;
+          if (!artistOk) console.error('SMOKE_SEARCH_ARTIST_FAIL:', JSON.stringify(artist));
+          else console.log('SMOKE_SEARCH_ARTIST:', JSON.stringify(artist));
+        } catch (error) {
+          console.error('SMOKE_SEARCH_ARTIST_FAIL:', cleanText(error && error.message, 200));
         }
 
         // "Dein Jahr 2026": home card + review button, story slides, keys,
