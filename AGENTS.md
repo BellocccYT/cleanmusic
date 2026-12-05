@@ -368,6 +368,8 @@ Web-App (2.6.0, `web/`): Dieselbe Oberfläche aus `renderer/` läuft im Browser 
 - `renderer/core/podcasts.js` – Podcasts (2.9, reine Logik, `window.CMPodcasts`, von `main.js` per `require`, auch in `mobile/scripts/build-web.js`; Test `test/podcasts.test.js`, Smoke `SMOKE_PODCASTS`): toleranter XML-Reader ohne DTD/Entity-Expansion (`parseXml`), RSS 2.0/RDF/Atom → Podcast + Folgen mit Audio-`enclosure` (`parseFeed`), `htmlToText`, `parseDuration`/`parseDate`, iTunes-Suche (`searchUrl`/`fromItunes`), Folgen als Einträge `kind: 'podcast'` (`episodeEntry`), Abos/Postfach/`checkDue`/`applyCheck`, Fortschritt (`remember`/`resumePoint`/`isPlayed`/`reachedEnd`/`nextEpisode`), Tempo 0,75–2×, Backup-`merge`, Hosts (`feedUrlOk`/`isPrivateHost`, nur http(s), keine privaten Ziele).
 - `renderer/core/freeaudio.js` – freie Quellen für den Cutter-Modus (Lizenzprüfung je Datei, eine Titel-Form für Openverse/Wikimedia Commons/Internet Archive/incompetech, Merge, Länge-/Lizenz-/Quelle-Filter), geladen als `window.CMFreeAudio`, von `main.js` per `require`; Test `test/freeaudio.test.js`.
 - `renderer/core/wrapped.js` – „Dein Jahr 2026“ (reine Logik, `window.CMWrapped`): Zeitfenster (`availability`/`isOpen`), Kennzahlen aus `CMStats.review` + Verlauf/Favoriten/Playlists/Taste (`metrics`), Folienplan (`plan`), Farben (`PALETTES`/`paint`/`contrast`) und Textvarianten (`textKeys`/`TEXT_KEYS`/`badges`); Test `test/wrapped.test.js`, Smoke `SMOKE_WRAPPED`. Darstellung in `renderer/wrapped-story.js` (`window.CMWrappedStory.open`, Overlay, Folien, Musik, PNG-Teilen-Karte) und `renderer/wrapped.css`; Screenshots per `tools/shoot-wrapped.js`.
+- `renderer/core/cosmetics.js` – kosmetische Extras (2.12, `window.CMCosmetics`, vor `core/supporter.js` geladen): Listen `PLAYER_SKINS`/`APP_ICONS`/`AVATAR_FRAMES`/`CARD_DESIGNS` (je `id`/`label`/`labelEn`, Standard zuerst), `DEFAULTS`, `clean`/`known`/`label`, Paletten für die Teilen-Bilder (`cardPalette` → Rückblick-PNG, `wrappedPalette` → Wrapped-Karte) und `drawDeco` (neon/paper/snow/gold auf einem Canvas). Was gesperrt ist, steht nur in `core/supporter.js`. Test `test/cosmetics.test.js`.
+- `renderer/core/gift-codes.js` – Hash-Tabelle der Gewinnspiel-Codes (`window.CM_GIFT_CODES = { version, codes: { <32 Hex>: <Paket> } }`), **nur** von `tools/make-gift-codes.js` geschrieben, nie Klartext-Codes.
 - `renderer/core/resume.js` – „Weiterhören“ (2.5.0): Positionen langer lokaler Dateien ab 10 Minuten merken, prüfen, vergessen, aufräumen, Fortschritt; geladen als `window.CMResume`; Test `test/resume.test.js`.
 - `renderer/core/group.js` – Gruppen-Wochenkarte (ISO-Woche, Code erzeugen/lesen, Mitglieder, Rangliste), geladen als `window.CMGroup`; Test `test/group.test.js`.
 - `renderer/core/recipes.js` – reine Rezept-Logik für Smart-Playlists (Regeln normalisieren, Filter mit Begründung, Quellen reihum mischen, Aktualisierungs-Entscheidung, Chips, Erklärung), geladen als `window.CMRecipes` vor `app.js`; Test `test/recipes.test.js`.
@@ -525,3 +527,60 @@ Podcasts **nicht** (Statistik, Mixes, Geschmack). `listEntries` kennt `podcast`/
 `SMOKE_PODCASTS` (`smokePodcasts` in main.js + `podcastsSmoke` in app.js: lokaler RSS-Feed + WAV,
 Suche (Stub)/Seite/Abo/Abspielen/Weiterhören/Tempo/kein Autoplay/kein Download). Kein Download von
 Folgen, kein yt-dlp im App-Code.
+
+Extras-Paket + Gewinnspiel-Codes (für 2.12.0, `WHATS_NEW['2.12.0']`/`WHATS_NEW_EN['2.12.0']`; `package.json`
+bleibt 2.11.0): **Neue Extras** – Visualizer `spiral`/`pixel`/`ring`/`starfield`/`crystal` (`renderer/visualizer.js`
+`EXTRA_STYLES`, Knöpfe `data-fs-style` in `index.html`, `settings.look.viz*`), Theme `frost` (`themes.js`),
+Live-Hintergrund `snow` (`live-bg.js`, `BACKGROUNDS`), Songtext-Stil **Schneekugel** (`snowglobe`: `snowglobeColors`/
+`snowglobeFrame`/`snowField` in `core/lyricvideo.js`, Gruppe „Szenen & Licht“; `setupStage`/`snowglobeEl`/
+`sizeSnowglobe` (`--lsg-d`) in `lyric-stage.js`, Block `.ls-snowglobe` in `lyric-stage.css` mit Sparmodus/reduzierter
+Bewegung/Hochformat; Menübild `renderer/assets/lyric-styles/snowglobe.png`, Screenshots `docs/images/lyrics/snowglobe-*.png`
+per `tools/shoot-lyric.js` mit `CM_LYRIC_WAIT=3200`) und vier neue Arten (`renderer/core/cosmetics.js`, Einstellungen
+`playerSkin`/`appIcon`/`avatarFrame`/`cardDesign` in `SETTINGS_DEFAULTS` und `BACKUP_SETTINGS`): **Player-Skins**
+(`html[data-skin]`, CSS mit `html:root[data-skin=…] #playerbar`, damit es den schwebenden Player schlägt; der
+Mini-Player bekommt `skin` über `playerSnapshot`), **App-Symbole** (`renderer/assets/app-icons/<id>.png` aus
+`tools/make-app-icons.js` – `node_modules\.bin\electron.cmd tools/make-app-icons.js`; `main.js` `APP_ICON_IDS`/`appIconPath`/
+`applyAppIcon` für Fenster, Mini-Player und Tray, IPC `app-icon-set` schreibt `appIcon` in die Config, `preload.js`
+`setAppIcon`; nur Electron, Web/Mobile blenden die Reihe aus), **Profil-Rahmen** (`html[data-avatar-frame]`, maskierter
+`::before`-Ring an `.topbar-avatar`/`.social-hero-me > .social-avatar`, Drehung aus bei reduzierter Bewegung/Sparmodus/
+`doc-hidden`) und **Teilen-Karten** (`reviewImageDataUrl` + `CMWrappedStory.open({ cardDesign })`, `drawDeco`). UI:
+Einstellungen → Darstellung → `#extras-panel` (`extrasPanelHtml`, `data-cosmetic="kind:id"` → `guardExtra` →
+`setCosmetic`, `applyCosmetics` beim Start). Frei: `minimal`, `dark`, `ring`; `LOCKED` hat jetzt 71 Extras
+(Effekte 32, Visualizer 7). **Saison:** `SEASONS` in `core/supporter.js` (Winter 1.12.–6.1., Ortszeit, beide Tage
+inklusive: Frost-Theme/-Symbol/-Rahmen/-Karte, Schneefall, Schneekugel, Eiskristalle) – in der Saison frei mit ❄
+(`extraInSeason`, Klasse `extra-season`), danach normale Extras; `checkSeasonReset` (Start + `supportTick`) setzt
+aktive gesperrte Saison-Extras über `seasonPlan` auf `FREE_DEFAULTS` zurück (gemeinsam mit dem Trial-Reset über
+`applyExtrasPatch`). **Gewinnspiel-Codes:** Format `GW-XXXX-XXXX-XXXX-XXXX` (Crockford Base32, 80 Bit; `giftKey`
+verzeiht O/0, I/L/1, U/V, Leerzeichen und Kleinbuchstaben). Die App kennt nur `sha256(GIFT_SALT + Schlüssel)`, erste 32
+Hex-Zeichen (`giftHash`, reines JS-SHA-256 `sha256Hex` – synchron, ohne `crypto.subtle`), Tabelle in
+`renderer/core/gift-codes.js`. Pakete `GIFT_PACKS`: `gold` (Skin/Symbol/Rahmen/Karte Gold), `diamond` (Rahmen),
+`vip` (`unlockAll`, wie der öffentliche Code, `how: 'gift'`). Gold/Diamant sind **nur** per Gewinnspiel-Code zu haben
+(nicht über Probezeit oder öffentlichen Code); `grantPack` legt sie in `supporter.items` (max. 32). Einlösen:
+Einstellungen → System → `#redeem-panel` (`redeemPanelHtml`, Formular `data-redeem-form` → `submitRedeem` →
+`redeemCode`, der auch den öffentlichen Code und Einzel-Codes wie `FV-FIRE-ICE` annimmt; dieselbe Funktion nutzen
+`askUnlockExtras`/`askUnlockItem`), Feier über `giftPop` (Erfolgs-Einblendung mit Fanfare, Eintrag `custom`),
+Toast „Ansehen“ → `showExtrasPanel`, Liste der Gewinne (`ownedGiftPacks`). **Codes erzeugen:**
+`node tools/make-gift-codes.js <gold|diamond|vip> [anzahl]` – schreibt die Klartext-Codes **nur** nach
+`%USERPROFILE%\.cleanmusic\gift-codes\<paket>-<zeit>.txt` (oder `CLEANMUSIC_GIFT_DIR`, nie im Projekt) und ergänzt die
+Hash-Tabelle; neue Codes gelten erst ab dem nächsten Release. Grenzen ohne Server: Ein Code ist nicht an eine Person gebunden
+(wer ihn kennt, kann ihn auf jedem Gerät einlösen), und ein durchgesickerter Code lässt sich nur stoppen, indem sein Hash im
+nächsten Release aus der Tabelle fliegt – schon eingelöste Gewinne bleiben. Der Supporter-Zustand ist nicht im Backup; nach
+einer Neuinstallation den Code einfach erneut einlösen. **Regeln:** Klartext-Codes nie committen, nie in Chats/Issues posten,
+nie verkaufen oder gegen Spenden tauschen (LEGAL.md). Tests: `test/supporter.test.js` (15: Format, SHA gegen
+`node:crypto`, Tabelle ohne `GW-`-Klartext, Pakete/VIP, Saisongrenzen), `test/cosmetics.test.js` (7: Listen, Paletten-
+Kontraste, `drawDeco`, Symbol-Dateien, CSS-/Mini-Selektoren, `main.js`-IDs, Visualizer-Stile, Skript-Reihenfolge),
+`test/lyricvideo.test.js` (Schneekugel: Farben, Kontraste, Determinismus). Smoke: `SMOKE_LYRIC_VIDEO`/`SMOKE_LYRIC_PICKER`/
+`SMOKE_LYRIC_FPS` erwarten jetzt 28 Stile; einen eigenen Smoke für Einlösen/Extras-Panel gibt es noch nicht.
+
+Eigene Favoriten-Liste für Radiosender (für 2.12.0, `WHATS_NEW['2.12.0']`/`WHATS_NEW_EN['2.12.0']`): Sender
+(`kind: 'radio'`) bleiben im **selben** gespeicherten Array `state.collection.favorites` (`cleanmusic.collection.v1`) – keine
+Migration, kein neuer Schlüssel; Backups, TV Lite, die Fernbedienung (`/api/favorites`) und Plugins (`library:read`) sehen
+weiter alle Favoriten. Getrennt wird nur in der Oberfläche: `songFavorites()`/`radioFavorites()` in `renderer/app.js`,
+`favBase()` = nur Songs (Bibliothek → Favoriten, Zähler `#fav-count`, Status-Chip, Abspielen/Mischen/Zur Playlist), der alte
+Filter Alle/Titel/Radio (`state.favFilter`, `data-fav-filter`) ist weg; gibt es Sender, zeigt die Favoriten-Ansicht den Knopf
+`data-fav-action="radio-favs"` (springt nach `#radio-favs`). Radio-Ansicht: Abschnitt `#radio-favs` „Meine Sender“ über den
+Genres (`renderRadioFavs`, Karten über das gemeinsame `radioCard(entry, index, list)` mit Listenschlüssel `radiofav`,
+leerer Zustand mit Hinweis), neu gezeichnet in `buildRadio`, `showView('radio')` und `onCollectionChanged`. Toasts
+`radio.favAdded`/`radio.favRemoved` für Sender, `whyOrigin` behandelt `radiofav` wie `radio`. Smoke `SMOKE_FAVORITES`
+(`favoritesViewTest`) prüft zusätzlich: Sender nicht in `#fav-rows`, Hinweis-Knopf da, Karte `radiofav:radio:…` in
+`#radio-favs`, `listEntries('radiofav')`.

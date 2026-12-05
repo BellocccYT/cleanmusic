@@ -281,7 +281,8 @@ Wunsch **nach Ordner**.
 
 - **♥** an jedem Titel, jeder Vorschau, jedem Plugin-Treffer, jeder lokalen
   Datei und jedem Radiosender – oder im Player unten links für den laufenden
-  Titel. Alles landet unter **Bibliothek → Favoriten** (Filter: Titel / Radio).
+  Titel. Songs landen unter **Bibliothek → Favoriten**, Radiosender in ihrer
+  eigenen Liste **Radio → Meine Sender** (ganz oben in der Radio-Ansicht).
 - **+** fügt einen Titel einer **Playlist** hinzu oder legt direkt eine neue
   an. Playlists mischen alle Quellen, zeigen ein Cover-Mosaik und lassen sich
   umbenennen, löschen, abspielen und shuffeln.
@@ -1194,13 +1195,28 @@ unterstützen möchte, kann das freiwillig über
 [Ko-fi](https://ko-fi.com/belloccc) tun (auch in der App unter
 *Einstellungen → System*).
 
-**Supporter-Extras:** Ein paar optische Extras – 6 Themes, die Live-Hintergründe,
-23 Songtext-Effekte und 2 Visualizer-Stile – sind mit ♥ markiert. Nach der Installation sind
+**Supporter-Extras:** Ein paar optische Extras – 7 Themes, die Live-Hintergründe,
+32 Songtext-Effekte, 7 Visualizer-Stile sowie Player-Skins, App-Symbole, Profil-Rahmen und
+Designs für die Teilen-Bilder (Einstellungen → Darstellung → „Extras“) – sind mit ♥ markiert.
+Nach der Installation sind
 sie **7 Tage frei**; danach springen sie auf den Standard zurück und fragen einmal nach einem
 Code. Den Code bekommt **jeder kostenlos, auch ohne Spende** – er steht offen auf der
 [Ko-fi-Seite](https://ko-fi.com/belloccc) und im [Discord](https://discord.gg/XqYMZJXJjA).
 Eine Spende ist freiwillig und kauft nichts Exklusives. Wer CleanMusic schon vor 1.27.0
 genutzt hat, hat alles bereits frei.
+
+**Saison-Extras:** Das Winter-Paket (Theme „Frost“, Live-Hintergrund „Schneefall“,
+Songtext-Stil „Schneekugel“, Visualizer „Eiskristalle“, App-Symbol, Profil-Rahmen und
+Teilen-Karte „Frost“) ist vom 1. Dezember bis 6. Januar für alle frei (❄) und danach ein
+normales Supporter-Extra.
+
+**Gewinnspiel-Codes:** Bei Gewinnspielen (z. B. im Discord oder auf Twitch) gibt es ab und zu
+Codes der Form `GW-XXXX-XXXX-XXXX-XXXX`. Einlösen unter *Einstellungen → System → Code
+einlösen* – je nach Code gibt es das Gold-Paket (Player-Skin, App-Symbol, Profil-Rahmen und
+Teilen-Karte in Gold), den Diamant-Rahmen oder alle Supporter-Extras. Gold und Diamant gibt es
+nur über Gewinnspiel-Codes; sie sind rein optisch. Gewinnspiel-Codes sind **immer kostenlos**
+und werden nie verkauft oder gegen Spenden vergeben. In der App steckt nur eine Liste
+gesalzener Hashes, keine Codes im Klartext; neue Codes gelten ab dem nächsten Release.
 
 ## Rechtliches
 

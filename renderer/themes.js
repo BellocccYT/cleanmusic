@@ -189,4 +189,15 @@ window.CM_THEMES = [
       accent: '#e0457b', accent2: '#9b5de5', danger: '#d63d4f', ok: '#2f9e6b', warn: '#c98a10', onAccent: '#ffffff',
     },
   },
+  {
+    id: 'frost',
+    name: 'Frost',
+    credit: 'CleanMusic',
+    light: false,
+    colors: {
+      bg: '#07111d', bg2: '#0a1726', panel: '#0f2134', panel2: '#132940', panel3: '#18324d',
+      border: '#22415f', borderSoft: '#1a3550', text: '#eaf6ff', muted: '#94b4cc', muted2: '#5f7f98',
+      accent: '#7fd4ff', accent2: '#c9b8ff', danger: '#ff6b81', ok: '#5fe0b0', warn: '#ffd27a', onAccent: '#04121e',
+    },
+  },
 ];

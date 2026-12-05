@@ -41,7 +41,17 @@ function bars(count, width, tops) {
     .join('\n      ');
 }
 
-function logo({ small = false } = {}) {
+// Colours of the logo; tools/make-app-icons.js passes other ones (2.12).
+const LOGO_COLORS = {
+  bg: ['#6a82ff', '#93c3ff', '#b4f5ff'],
+  shine: 0.5,
+  note: ['#2b45a6', '#4b7cc8'],
+  eq: ['#0a7dff', '#18f3e1'],
+  rim: 0.28,
+};
+
+function logo({ small = false, colors = {} } = {}) {
+  const c = Object.assign({}, LOGO_COLORS, colors);
   const count = small ? 9 : BAR_TOPS.length;
   const tops = small
     ? [880, 812, 760, 830, 740, 818, 770, 836, 900]
@@ -50,21 +60,21 @@ function logo({ small = false } = {}) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
   <defs>
     <linearGradient id="cm-bg" x1="0" y1="1" x2="1" y2="0">
-      <stop offset="0" stop-color="#6a82ff" />
-      <stop offset="0.55" stop-color="#93c3ff" />
-      <stop offset="1" stop-color="#b4f5ff" />
+      <stop offset="0" stop-color="${c.bg[0]}" />
+      <stop offset="0.55" stop-color="${c.bg[1]}" />
+      <stop offset="1" stop-color="${c.bg[2]}" />
     </linearGradient>
     <radialGradient id="cm-shine" cx="0.8" cy="0.08" r="0.8">
-      <stop offset="0" stop-color="#ffffff" stop-opacity="0.5" />
+      <stop offset="0" stop-color="#ffffff" stop-opacity="${c.shine}" />
       <stop offset="0.6" stop-color="#ffffff" stop-opacity="0" />
     </radialGradient>
     <linearGradient id="cm-note" x1="0" y1="1" x2="1" y2="0">
-      <stop offset="0" stop-color="#2b45a6" />
-      <stop offset="1" stop-color="#4b7cc8" />
+      <stop offset="0" stop-color="${c.note[0]}" />
+      <stop offset="1" stop-color="${c.note[1]}" />
     </linearGradient>
     <linearGradient id="cm-eq" gradientUnits="userSpaceOnUse" x1="0" y1="740" x2="0" y2="1024">
-      <stop offset="0" stop-color="#0a7dff" />
-      <stop offset="1" stop-color="#18f3e1" />
+      <stop offset="0" stop-color="${c.eq[0]}" />
+      <stop offset="1" stop-color="${c.eq[1]}" />
     </linearGradient>
     <clipPath id="cm-tile"><rect width="1024" height="1024" rx="232" /></clipPath>
     <filter id="cm-glow" x="-30%" y="-30%" width="160%" height="160%">
@@ -80,7 +90,7 @@ function logo({ small = false } = {}) {
       ${bars(count, width, tops)}
     </g>
   </g>
-  <rect x="6" y="6" width="1012" height="1012" rx="227" fill="none" stroke="#ffffff" stroke-opacity="0.28" stroke-width="12" />
+  <rect x="6" y="6" width="1012" height="1012" rx="227" fill="none" stroke="#ffffff" stroke-opacity="${c.rim}" stroke-width="12" />
 </svg>
 `;
 }
@@ -194,7 +204,11 @@ async function main() {
   app.quit();
 }
 
-main().catch((error) => {
-  console.error('ICONS_FAIL', error.message);
-  process.exit(1);
-});
+module.exports = { logo, LOGO_COLORS };
+
+if (require.main === module) {
+  main().catch((error) => {
+    console.error('ICONS_FAIL', error.message);
+    process.exit(1);
+  });
+}

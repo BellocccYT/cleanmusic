@@ -157,6 +157,8 @@ const mustExist = [
   'core/albums.js',
   'core/freeaudio.js',
   'core/podcasts.js',
+  'core/cosmetics.js',
+  'core/gift-codes.js',
   'core/supporter.js',
   'core/achievements.js',
   'assets/achievements/achievement.ogg',

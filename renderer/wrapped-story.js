@@ -389,7 +389,10 @@
     const ctx = canvas.getContext('2d');
     if (!ctx) return '';
     await loadFonts();
-    const p = W.palette(0);
+    // Card design extra (2.12): its own palette, otherwise the first slide's.
+    const C = window.CMCosmetics;
+    const design = C && options.cardDesign ? C.wrappedPalette(options.cardDesign) : null;
+    const p = design || W.palette(0);
     const sans = '"Segoe UI", system-ui, sans-serif';
     const gradient = ctx.createLinearGradient(0, 0, 1080, 1920);
     gradient.addColorStop(0, p.bg1);
@@ -418,6 +421,7 @@
       ctx.arc(880, 1460, 120 + ring * 46, 0, Math.PI * 2);
       ctx.stroke();
     }
+    if (design) C.drawDeco(ctx, design.deco, 1080, 1920, { accent: p.accent, accent2: p.shape });
 
     // Header
     let x = 80;
@@ -995,7 +999,7 @@
 
     function prepareShare() {
       if (state.shareUrl) return Promise.resolve(state.shareUrl);
-      return shareImage({ metrics: m, t, number, monthName: options.monthName })
+      return shareImage({ metrics: m, t, number, monthName: options.monthName, cardDesign: options.cardDesign })
         .then((url) => {
           state.shareUrl = url || '';
           const img = root.querySelector('.wr-card img');

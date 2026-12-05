@@ -14,7 +14,7 @@
   const ctx = canvas && canvas.getContext('2d', { alpha: true });
   const fullCtx = fullCanvas && fullCanvas.getContext('2d', { alpha: true });
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const scenes = new Set(['lava', 'waves', 'synthwave', 'nebula', 'rain']);
+  const scenes = new Set(['lava', 'waves', 'synthwave', 'nebula', 'rain', 'snow']);
   const config = {
     id: 'none', motion: true, pulse: false, batteryStop: true, fsMode: 'cover-moving', fsLiveId: 'none',
     mediaUrl: '', mediaKind: '', maxFps: 24, resolution: 0.85, detail: 0.8,
@@ -44,6 +44,7 @@
     };
     const background = read('--bg-rgb') || [Number.NaN, Number.NaN, Number.NaN];
     return {
+      bg: background,
       a: read('--accent-rgb') || background,
       b: read('--accent-2-rgb') || background,
       c: read('--warn-rgb') || background,
@@ -187,6 +188,34 @@
         context.fillStyle = gradient;
         context.beginPath(); context.arc(x, y, radius * 3, 0, Math.PI * 2); context.fill();
       });
+      return;
+    }
+
+    // 2.12 winter extra: soft snowfall in three depths, a faint drift below.
+    if (id === 'snow') {
+      if (!particles.length) seedScene(width, height);
+      const sky = context.createLinearGradient(0, 0, 0, height);
+      sky.addColorStop(0, rgba(palette.a, 0.1));
+      sky.addColorStop(1, rgba(palette.b, 0.04));
+      context.fillStyle = sky;
+      context.fillRect(0, 0, width, height);
+      const light = Number.isFinite(palette.bg[0]) && palette.bg[0] + palette.bg[1] + palette.bg[2] > 480;
+      const flake = light ? palette.a : [255, 255, 255];
+      const moving = config.motion && !reduced.matches;
+      particles.forEach((drop) => {
+        const speed = 0.008 + drop.depth * 0.03;
+        const y = ((drop.y + (moving ? t * speed : 0)) % (height + 20)) - 10;
+        const sway = Math.sin(t / (2600 + drop.depth * 1800) + drop.phase) * (14 + drop.depth * 26);
+        const x = (((drop.x + sway) % width) + width) % width;
+        const radius = (0.8 + drop.depth * 2.6) * zoom;
+        context.fillStyle = rgba(flake, 0.25 + drop.depth * 0.55);
+        context.beginPath(); context.arc(x, y, radius, 0, Math.PI * 2); context.fill();
+      });
+      const ground = context.createLinearGradient(0, height * 0.86, 0, height);
+      ground.addColorStop(0, rgba(flake, 0));
+      ground.addColorStop(1, rgba(flake, 0.16));
+      context.fillStyle = ground;
+      context.fillRect(0, height * 0.86, width, height * 0.14);
       return;
     }
 

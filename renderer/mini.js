@@ -136,8 +136,13 @@
     if (!document.hidden) remeasureLyric();
   });
 
+  const SKINS = ['default', 'minimal', 'glass', 'cassette', 'radio', 'gold'];
+
   window.mini.onState((state) => {
     applyLanguage(state.lang);
+    // 2.12: the player skin extra from the main window.
+    const skin = SKINS.includes(state.skin) ? state.skin : 'default';
+    if (document.documentElement.dataset.skin !== skin) document.documentElement.dataset.skin = skin;
     const track = state.track;
     window.miniTrack = Boolean(track);
     $('#title').textContent = track ? track.title : t('nothing');

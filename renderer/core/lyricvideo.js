@@ -239,9 +239,9 @@
    * wordTimes(). Everything below is pure and deterministic.
    */
 
-  const STYLES = ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs'];
+  const STYLES = ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs', 'snowglobe'];
   // Styles that play frame by frame (chunks of a line).
-  const FRAME_STYLES = ['poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs'];
+  const FRAME_STYLES = ['poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs', 'snowglobe'];
 
   // 2.3.1: the effect picker groups the motion styles. Every style sits in
   // exactly one group (test/lyricvideo.test.js checks that).
@@ -276,7 +276,7 @@
       labelEn: 'Scenes & light',
       hint: 'Bilder und Licht zum Songtext',
       hintEn: 'Images and light for the lyrics',
-      styles: ['aurora', 'concert', 'cards', 'story', 'inferno', 'warp', 'film'],
+      styles: ['aurora', 'concert', 'cards', 'story', 'inferno', 'warp', 'film', 'snowglobe'],
     },
   ];
 
@@ -312,6 +312,7 @@
     tape: { words: 3, letters: 14 },
     polaroid: { words: 2, letters: 11 },
     vhs: { words: 3, letters: 14 },
+    snowglobe: { words: 3, letters: 13 },
   };
 
   function isStyle(id) {
@@ -1379,6 +1380,73 @@
     const total = texts.reduce((sum, t) => sum + letterCount(t), 0);
     const stack = texts.length >= 2 && (portrait || total > limit);
     return { stack, rows: stack ? texts.map((_t, i) => [i]) : [texts.map((_t, i) => i)] };
+  }
+
+  /* --- 2.12: Schneekugel (snowglobe), a winter extra ------------------------ */
+
+  const SNOWGLOBE_DEFAULT = {
+    bg: '#06101f',
+    bg2: '#123a63',
+    glass: '#a8dcff',
+    hill: '#eaf6ff',
+    fg: '#ffffff',
+    key: '#ffd98a',
+    base: '#4a2c18',
+    baseHi: '#c88a4a',
+  };
+
+  // Winter night in the blue family; the cover only leans the sky a little
+  // and may warm the key word (golden otherwise).
+  function snowglobeColors(colors) {
+    const out = Object.assign({}, SNOWGLOBE_DEFAULT);
+    const pair = coverPair(colors);
+    if (!pair) return out;
+    const [ha, sa] = rgbToHsl(pair[0]);
+    const [hb, sb] = rgbToHsl(pair[1]);
+    const lean = (target, source, span) =>
+      target + Math.max(-span, Math.min(span, ((((source - target) % 360) + 540) % 360) - 180));
+    out.bg = hsl(lean(218, ha, 22), Math.min(0.62, Math.max(0.4, sa * 0.8)), 0.07);
+    out.bg2 = hsl(lean(210, ha, 22), 0.58, 0.22);
+    out.glass = hsl(lean(200, hb, 18), 0.75, 0.8);
+    const warm = sb >= 0.3 && (hb <= 60 || hb >= 330) ? hb : 40;
+    out.key = ensureContrast(hsl(warm, 0.92, 0.76), hexToRgb(out.bg), 8, SNOWGLOBE_DEFAULT.key);
+    return out;
+  }
+
+  /**
+   * Snow globe frame: words float inside the glass and settle like snow.
+   *   { rows, stack, key, tilt, sway: 'left'|'right' }
+   */
+  function snowglobeFrame(chunk, seed, options) {
+    const texts = frameTexts(chunk);
+    const portrait = Boolean(options && options.portrait);
+    const rnd = prng((Number(seed) >>> 0) ^ 0x5a0b);
+    const { stack, rows } = stackRows(texts, portrait, 10);
+    return {
+      rows,
+      stack,
+      key: keyIndex(texts),
+      tilt: Math.round((rnd() * 5 - 2.5) * 10) / 10,
+      sway: rnd() < 0.5 ? 'left' : 'right',
+    };
+  }
+
+  // Snowflakes: x in %, size (relative), fall time (s), delay (s), drift (vw).
+  function snowField(seed, count) {
+    const n = Math.max(6, Math.min(60, Math.round(Number(count)) || 30));
+    const rnd = prng((Number(seed) >>> 0) ^ 0x5e0f);
+    const out = [];
+    for (let i = 0; i < n; i += 1) {
+      out.push({
+        x: Math.round(rnd() * 1000) / 10,
+        size: Math.round((0.35 + rnd() * 0.9) * 100) / 100,
+        dur: Math.round((5 + rnd() * 7) * 10) / 10,
+        delay: Math.round(rnd() * 120) / 10,
+        drift: Math.round((rnd() * 8 - 4) * 10) / 10,
+        soft: rnd() < 0.35,
+      });
+    }
+    return out;
   }
 
   const CHAT_DEFAULT = {
@@ -2533,6 +2601,9 @@
     chatColors,
     chatThread,
     auroraColors,
+    snowglobeColors,
+    snowglobeFrame,
+    snowField,
     auroraFrame,
     concertColors,
     concertFrame,

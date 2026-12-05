@@ -57,6 +57,7 @@ window.CMLyricStage = (function () {
     tape: ['400 100px "CM Permanent Marker"', '400 100px "Bebas Neue"'],
     polaroid: ['900 100px "CM Fraunces"', '400 100px "CM Permanent Marker"'],
     vhs: ['400 100px "Bebas Neue"'],
+    snowglobe: ['900 100px "CM Fraunces"'],
   };
   const FPS = { saver: 15, balanced: 24, quality: 30 };
   const SIZE_SCALE = { s: 0.84, m: 1, l: 1.1, xl: 1.2 };
@@ -422,6 +423,25 @@ window.CMLyricStage = (function () {
       stage.innerHTML = `<div class="lch-wall" aria-hidden="true"></div><div class="ls-frames"></div>`;
     } else if (style === 'aurora') {
       stage.innerHTML = `<div class="lau-sky" aria-hidden="true"><i></i><i></i><i></i><i></i></div><div class="lau-grain" aria-hidden="true"></div><div class="ls-frames"></div>`;
+    } else if (style === 'snowglobe') {
+      const seed = seedOf(`snowglobe:${(r.opts && r.opts.title) || ''}`);
+      const flakes = (count, salt) =>
+        lv()
+          .snowField(seed + salt, count)
+          .map(
+            (f) =>
+              `<i class="lsg-flake${f.soft ? ' lsg-soft' : ''}" style="--x:${f.x}%;--s:${f.size};--t:${f.dur}s;--dl:${f.delay}s;--dr:${f.drift};--y:${Math.round(f.delay * 8)}%"></i>`
+          )
+          .join('');
+      stage.innerHTML = `
+        <div class="lsg-fall" aria-hidden="true">${flakes(26, 0)}</div>
+        <div class="lsg-globe" aria-hidden="true">
+          <div class="lsg-ball"><div class="lsg-snow">${flakes(34, 17)}</div><div class="lsg-hill"></div></div>
+          <div class="lsg-base"><i></i></div>
+        </div>
+        <div class="ls-frames"></div>
+        <div class="lsg-globe lsg-over" aria-hidden="true"><div class="lsg-shine"></div></div>`;
+      sizeSnowglobe(r);
     } else if (style === 'concert') {
       const crowd = lv().crowdPath(seedOf(`crowd:${(r.opts && r.opts.title) || ''}`), 30);
       stage.innerHTML = `
@@ -1136,6 +1156,10 @@ window.CMLyricStage = (function () {
     } else if (r.style === 'chat') {
       const c = LV.chatColors(colors);
       ['bg', 'bg2', 'me', 'meText', 'them', 'themText', 'meta', 'key'].forEach((name) => stage.style.setProperty(`--lch-${name}`, c[name]));
+    } else if (r.style === 'snowglobe') {
+      const c = LV.snowglobeColors(colors);
+      ['bg', 'bg2', 'glass', 'hill', 'fg', 'key', 'base'].forEach((name) => stage.style.setProperty(`--lsg-${name}`, c[name]));
+      stage.style.setProperty('--lsg-base-hi', c.baseHi);
     } else if (r.style === 'aurora') {
       const c = LV.auroraColors(colors);
       stage.style.setProperty('--lau-bg', c.bg);
@@ -1226,6 +1250,7 @@ window.CMLyricStage = (function () {
     else if (r.style === 'terminal') el = terminalEl(r, chunk, seed, delayOf);
     else if (r.style === 'chat') el = chatEl(r, chunk, seed, delayOf);
     else if (r.style === 'aurora') el = auroraEl(r, chunk, seed, delayOf);
+    else if (r.style === 'snowglobe') el = snowglobeEl(r, chunk, seed, delayOf);
     else if (r.style === 'concert') el = concertEl(r, chunk, seed, delayOf);
     else if (r.style === 'swiss') el = swissEl(r, chunk, seed, delayOf);
     else if (r.style === 'inferno') el = infernoEl(r, chunk, seed, delayOf);
@@ -1884,6 +1909,44 @@ window.CMLyricStage = (function () {
     return el;
   }
 
+  // Schneekugel / snowglobe (2.12) --------------------------------------------
+
+  // Globe diameter in px (the words, the snow and the base follow it).
+  function snowglobeSize(box) {
+    return box ? Math.min(box.h * (box.portrait ? 0.6 : 0.78), box.w * 0.92) : 0;
+  }
+
+  function sizeSnowglobe(r) {
+    const d = snowglobeSize(stageSize(r));
+    if (d) r.stage.style.setProperty('--lsg-d', `${Math.round(d)}px`);
+    return d;
+  }
+
+  function snowglobeEl(r, chunk, seed, delayOf) {
+    const box = stageSize(r);
+    sizeSnowglobe(r);
+    const layout = lv().snowglobeFrame(chunk, seed, { portrait: Boolean(box && box.portrait) });
+    const words = chunk.words;
+    const rows = words.length
+      ? layout.rows
+          .map(
+            (row) =>
+              `<div class="lsg-row">${row
+                .map(
+                  (index) =>
+                    `<span class="ls-w lsg-w${index === layout.key ? ' lsg-key' : ''}" style="--d:${delayOf(words[index]).toFixed(2)}s">${esc(words[index].text)}</span>`
+                )
+                .join('')}</div>`
+          )
+          .join('')
+      : '<div class="lsg-row"><span class="ls-w lsg-w" style="--d:0s">❄</span></div>';
+    const el = document.createElement('div');
+    el.className = `lsg-frame lsg-sway-${layout.sway}${layout.stack ? ' lsg-stack' : ''}`;
+    el.style.setProperty('--lsg-tilt', `${layout.tilt}deg`);
+    el.innerHTML = `<div class="lsg-words">${rows}</div>`;
+    return el;
+  }
+
   // Bühne / concert (2.3.1) -----------------------------------------------------
 
   function concertEl(r, chunk, seed, delayOf) {
@@ -2496,6 +2559,11 @@ window.CMLyricStage = (function () {
     } else if (r.style === 'chat') {
       // The whole thread scales together; bubbles never wrap (short groups).
       fitGroup(r, el.querySelector('.lch-thread'), box.w * (box.portrait ? 0.92 : 0.86) * s, box.h * (box.portrait ? 0.66 : 0.68), box.h * (box.portrait ? 0.06 : 0.085) * s, '.lch-bubble, .lch-meta');
+    } else if (r.style === 'snowglobe') {
+      // Words float in front of the glass and may reach a little past its rim.
+      const stacked = el.classList.contains('lsg-stack');
+      const d = snowglobeSize(box);
+      fitGroup(r, el.querySelector('.lsg-words'), Math.min(box.w * 0.86, d * 1.12) * s, d * (stacked ? 0.66 : 0.4), d * (stacked ? 0.21 : 0.28) * s, '.lsg-w');
     } else if (r.style === 'aurora') {
       const stacked = el.classList.contains('lau-stack');
       fitGroup(r, el.querySelector('.lau-words'), box.w * 0.84 * s, box.h * (stacked ? 0.66 : 0.4), box.h * (stacked ? 0.2 : 0.34) * s, '.lau-w');

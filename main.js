@@ -979,6 +979,7 @@ function miniSnapshot() {
       : null,
     alwaysOnTop: Boolean(readConfig().miniAlwaysOnTop),
     lang: mainI18n.language(),
+    skin: playerState.skin || 'default',
   };
 }
 
@@ -1013,7 +1014,7 @@ function openMiniWindow() {
     show: false,
     alwaysOnTop: Boolean(readConfig().miniAlwaysOnTop),
     backgroundColor: '#10141c',
-    icon: path.join(ROOT, 'renderer', 'assets', 'icon.png'),
+    icon: appIconPath(),
     webPreferences: {
       preload: path.join(ROOT, 'preload-mini.js'),
       contextIsolation: true,
@@ -1154,7 +1155,7 @@ function createMainWindow() {
     ...(bounds ? { x: bounds.x, y: bounds.y } : {}),
     minWidth: 1024,
     minHeight: 640,
-    icon: path.join(ROOT, 'renderer', 'assets', 'icon.png'),
+    icon: appIconPath(),
     show: false,
     backgroundColor: '#080a0e',
     titleBarStyle: 'hidden',
@@ -3856,13 +3857,13 @@ function createMainWindow() {
             const styles = (stage && stage.styles) || {};
             // Chat (thread), vinyl (track listing), tape (J-card), polaroid
             // (caption), film (strip cell) and VHS (OSD) are smaller by design.
-            const smallStyles = { chat: 0.05, vinyl: 0.035, tape: 0.03, polaroid: 0.04, film: 0.06, vhs: 0.08 };
+            const smallStyles = { chat: 0.05, vinyl: 0.035, tape: 0.03, polaroid: 0.04, film: 0.06, vhs: 0.08, snowglobe: 0.09 };
             const styleOk = (name, s) =>
               s && s.stageMode && s.fills && s.words > 0 && s.big > (smallStyles[name] || 0.12) &&
               (name === 'lyricvideo' || (s.frames >= 1 && s.chunks >= 2)) &&
               (name !== 'cinema' || s.spectrum);
-            // 2.7: twenty-seven motion styles; every style the app reports must pass.
-            const names = ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs'];
+            // 2.12: twenty-eight motion styles; every style the app reports must pass.
+            const names = ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs', 'snowglobe'];
             const broken = Array.from(new Set(names.concat(Object.keys(styles)))).filter((name) => !styleOk(name, styles[name]));
             const castOk = stage.cast && stage.cast.count === 2 && stage.cast.images === 2 && stage.cast.behind && stage.cast.motion;
             if (broken.length || !(stage.idleOpacity < 0.05 && stage.activeOpacity > 0.95) || stage.plainEffectStage || !castOk) {
@@ -3881,7 +3882,7 @@ function createMainWindow() {
             // runs, is a real failure.
             const fps = stage.fps || {};
             const fpsNames = Object.keys(fps);
-            const missing = fpsNames.length === 27 ? [] : [`styles:${fpsNames.length}`];
+            const missing = fpsNames.length === 28 ? [] : [`styles:${fpsNames.length}`];
             const invalid = fpsNames.filter((name) => {
               const row = fps[name];
               if (!row) return false;
@@ -3904,9 +3905,9 @@ function createMainWindow() {
           // Effect picker: images for every motion style, one click applies it.
           try {
             const picker = await mainWindow.webContents.executeJavaScript('window.CleanMusic.lyricsPickerTest()');
-            if (!(picker && picker.open && picker.cards === 27 && picker.images === 27 && picker.loaded === 27 && picker.applied === 'poster' && picker.closed &&
+            if (!(picker && picker.open && picker.cards === 28 && picker.images === 28 && picker.loaded === 28 && picker.applied === 'poster' && picker.closed &&
               picker.categories && picker.categories.groups === 4 && picker.categories.night === 8 && picker.categories.nightHasCinema &&
-              picker.categories.basicHidden && picker.categories.basicOnly && picker.categories.all === 27)) {
+              picker.categories.basicHidden && picker.categories.basicOnly && picker.categories.all === 28)) {
               throw new Error(JSON.stringify(picker));
             }
             console.log('SMOKE_LYRIC_PICKER:', JSON.stringify(picker));
@@ -4057,6 +4058,7 @@ function createMainWindow() {
           }
 
           // Favourites view: search and sort without touching the stored order.
+          // 2.12: radio stations stay out of it and show up under Radio → "Meine Sender".
           try {
             const favSmoke = await mainWindow.webContents.executeJavaScript('window.CleanMusic.favoritesViewTest()');
             const favOk =
@@ -4064,7 +4066,10 @@ function createMainWindow() {
               favSmoke.custom.join(',') === 'sm-fav-a,sm-fav-b' &&
               favSmoke.sorted.join(',') === 'sm-fav-b,sm-fav-a' &&
               favSmoke.searched.join(',') === 'sm-fav-a' &&
-              /\d/.test(favSmoke.count);
+              /\d/.test(favSmoke.count) &&
+              favSmoke.radioHint === true &&
+              favSmoke.radioCards.join(',') === 'radiofav:radio:sm-fav-fm' &&
+              favSmoke.radioList.join(',') === 'radio:sm-fav-fm';
             if (!favOk) throw new Error(JSON.stringify(favSmoke));
             console.log('SMOKE_FAVORITES:', JSON.stringify(favSmoke));
           } catch (error) {
@@ -6340,57 +6345,70 @@ ipcMain.handle('cutting-download', async (_event, input) => {
 
   try {
     fs.mkdirSync(folder, { recursive: true });
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 180000);
-    const response = await net.fetch(url, {
-      signal: controller.signal,
-      // Wikimedia Commons requires a descriptive User-Agent for direct files.
-      headers: { 'user-agent': creatorUserAgent() },
-    });
-    if (!response.ok) {
-      clearTimeout(timer);
-      throw new Error(`HTTP ${response.status}`);
-    }
-    if (response.url && !allowedDownloadHost(response.url)) {
-      clearTimeout(timer);
-      throw new Error('Weiterleitung nicht erlaubt');
-    }
-    const type = String(response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
-    const fromUrl = (path.extname(new URL(url).pathname) || '').toLowerCase();
-    const extension =
-      DOWNLOAD_TYPES[type] || (/^\.(mp3|ogg|wav|flac|m4a|aac)$/.test(fromUrl) ? fromUrl : '');
-    if (!extension) {
-      clearTimeout(timer);
-      throw new Error('Keine Audiodatei');
-    }
     // Stream instead of buffering blindly: a 2 GB "original" would otherwise
-    // be loaded into memory completely before the size check.
+    // be loaded into memory completely before the size check. Policy answers
+    // (HTTP status, foreign redirect, not audio, too large) are final; plain
+    // network/protocol hiccups (Wikimedia serves the odd ERR_HTTP2_PROTOCOL_
+    // ERROR) get up to three tries - every attempt still respects the limits.
     const LIMIT = 250 * 1024 * 1024;
-    const announced = Number(response.headers.get('content-length')) || 0;
-    if (announced > LIMIT) {
-      clearTimeout(timer);
-      throw new Error(mt('files.tooLarge'));
-    }
-    const reader = response.body.getReader();
-    const chunks = [];
-    let total = 0;
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      chunks.push(Buffer.from(value));
-      total += value.byteLength;
-      if (total > LIMIT) {
-        try {
-          await reader.cancel();
-        } catch {
-          /* enough */
+    const permanent = (message) => {
+      const error = new Error(message);
+      error.permanent = true;
+      return error;
+    };
+    const fetchAudio = async () => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 180000);
+      try {
+        const response = await net.fetch(url, {
+          signal: controller.signal,
+          // Wikimedia Commons requires a descriptive User-Agent for direct files.
+          headers: { 'user-agent': creatorUserAgent() },
+        });
+        if (!response.ok) throw permanent(`HTTP ${response.status}`);
+        if (response.url && !allowedDownloadHost(response.url)) {
+          throw permanent('Weiterleitung nicht erlaubt');
         }
+        const type = String(response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+        const fromUrl = (path.extname(new URL(url).pathname) || '').toLowerCase();
+        const extension =
+          DOWNLOAD_TYPES[type] || (/^\.(mp3|ogg|wav|flac|m4a|aac)$/.test(fromUrl) ? fromUrl : '');
+        if (!extension) throw permanent('Keine Audiodatei');
+        const announced = Number(response.headers.get('content-length')) || 0;
+        if (announced > LIMIT) throw permanent(mt('files.tooLarge'));
+        const reader = response.body.getReader();
+        const chunks = [];
+        let total = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(Buffer.from(value));
+          total += value.byteLength;
+          if (total > LIMIT) {
+            try {
+              await reader.cancel();
+            } catch {
+              /* enough */
+            }
+            throw permanent(mt('files.tooLarge'));
+          }
+        }
+        return { buffer: Buffer.concat(chunks, total), extension };
+      } finally {
         clearTimeout(timer);
-        throw new Error(mt('files.tooLarge'));
+      }
+    };
+    let downloaded = null;
+    for (let attempt = 1; !downloaded; attempt += 1) {
+      try {
+        downloaded = await fetchAudio();
+      } catch (error) {
+        const transient = !(error && error.permanent) && error.name !== 'AbortError';
+        if (!transient || attempt >= 3) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 500 * attempt));
       }
     }
-    clearTimeout(timer);
-    const buffer = Buffer.concat(chunks, total);
+    const { buffer, extension } = downloaded;
     if (buffer.length > LIMIT) throw new Error(mt('files.tooLarge'));
 
     let file = path.join(folder, stem + extension);
@@ -9590,6 +9608,7 @@ ipcMain.on('player-state', (_event, raw) => {
   playerState.live = Boolean(raw.live);
   playerState.volume = Math.min(1.5, Math.max(0, Number(raw.volume) || 0));
   playerState.muted = Boolean(raw.muted);
+  playerState.skin = /^[a-z]{2,12}$/.test(raw.skin) ? raw.skin : 'default';
   playerState.at = Date.now();
   playerState.lyric =
     raw.lyric && typeof raw.lyric === 'object'
@@ -11965,9 +11984,7 @@ function updateTray(force = false) {
 function createTray() {
   if (tray) return;
   try {
-    const icon = nativeImage
-      .createFromPath(path.join(ROOT, 'renderer', 'assets', 'icon.png'))
-      .resize({ width: 16, height: 16, quality: 'best' });
+    const icon = nativeImage.createFromPath(appIconPath()).resize({ width: 16, height: 16, quality: 'best' });
     tray = new Tray(icon);
     tray.on('click', () => showMainWindow());
     updateTray(true);
@@ -11978,6 +11995,42 @@ function createTray() {
 }
 
 ipcMain.handle('tray-get', () => ({ closeToTray: closeToTray() }));
+
+/* --- App icon extra (2.12): window, taskbar button, mini player, tray ---- *
+ * Only the files in renderer/assets/app-icons/ (renderer/core/cosmetics.js
+ * APP_ICONS); the renderer checks the lock. The pinned shortcut keeps the
+ * EXE icon – Windows reads that one from the file, not from the window. */
+const APP_ICON_IDS = ['default', 'dark', 'neon', 'pixel', 'frost', 'gold'];
+
+function appIconId() {
+  const id = readConfig().appIcon;
+  return APP_ICON_IDS.includes(id) ? id : 'default';
+}
+
+function appIconPath(id = appIconId()) {
+  if (id !== 'default') {
+    const file = path.join(ROOT, 'renderer', 'assets', 'app-icons', `${id}.png`);
+    if (fs.existsSync(file)) return file;
+  }
+  return path.join(ROOT, 'renderer', 'assets', 'icon.png');
+}
+
+function applyAppIcon(id) {
+  const file = appIconPath(id);
+  const image = nativeImage.createFromPath(file);
+  if (image.isEmpty()) return false;
+  [mainWindow, miniWindow].forEach((win) => {
+    if (win && !win.isDestroyed()) win.setIcon(image);
+  });
+  if (tray) tray.setImage(image.resize({ width: 16, height: 16, quality: 'best' }));
+  return true;
+}
+
+ipcMain.handle('app-icon-set', (_event, raw) => {
+  const id = APP_ICON_IDS.includes(raw) ? raw : 'default';
+  if (!isSmoke) writeConfig({ appIcon: id });
+  return { ok: applyAppIcon(id), id };
+});
 ipcMain.handle('tray-set', (_event, patch) => {
   const next = Boolean(patch && patch.closeToTray);
   writeConfig({ closeToTray: next });

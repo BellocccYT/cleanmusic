@@ -35,11 +35,63 @@
     { code: 'FV-FIRE-ICE', name: 'Feuer & Eis', nameEn: 'Fire & Ice', items: [{ kind: 'background', id: 'fv' }] },
   ];
 
+  // 2.12: giveaway packs. Their codes are random (GW-XXXX-XXXX-XXXX-XXXX)
+  // and only their salted SHA-256 hashes ship in core/gift-codes.js, so the
+  // source does not reveal a working code. The operator hands them out for
+  // free (streams, Discord giveaways) – never for money. Like the item codes
+  // above they are never part of the trial or the public supporter code.
+  const GIFT_PACKS = [
+    {
+      id: 'gold',
+      name: 'Gold-Paket',
+      nameEn: 'Gold pack',
+      items: [
+        { kind: 'playerSkin', id: 'gold' },
+        { kind: 'appIcon', id: 'gold' },
+        { kind: 'avatarFrame', id: 'gold' },
+        { kind: 'cardDesign', id: 'gold' },
+      ],
+    },
+    { id: 'diamond', name: 'Diamant-Rahmen', nameEn: 'Diamond frame', items: [{ kind: 'avatarFrame', id: 'diamond' }] },
+    // Opens every supporter extra for good, like the public code.
+    { id: 'vip', name: 'Alle Supporter-Extras', nameEn: 'All supporter extras', items: [], unlockAll: true },
+  ];
+  const GIFT_SALT = 'cleanmusic-gift-v1:';
+  const GIFT_PREFIX = 'GW';
+  const GIFT_LENGTH = 16;
+  const GIFT_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'; // Crockford Base32
+
+  // 2.12: seasonal extras are free for everybody while their season runs
+  // (local date, both days included) and an ordinary extra afterwards.
+  const SEASONS = [
+    {
+      id: 'winter',
+      name: 'Winter',
+      nameEn: 'Winter',
+      from: [12, 1],
+      to: [1, 6],
+      items: [
+        { kind: 'theme', id: 'frost' },
+        { kind: 'background', id: 'snow' },
+        { kind: 'lyricsEffect', id: 'snowglobe' },
+        { kind: 'vizStyle', id: 'crystal' },
+        { kind: 'appIcon', id: 'frost' },
+        { kind: 'avatarFrame', id: 'frost' },
+        { kind: 'cardDesign', id: 'frost' },
+      ],
+    },
+  ];
+
   const LOCKED = {
-    theme: ['synthwave', 'ozean', 'sonnenuntergang', 'terminal', 'gold', 'kirschbluete'],
-    background: ['lava', 'waves', 'synthwave', 'nebula', 'rain', 'custom', 'fv'],
-    lyricsEffect: ['neon', 'wave', 'typer', 'zoom', 'lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs'],
-    vizStyle: ['mirror', 'particles'],
+    theme: ['synthwave', 'ozean', 'sonnenuntergang', 'terminal', 'gold', 'kirschbluete', 'frost'],
+    background: ['lava', 'waves', 'synthwave', 'nebula', 'rain', 'custom', 'fv', 'snow'],
+    lyricsEffect: ['neon', 'wave', 'typer', 'zoom', 'lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs', 'snowglobe'],
+    vizStyle: ['mirror', 'particles', 'spiral', 'pixel', 'ring', 'starfield', 'crystal'],
+    // 2.12: player skins, app icons, avatar frames and share-card designs.
+    playerSkin: ['glass', 'cassette', 'radio', 'gold'],
+    appIcon: ['neon', 'pixel', 'frost', 'gold'],
+    avatarFrame: ['neon', 'rainbow', 'frost', 'gold', 'diamond'],
+    cardDesign: ['neon', 'paper', 'frost', 'gold'],
   };
 
   // Free defaults (the app's own standards) a running trial falls back to.
@@ -49,13 +101,19 @@
     background: 'none',
     lyricsEffect: 'pop',
     vizStyle: 'radial',
+    playerSkin: 'default',
+    appIcon: 'default',
+    avatarFrame: 'none',
+    cardDesign: 'theme',
   };
+
+  const MAX_ITEMS = 64;
 
   // Ko-fi hint: after 10 hours of listening, at most once in 30 days.
   const HINT_SECS = 10 * 60 * 60;
   const HINT_GAP_MS = 30 * DAY;
 
-  const HOWS = ['code', 'free', 'legacy'];
+  const HOWS = ['code', 'free', 'legacy', 'gift'];
 
   function normalize(value) {
     return String(value || '')
@@ -91,7 +149,8 @@
   // Is this extra open only through its own code (never the trial, never the
   // public supporter code)?
   function itemOnly(kind, id) {
-    return ITEM_CODES.some((entry) => entry.items.some((item) => item.kind === kind && item.id === String(id)));
+    const match = (item) => item.kind === kind && item.id === String(id);
+    return ITEM_CODES.some((entry) => entry.items.some(match)) || GIFT_PACKS.some((pack) => pack.items.some(match));
   }
 
   // The matching entry for a typed code, or null.
@@ -120,7 +179,163 @@
       const key = itemKey(item.kind, item.id);
       if (!keys.includes(key)) keys.push(key);
     });
-    return Object.assign({}, base, { items: keys.slice(0, 32) });
+    return Object.assign({}, base, { items: keys.slice(0, MAX_ITEMS) });
+  }
+
+  /* --- giveaway codes (2.12) ------------------------------------------ */
+
+  // The 16 code characters (without GW and dashes), typos forgiven like
+  // Crockford Base32 does (O → 0, I/L → 1, U → V); '' when it is no gift code.
+  function giftKey(value) {
+    let text = String(value || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (text.length === GIFT_LENGTH + GIFT_PREFIX.length && text.startsWith(GIFT_PREFIX)) text = text.slice(GIFT_PREFIX.length);
+    text = text.replace(/O/g, '0').replace(/[IL]/g, '1').replace(/U/g, 'V');
+    if (text.length !== GIFT_LENGTH) return '';
+    return [...text].every((char) => GIFT_ALPHABET.includes(char)) ? text : '';
+  }
+
+  // GW-XXXX-XXXX-XXXX-XXXX for display and for the code tool.
+  function formatGift(key) {
+    const clean = giftKey(key);
+    return clean ? `${GIFT_PREFIX}-${clean.match(/.{4}/g).join('-')}` : '';
+  }
+
+  // The text whose SHA-256 (hex, first 32 characters) is listed in gift-codes.js.
+  function giftMessage(key) {
+    return GIFT_SALT + key;
+  }
+
+  function giftPack(id) {
+    return GIFT_PACKS.find((pack) => pack.id === id) || null;
+  }
+
+  // A small SHA-256 (UTF-8 in, hex out) so a code is checked the same way
+  // everywhere – desktop, web, Android and the tests – without crypto.subtle.
+  const SHA_K = [];
+  const SHA_H = [];
+  (function shaConstants() {
+    let found = 0;
+    for (let candidate = 2; found < 64; candidate += 1) {
+      let prime = true;
+      for (let divisor = 2; divisor * divisor <= candidate; divisor += 1) {
+        if (candidate % divisor === 0) {
+          prime = false;
+          break;
+        }
+      }
+      if (!prime) continue;
+      if (found < 8) SHA_H[found] = (Math.pow(candidate, 1 / 2) * 4294967296) | 0;
+      SHA_K[found] = (Math.pow(candidate, 1 / 3) * 4294967296) | 0;
+      found += 1;
+    }
+  })();
+
+  function ror(value, bits) {
+    return (value >>> bits) | (value << (32 - bits));
+  }
+
+  function utf8Bytes(text) {
+    if (typeof TextEncoder === 'function') return Array.from(new TextEncoder().encode(text));
+    const binary = unescape(encodeURIComponent(text));
+    return Array.from(binary, (char) => char.charCodeAt(0));
+  }
+
+  function sha256Hex(message) {
+    const bytes = utf8Bytes(String(message));
+    const bitLength = bytes.length * 8;
+    bytes.push(0x80);
+    while (bytes.length % 64 !== 56) bytes.push(0);
+    const high = Math.floor(bitLength / 4294967296);
+    for (let shift = 24; shift >= 0; shift -= 8) bytes.push((high >>> shift) & 255);
+    for (let shift = 24; shift >= 0; shift -= 8) bytes.push((bitLength >>> shift) & 255);
+    const hash = SHA_H.slice();
+    const w = new Array(64);
+    for (let offset = 0; offset < bytes.length; offset += 64) {
+      for (let i = 0; i < 16; i += 1) {
+        const j = offset + i * 4;
+        w[i] = (bytes[j] << 24) | (bytes[j + 1] << 16) | (bytes[j + 2] << 8) | bytes[j + 3];
+      }
+      for (let i = 16; i < 64; i += 1) {
+        const x = w[i - 15];
+        const y = w[i - 2];
+        const s0 = ror(x, 7) ^ ror(x, 18) ^ (x >>> 3);
+        const s1 = ror(y, 17) ^ ror(y, 19) ^ (y >>> 10);
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+      }
+      let [a, b, c, d, e, f, g, h] = hash;
+      for (let i = 0; i < 64; i += 1) {
+        const t1 = (h + (ror(e, 6) ^ ror(e, 11) ^ ror(e, 25)) + ((e & f) ^ (~e & g)) + SHA_K[i] + w[i]) | 0;
+        const t2 = ((ror(a, 2) ^ ror(a, 13) ^ ror(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+        h = g;
+        g = f;
+        f = e;
+        e = (d + t1) | 0;
+        d = c;
+        c = b;
+        b = a;
+        a = (t1 + t2) | 0;
+      }
+      [a, b, c, d, e, f, g, h].forEach((value, index) => {
+        hash[index] = (hash[index] + value) | 0;
+      });
+    }
+    return hash.map((value) => (value >>> 0).toString(16).padStart(8, '0')).join('');
+  }
+
+  // First 32 hex characters of SHA-256(GIFT_SALT + key) – the form in gift-codes.js.
+  function giftHash(key) {
+    return sha256Hex(giftMessage(key)).slice(0, 32);
+  }
+
+  // The pack a typed code opens (typos forgiven), or null.
+  function giftFind(value, table) {
+    const key = giftKey(value);
+    return key ? giftLookup(giftHash(key), table) : null;
+  }
+
+  // The pack for a hashed code, or null. `table` = window.CM_GIFT_CODES.
+  function giftLookup(hashHex, table) {
+    const codes = table && table.codes && typeof table.codes === 'object' ? table.codes : {};
+    const id = codes[String(hashHex || '').slice(0, 32).toLowerCase()];
+    return typeof id === 'string' ? giftPack(id) : null;
+  }
+
+  function packOwned(state, pack) {
+    if (!pack) return false;
+    if (pack.unlockAll && !(state && state.unlocked)) return false;
+    return pack.items.every((item) => hasItem(state, item.kind, item.id));
+  }
+
+  // New state with the pack's items (and, for the VIP pack, everything open).
+  function grantPack(state, pack, now) {
+    if (!pack) return null;
+    let base = clean(state) || fresh(now);
+    if (pack.unlockAll && !base.unlocked) base = unlock('gift', now, base);
+    const keys = unlockedItems(base);
+    pack.items.forEach((item) => {
+      const key = itemKey(item.kind, item.id);
+      if (!keys.includes(key)) keys.push(key);
+    });
+    return Object.assign({}, base, { items: keys.slice(0, MAX_ITEMS) });
+  }
+
+  /* --- seasonal extras (2.12) ----------------------------------------- */
+
+  function seasonOf(kind, id) {
+    return SEASONS.find((season) => season.items.some((item) => item.kind === kind && item.id === String(id))) || null;
+  }
+
+  function seasonRuns(season, now) {
+    if (!season) return false;
+    const date = new Date(at(now));
+    const day = (date.getMonth() + 1) * 100 + date.getDate();
+    const from = season.from[0] * 100 + season.from[1];
+    const to = season.to[0] * 100 + season.to[1];
+    return from <= to ? day >= from && day <= to : day >= from || day <= to;
+  }
+
+  function inSeason(kind, id, now) {
+    return seasonRuns(seasonOf(kind, id), now);
   }
 
   // Open exactly one ordinary extra (the achievement key path). Item-only
@@ -131,7 +346,7 @@
     const keys = unlockedItems(base);
     const key = itemKey(kind, id);
     if (!keys.includes(key)) keys.push(key);
-    return Object.assign({}, base, { items: keys.slice(0, 32) });
+    return Object.assign({}, base, { items: keys.slice(0, MAX_ITEMS) });
   }
 
   // True while a trial runs (only for profiles that are not unlocked).
@@ -150,6 +365,7 @@
     // An extra can also be opened on its own – achievements hand out single
     // keys. `items` already survives the trial reset and backups.
     if (hasItem(state, kind, id)) return false;
+    if (inSeason(kind, id, now)) return false;
     if (state && state.unlocked) return false;
     if (inTrial(state, now)) return false;
     return isExtra(kind, id);
@@ -168,7 +384,7 @@
       trialUntil: stamp(stored.trialUntil),
       trialReset: stored.trialReset === true,
       trialNotice: stored.trialNotice === true,
-      items: unlockedItems(stored).slice(0, 32),
+      items: unlockedItems(stored).slice(0, MAX_ITEMS),
     };
   }
 
@@ -198,7 +414,7 @@
       trialUntil: 0,
       trialReset: false,
       trialNotice: false,
-      items: unlockedItems(base).slice(0, 32),
+      items: unlockedItems(base).slice(0, MAX_ITEMS),
     });
   }
 
@@ -214,6 +430,18 @@
     const current = settings && typeof settings === 'object' ? settings : {};
     Object.keys(FREE_DEFAULTS).forEach((key) => {
       if (isExtra(key, current[key]) && !hasItem(state, key, current[key])) patch[key] = FREE_DEFAULTS[key];
+    });
+    return patch;
+  }
+
+  // A season ended: active seasonal extras that are locked again fall back to
+  // their free default (only on profiles without the code or a trial).
+  function seasonPlan(settings, state, now) {
+    const patch = {};
+    const current = settings && typeof settings === 'object' ? settings : {};
+    Object.keys(FREE_DEFAULTS).forEach((key) => {
+      const value = current[key];
+      if (seasonOf(key, value) && isLocked(key, value, state, now)) patch[key] = FREE_DEFAULTS[key];
     });
     return patch;
   }
@@ -258,6 +486,12 @@
     CODE,
     CODES,
     ITEM_CODES,
+    GIFT_PACKS,
+    GIFT_SALT,
+    GIFT_PREFIX,
+    GIFT_ALPHABET,
+    SEASONS,
+    MAX_ITEMS,
     LOCKED,
     FREE_DEFAULTS,
     TRIAL_DAYS,
@@ -274,6 +508,20 @@
     hasItem,
     grant,
     grantExtra,
+    giftKey,
+    formatGift,
+    giftMessage,
+    giftPack,
+    sha256Hex,
+    giftHash,
+    giftFind,
+    giftLookup,
+    packOwned,
+    grantPack,
+    seasonOf,
+    seasonRuns,
+    inSeason,
+    seasonPlan,
     isLocked,
     inTrial,
     trialDaysLeft,

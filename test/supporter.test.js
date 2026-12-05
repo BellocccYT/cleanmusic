@@ -57,7 +57,7 @@ check('only listed extras are locked, and only while locked', () => {
   assert.equal(S.isLocked('vizStyle', 'off', locked), false);
   assert.equal(S.isLocked('unknown', 'x', locked), false);
   assert.equal(S.isLocked('theme', 'synthwave', { unlocked: true }), false);
-  assert.equal(S.lockedCount(), 46);
+  assert.equal(S.lockedCount(), 71);
 });
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -117,7 +117,16 @@ check('an expired trial resets active extras to the free defaults once', () => {
   assert.equal(S.trialExpired(trialState(NOW + DAY), NOW), false);
   assert.equal(S.trialExpired(open('legacy', 1), NOW), false);
   assert.equal(S.trialExpired(trialState(0), NOW), false);
-  assert.deepEqual(plain(S.FREE_DEFAULTS), { theme: 'nacht', background: 'none', lyricsEffect: 'pop', vizStyle: 'radial' });
+  assert.deepEqual(plain(S.FREE_DEFAULTS), {
+    theme: 'nacht',
+    background: 'none',
+    lyricsEffect: 'pop',
+    vizStyle: 'radial',
+    playerSkin: 'default',
+    appIcon: 'default',
+    avatarFrame: 'none',
+    cardDesign: 'theme',
+  });
   assert.deepEqual(
     plain(S.resetPlan({ theme: 'synthwave', background: 'custom', lyricsEffect: 'neon', vizStyle: 'mirror', volume: 1 })),
     { theme: 'nacht', background: 'none', lyricsEffect: 'pop', vizStyle: 'radial' }
@@ -199,6 +208,113 @@ check('the Ko-fi hint needs 10 hours, at most once in 30 days, and can be switch
   assert.deepEqual(plain(shown), { at: NOW, off: false });
   assert.equal(S.hintDue(shown, hours(50), NOW + DAY), false);
   assert.deepEqual(plain(S.hintOff(shown)), { at: NOW, off: true });
+});
+
+/* --- 2.12: cosmetic extras, giveaway codes, seasons ---------------------- */
+
+const SUMMER = new Date(2026, 6, 1, 12).getTime();
+
+check('2.12: new extras are locked outside the trial, free ones stay free', () => {
+  const locked = trialState(0);
+  const extras = [
+    ['vizStyle', 'spiral'], ['vizStyle', 'pixel'], ['vizStyle', 'ring'], ['vizStyle', 'starfield'],
+    ['playerSkin', 'glass'], ['playerSkin', 'cassette'], ['playerSkin', 'radio'],
+    ['appIcon', 'neon'], ['appIcon', 'pixel'], ['avatarFrame', 'neon'], ['avatarFrame', 'rainbow'],
+    ['cardDesign', 'neon'], ['cardDesign', 'paper'],
+  ];
+  for (const [kind, id] of extras) {
+    assert.equal(S.isLocked(kind, id, locked, SUMMER), true, `${kind}:${id}`);
+    assert.equal(S.isLocked(kind, id, open('code', 1), SUMMER), false);
+    assert.equal(S.isLocked(kind, id, trialState(SUMMER + DAY), SUMMER), false);
+  }
+  const free = [['playerSkin', 'default'], ['playerSkin', 'minimal'], ['appIcon', 'default'], ['appIcon', 'dark'], ['avatarFrame', 'none'], ['avatarFrame', 'ring'], ['cardDesign', 'theme']];
+  for (const [kind, id] of free) assert.equal(S.isLocked(kind, id, locked, SUMMER), false, `${kind}:${id}`);
+  // Gold and diamond only come from a giveaway code – never the public code or the trial.
+  for (const [kind, id] of [['playerSkin', 'gold'], ['appIcon', 'gold'], ['avatarFrame', 'gold'], ['cardDesign', 'gold'], ['avatarFrame', 'diamond']]) {
+    assert.equal(S.itemOnly(kind, id), true);
+    assert.equal(S.isLocked(kind, id, open('code', 1), SUMMER), true);
+    assert.equal(S.isLocked(kind, id, trialState(SUMMER + DAY), SUMMER), true);
+  }
+});
+
+check('2.12: giveaway codes forgive typos and match the shipped hash table', () => {
+  const crypto = require('node:crypto');
+  const key = '0123456789ABCDEF';
+  assert.equal(S.giftKey('gw-0123-4567-89ab-cdef'), key);
+  assert.equal(S.giftKey('GW 0123 4567 89AB CDEF'), key);
+  assert.equal(S.giftKey('o123456789abcdef'), key, 'O counts as 0');
+  assert.equal(S.giftKey('GW-0123-4567-89AB-CDE'), '');
+  assert.equal(S.giftKey('DANKE-CLEANMUSIC'), '');
+  assert.equal(S.formatGift(key), 'GW-0123-4567-89AB-CDEF');
+  for (const text of ['', 'abc', 'äöü €😀', 'x'.repeat(130), S.giftMessage(key)]) {
+    assert.equal(S.sha256Hex(text), crypto.createHash('sha256').update(text, 'utf8').digest('hex'), JSON.stringify(text.slice(0, 12)));
+  }
+  assert.equal(S.giftHash(key).length, 32);
+  const table = { version: 1, codes: { [S.giftHash(key)]: 'gold' } };
+  assert.equal(S.giftFind('gw-0123-4567-89ab-cdef', table).id, 'gold');
+  assert.equal(S.giftFind('GW-0123-4567-89AB-CDEE', table), null);
+  assert.equal(S.giftFind(key, { codes: { [S.giftHash(key)]: 'unknown' } }), null);
+  assert.equal(S.giftFind(key, null), null);
+  assert.equal(S.checkCode('GW-0123-4567-89AB-CDEF'), false);
+  assert.ok(!S.itemCode('GW-0123-4567-89AB-CDEF'));
+  // The shipped table holds hashes of known packs only – never a plain code.
+  const shipped = { window: {} };
+  const tableFile = path.join(__dirname, '..', 'renderer', 'core', 'gift-codes.js');
+  vm.runInNewContext(fs.readFileSync(tableFile, 'utf8'), shipped, { filename: tableFile });
+  const codes = shipped.window.CM_GIFT_CODES.codes;
+  assert.ok(Object.keys(codes).length > 0);
+  for (const [hash, pack] of Object.entries(codes)) {
+    assert.match(hash, /^[0-9a-f]{32}$/);
+    assert.ok(S.giftPack(pack), pack);
+  }
+  assert.doesNotMatch(fs.readFileSync(tableFile, 'utf8'), /GW-[0-9A-Z]{4}-/);
+});
+
+check('2.12: gift packs grant their items, the VIP pack opens every supporter extra', () => {
+  const base = trialState(0);
+  const gold = S.giftPack('gold');
+  assert.equal(S.packOwned(base, gold), false);
+  const after = S.grantPack(base, gold, SUMMER);
+  assert.equal(S.packOwned(after, gold), true);
+  assert.equal(after.unlocked, false);
+  assert.equal(S.isLocked('playerSkin', 'gold', after, SUMMER), false);
+  assert.equal(S.isLocked('cardDesign', 'gold', after, SUMMER), false);
+  assert.equal(S.isLocked('avatarFrame', 'diamond', after, SUMMER), true);
+  assert.equal(S.isLocked('playerSkin', 'glass', after, SUMMER), true);
+  assert.deepEqual(plain(S.grantPack(after, gold, SUMMER).items), plain(after.items), 'twice = once');
+  // Granted items survive the trial reset; others fall back.
+  assert.deepEqual(plain(S.resetPlan({ playerSkin: 'gold', avatarFrame: 'diamond' }, after)), { avatarFrame: 'none' });
+  const vip = S.grantPack(base, S.giftPack('vip'), SUMMER);
+  assert.equal(vip.unlocked, true);
+  assert.equal(vip.how, 'gift');
+  assert.equal(S.packOwned(vip, S.giftPack('vip')), true);
+  assert.equal(S.isLocked('lyricsEffect', 'neon', vip, SUMMER), false);
+  assert.equal(S.isLocked('playerSkin', 'gold', vip, SUMMER), true, 'VIP is not the gold pack');
+  assert.equal(S.initial(vip, false, SUMMER).how, 'gift', 'the state survives a restart');
+});
+
+check('2.12: winter extras are free in their season only, then reset once', () => {
+  const locked = trialState(0);
+  const dec1 = new Date(2026, 11, 1, 0, 30).getTime();
+  const jan6 = new Date(2027, 0, 6, 23, 30).getTime();
+  const jan7 = new Date(2027, 0, 7, 0, 30).getTime();
+  const nov30 = new Date(2026, 10, 30, 23, 30).getTime();
+  const winter = [['theme', 'frost'], ['background', 'snow'], ['lyricsEffect', 'snowglobe'], ['vizStyle', 'crystal'], ['appIcon', 'frost'], ['avatarFrame', 'frost'], ['cardDesign', 'frost']];
+  for (const [kind, id] of winter) {
+    assert.ok(S.seasonOf(kind, id), `${kind}:${id}`);
+    assert.equal(S.isLocked(kind, id, locked, dec1), false);
+    assert.equal(S.isLocked(kind, id, locked, jan6), false);
+    assert.equal(S.isLocked(kind, id, locked, jan7), true);
+    assert.equal(S.isLocked(kind, id, locked, nov30), true);
+    assert.equal(S.isLocked(kind, id, open('code', 1), jan7), false);
+  }
+  assert.equal(S.inSeason('vizStyle', 'spiral', dec1), false);
+  const settings = { theme: 'frost', background: 'snow', vizStyle: 'crystal', lyricsEffect: 'pop', avatarFrame: 'frost' };
+  assert.deepEqual(plain(S.seasonPlan(settings, locked, dec1)), {});
+  assert.deepEqual(plain(S.seasonPlan(settings, locked, jan7)), { theme: 'nacht', background: 'none', vizStyle: 'radial', avatarFrame: 'none' });
+  assert.deepEqual(plain(S.seasonPlan(settings, open('code', 1), jan7)), {});
+  assert.deepEqual(plain(S.seasonPlan(settings, trialState(jan7 + DAY), jan7)), {});
+  assert.deepEqual(plain(S.seasonPlan({ theme: 'synthwave' }, locked, jan7)), {}, 'ordinary extras are not the season reset');
 });
 
 console.log(`\n${checks} passed, 0 failed`);

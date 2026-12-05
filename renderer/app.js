@@ -381,7 +381,6 @@
     nowMode: null,
     nowLabel: null,
     retry: null,
-    favFilter: 'all',
     favQuery: '',      // search inside favourites (not stored)
     favSort: 'custom', // custom | added | title | artist – view only
     historyQuery: '', // search inside the listening history (not stored)
@@ -800,6 +799,7 @@
     renderLibraryNav();
     syncFavButtons();
     renderFavorites();
+    renderRadioFavs();
     if (state.currentPlaylist) renderPlaylist();
     invalidateMixes();
     renderHomeMixes();
@@ -817,13 +817,13 @@
     if (CMCollection.isFavorite(state.collection.favorites, entry.id)) {
       const result = CMCollection.without(state.collection.favorites, entry.id);
       state.collection.favorites = result.list;
-      toast(t('fav.removed', { title: entry.title }));
+      toast(t(entry.kind === 'radio' ? 'radio.favRemoved' : 'fav.removed', { title: entry.title }));
     } else {
       state.collection.favorites = CMCollection.prepend(
         state.collection.favorites,
         storable(Object.assign({}, entry, { addedAt: 0 }))
       );
-      toast(t('fav.added', { title: entry.title }));
+      toast(t(entry.kind === 'radio' ? 'radio.favAdded' : 'fav.added', { title: entry.title }));
     }
 
     onCollectionChanged({ favorites: true });
@@ -1628,11 +1628,19 @@
    * Lists – every rendered row points to (list key, index)
    * ---------------------------------------------------------------- */
 
+  // 2.12: radio stations have their own favourites list (Radio → "Meine Sender").
+  // They stay in the same stored array, so backups, TV Lite, the remote and
+  // plugins keep working unchanged – only the views split them.
+  function songFavorites() {
+    return state.collection.favorites.filter((entry) => entry.kind !== 'radio');
+  }
+
+  function radioFavorites() {
+    return state.collection.favorites.filter((entry) => entry.kind === 'radio');
+  }
+
   function favBase() {
-    const all = state.collection.favorites;
-    if (state.favFilter === 'radio') return all.filter((entry) => entry.kind === 'radio');
-    if (state.favFilter === 'tracks') return all.filter((entry) => entry.kind !== 'radio');
-    return all;
+    return songFavorites();
   }
 
   function filteredFavorites() {
@@ -1779,6 +1787,7 @@
       case 'resume': return resumeEntries();
       case 'downloads': return visibleDownloads();
       case 'radio': return state.radio.entries;
+      case 'radiofav': return radioFavorites();
       case 'releases': return state.releases.tracks;
       case 'pcharts': return state.pluginCharts.items;
       case 'rediscover': return rediscoverEntries();
@@ -3323,7 +3332,7 @@
 
   function renderLibraryNav() {
     const count = $('#fav-count');
-    if (count) count.textContent = state.collection.favorites.length || '';
+    if (count) count.textContent = songFavorites().length || '';
     const laterCount = $('#later-count');
     if (laterCount) laterCount.textContent = state.later.length || '';
 
@@ -3397,7 +3406,7 @@
         state.settings.systemBrowser ? t('status.systemBrowser') : t('status.embedded')
       }</span>`,
       `<span class="status-chip"><i></i>${t('status.localTracks', { count: state.library.tracks.length })}</span>`,
-      `<span class="status-chip"><i></i>${t('status.favorites', { count: state.collection.favorites.length })}</span>`,
+      `<span class="status-chip"><i></i>${t('status.favorites', { count: songFavorites().length })}</span>`,
     ];
 
     readyPlugins().forEach((plugin) => {
@@ -5075,29 +5084,18 @@
     const host = $('#view-favorites');
     if (!host) return;
 
-    const all = state.collection.favorites;
-    const radioCount = all.filter((entry) => entry.kind === 'radio').length;
-    const trackCount = all.length - radioCount;
-    if ((state.favFilter === 'radio' && !radioCount) || (state.favFilter === 'tracks' && !trackCount)) {
-      state.favFilter = 'all';
-    }
+    const songs = songFavorites();
+    const radioCount = state.collection.favorites.length - songs.length;
     const list = filteredFavorites();
 
-    const filters =
-      trackCount && radioCount
-        ? `<div class="radio-tags">
-            ${[
-              ['all', t('fav.filterAll', { count: all.length })],
-              ['tracks', t('fav.filterTracks', { count: trackCount })],
-              ['radio', t('fav.filterRadio', { count: radioCount })],
-            ]
-              .map(
-                ([value, label]) =>
-                  `<button class="radio-tag ${state.favFilter === value ? 'active' : ''}" data-fav-filter="${value}">${label}</button>`
-              )
-              .join('')}
-          </div>`
-        : '';
+    // Radio stations live under Radio → "Meine Sender"; point there when there are any.
+    const radioHint = radioCount
+      ? `<button class="fav-radio-hint" data-fav-action="radio-favs">
+           <span class="fav-radio-hint-ic">${ICONS.radio}</span>
+           <span>${esc(t('fav.radioHint', { count: radioCount }))}</span>
+           <span class="fav-radio-hint-go" aria-hidden="true">›</span>
+         </button>`
+      : '';
 
     host.innerHTML = `
       <div class="page">
@@ -5105,11 +5103,7 @@
           <div>
             <div class="eyebrow">${t('nav.groupLibrary')}</div>
             <h2>${t('nav.favorites')}</h2>
-            <p>${
-              all.length
-                ? t('fav.summary', { tracks: trackCount, radio: radioCount })
-                : t('fav.intro')
-            }</p>
+            <p>${songs.length ? t('fav.summary', { tracks: songs.length }) : t('fav.intro')}</p>
           </div>
           <div class="page-actions">
             <button class="btn ghost small" data-fav-action="spotify-import">${t('nav.importPlaylist')}</button>
@@ -5123,7 +5117,7 @@
           </div>
         </div>
 
-        ${filters}
+        ${radioHint}
 
         ${
           favBase().length > 1
@@ -5746,6 +5740,8 @@
           </div>
         </div>
 
+        <section id="radio-favs" class="radio-favs" aria-labelledby="radio-favs-title"></section>
+
         <div class="radio-tags" id="radio-tags">
           <button class="radio-tag active" data-radio-tag="">Top</button>
           ${tags}
@@ -5754,6 +5750,7 @@
         <div id="radio-grid" class="radio-grid"></div>
       </div>`;
 
+    renderRadioFavs();
     renderRadioGrid();
   }
 
@@ -5839,14 +5836,16 @@
       return;
     }
 
-    host.innerHTML = radio.entries
-      .map((entry, index) => {
-        const playing = isPlayingId(entry.id);
+    host.innerHTML = radio.entries.map((entry, index) => radioCard(entry, index, 'radio')).join('');
+    dropBrokenRadioLogos(host);
+  }
 
-        return `
+  function radioCard(entry, index, list) {
+    const playing = isPlayingId(entry.id);
+    return `
           <article
             class="radio-card ${playing ? 'playing' : ''}"
-            data-list="radio" data-index="${index}" data-track-id="${esc(entry.id)}"
+            data-list="${list}" data-index="${index}" data-track-id="${esc(entry.id)}"
             draggable="true"
             title="${esc(entry.title)}"
           >
@@ -5863,12 +5862,30 @@
             <div class="radio-name">${esc(entry.title)}</div>
             <div class="radio-meta">${esc(entry.meta || '')}</div>
           </article>`;
-      })
-      .join('');
+  }
 
+  function dropBrokenRadioLogos(host) {
     host.querySelectorAll('.radio-logo img').forEach((image) => {
       image.addEventListener('error', () => image.remove(), { once: true });
     });
+  }
+
+  // 2.12: the separate favourites list for radio stations (see songFavorites).
+  function renderRadioFavs() {
+    const host = $('#radio-favs');
+    if (!host) return;
+    const list = radioFavorites();
+    host.innerHTML = `
+      <div class="radio-favs-head">
+        <h3 id="radio-favs-title"><span class="radio-favs-heart" aria-hidden="true">♥</span> ${t('radio.favTitle')}</h3>
+        ${list.length ? `<span class="radio-favs-count">${list.length}</span>` : ''}
+      </div>
+      ${
+        list.length
+          ? `<div class="radio-grid radio-favs-grid">${list.map((entry, index) => radioCard(entry, index, 'radiofav')).join('')}</div>`
+          : `<p class="muted small radio-favs-empty">${t('radio.favEmpty')}</p>`
+      }`;
+    dropBrokenRadioLogos(host);
   }
 
   /* ---------------------------------------------------------------- *
@@ -8770,7 +8787,7 @@
     if (kind === 'albumview' || kind === 'album') {
       return item.album ? t('why.fromAlbum', { name: item.album }) : t('why.album');
     }
-    if (kind === 'radio') return t('why.radio');
+    if (kind === 'radio' || kind === 'radiofav') return t('why.radio');
     if (kind === 'creator') return t('why.creator');
     if (kind === 'local') return t('why.local');
     if (kind === 'queue') return t('why.queue');
@@ -9433,6 +9450,13 @@
    * ---------------------------------------------------------------- */
 
   const WHATS_NEW = {
+    '2.12.0': [
+      'Winter-Paket: das Theme „Frost“, der Live-Hintergrund „Schneefall“, der Songtext-Stil „Schneekugel“ (eine Glaskugel mit Schneegestöber, Hügel und Bäumen – der Songtext schwebt davor), der Visualizer „Eiskristalle“ sowie App-Symbol, Profil-Rahmen und Teilen-Karte „Frost“. Bis zum 6. Januar für alle kostenlos (❄ am Extra), danach ein normales Supporter-Extra – wer es dann noch aktiv hat, landet einmal automatisch wieder beim Standard.',
+      'Vier neue Visualizer-Stile: Spirale, Pixel-EQ, Wellenring und Sternenfeld – in Einstellungen → Darstellung und im Vollbild-Player.',
+      'Neue Extras unter Einstellungen → Darstellung → „Extras“: Player-Skins (Minimal, Glas, Kassette, Retro-Radio – auch im Mini-Player), App-Symbole für Fenster, Taskleiste und Infobereich (Dunkel, Neon, Pixel, Frost), Profil-Rahmen um deinen Avatar (Ring, Neon, Regenbogen, Frost) und Designs für die Teilen-Bilder aus Rückblick und „Dein Jahr 2026“ (Neon, Papier, Frost). Minimal, Dunkel und Ring sind frei, der Rest gehört zu den Supporter-Extras (7 Tage Probezeit, kostenloser Code auf Ko-fi und im Discord).',
+      'Gewinnspiel-Codes: Unter Einstellungen → System → „Code einlösen“ lassen sich Codes der Form GW-XXXX-XXXX-XXXX-XXXX einlösen, die es bei Gewinnspielen gibt – z. B. das Gold-Paket (Player-Skin, App-Symbol, Profil-Rahmen und Teilen-Karte in Gold), den Diamant-Rahmen oder alle Supporter-Extras auf einmal. Gewinne werden mit Fanfare gefeiert und bleiben dauerhaft freigeschaltet. Gewinnspiel-Codes sind immer kostenlos und werden nie verkauft.',
+      'Radiosender haben jetzt ihre eigene Favoriten-Liste: Ein ♥ an einem Sender landet unter Radio → „Meine Sender“ (ganz oben, mit einem Klick live), die Favoriten in der Bibliothek zeigen nur noch Songs. Bereits favorisierte Sender ziehen automatisch mit um – es geht nichts verloren, und Backups bleiben gleich.',
+    ],
     '2.11.0': [
       'Optionale Erfolge: 112 Meilensteine fürs Hören, Sammeln, Entdecken und Machen – vom ersten Titel über 5.000 Titel und 1.000 Stunden bis zu allen 27 Motion-Stilen und allen Extras. Jeder Erfolg gibt Punkte; alle 10 Punkte gibt es einen Schlüssel. Damit lassen sich ausschließlich **neue Profil-Abzeichen** freischalten (12 Stück, vom „Anfang“ bis „Marathon“) – alle bestehenden Funktionen, Themes, Hintergründe, Effekte und Extras bleiben unverändert frei nutzbar. Die Erfolge sind standardmäßig aktiv, lassen sich jederzeit abschalten, Fortschritt bleibt lokal und reist im Backup mit. Erreichte Erfolge erscheinen als große Einblendung mit kurzer Fanfare (Ton in der Ansicht abschaltbar). Zu finden unter Bibliothek → Erfolge und als Karte auf der Startseite.',
       'Titel beim Playlist-Import abwählen: Nach dem Laden einer Spotify-/YouTube-Playlist oder CSV/JSON-Datei zeigt CleanMusic die Titelliste mit Suchfeld, Zähler und „Alle/Keine“ – nicht gewünschte Songs fliegen schon vor dem Abgleich raus. Gilt auch für geteilte Playlists und YouTube-Plugin-Listen; die Reihenfolge bleibt erhalten.',
@@ -9782,6 +9806,13 @@
   // part of the app (2.0.0). Older entries fall back to German – they describe
   // versions that only ever existed in German.
   const WHATS_NEW_EN = {
+    '2.12.0': [
+      'Winter pack: the “Frost” theme, the “Snowfall” live background, the “Snow globe” lyric style (a glass globe with swirling snow, a hill and trees – the lyrics float in front), the “Ice crystals” visualizer and the “Frost” app icon, profile frame and share card. Free for everyone until 6 January (❄ on the extra), afterwards a normal supporter extra – if you still have it active then, CleanMusic switches back to the default once.',
+      'Four new visualizer styles: Spiral, Pixel EQ, Wave ring and Starfield – in Settings → Appearance and in the fullscreen player.',
+      'New extras under Settings → Appearance → “Extras”: player skins (Minimal, Glass, Cassette, Retro radio – also in the mini player), app icons for the window, taskbar and tray (Dark, Neon, Pixel, Frost), profile frames around your avatar (Ring, Neon, Rainbow, Frost) and designs for the share images from the review and “Your 2026” (Neon, Paper, Frost). Minimal, Dark and Ring are free, the rest belongs to the supporter extras (7-day trial, free code on Ko-fi and in the Discord).',
+      'Giveaway codes: under Settings → System → “Redeem a code” you can redeem codes like GW-XXXX-XXXX-XXXX-XXXX from giveaways – e.g. the Gold pack (player skin, app icon, profile frame and share card in gold), the Diamond frame or all supporter extras at once. Wins are celebrated with a fanfare and stay unlocked for good. Giveaway codes are always free and never sold.',
+      'Radio stations now have their own favorites list: a ♥ on a station lands under Radio → “My stations” (right at the top, live with one click), while the favorites in your library show songs only. Stations you already liked move over automatically – nothing gets lost, and backups stay the same.',
+    ],
     '2.11.0': [
       'Optional achievements: 112 milestones for listening, collecting, discovering and creating – from your first track and 5,000 tracks to 1,000 hours, all 27 motion styles and every extra. Every achievement gives points; every 10 points earn a key. Keys unlock **new profile badges only** (12 of them, from “The beginning” to “Marathon”) – every existing feature, theme, background, effect and extra stays freely usable and unchanged. Achievements are enabled by default, can be switched off at any time, progress stays local and travels with your backup. Reached achievements appear as a large overlay with a short fanfare (sound can be switched off in the view). Find them under Library → Achievements and as a card on the home page.',
       'Untick songs during playlist import: after loading a Spotify/YouTube playlist or a CSV/JSON file, CleanMusic shows the track list with a search field, a counter and “All/None” – unwanted songs are dropped before matching even starts. Also works for shared playlists and YouTube plugin lists; the original order stays.',
@@ -10277,6 +10308,7 @@
     { id: 'synthwave', label: 'Synthwave-Gitter', labelEn: 'Synthwave grid', live: true },
     { id: 'nebula', label: 'Partikel-Nebel', labelEn: 'Particle nebula', live: true },
     { id: 'rain', label: 'Regen auf Glas', labelEn: 'Rain on glass', live: true },
+    { id: 'snow', label: 'Schneefall', labelEn: 'Snowfall', live: true },
     { id: 'custom', label: 'Eigenes Video …', labelEn: 'Custom video …', live: true, custom: true },
   ];
 
@@ -11286,11 +11318,12 @@
     ['tape', 'Kassette'],
     ['polaroid', 'Polaroid'],
     ['vhs', 'VHS'],
+    ['snowglobe', 'Schneekugel'],
   ];
   // Effects that show one big line instead of the scrolling list.
-  const BIG_EFFECTS = ['kinetic', 'wave', 'typer', 'zoom', 'lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs'];
+  const BIG_EFFECTS = ['kinetic', 'wave', 'typer', 'zoom', 'lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs', 'snowglobe'];
   // Motion styles (lyric-stage.js): fill the whole fullscreen player.
-  const MOTION_EFFECTS = ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs'];
+  const MOTION_EFFECTS = ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs', 'snowglobe'];
 
   function lyricsEffect() {
     return LYRIC_EFFECTS.some(([id]) => id === state.settings.lyricsEffect) ? state.settings.lyricsEffect : 'pop';
@@ -11470,6 +11503,7 @@
     tape: 'Cassette',
     polaroid: 'Polaroid',
     vhs: 'VHS',
+    snowglobe: 'Snow globe',
   };
 
   function lyricEffectLabel(id) {
@@ -13379,16 +13413,28 @@
     return Boolean(S && S.isExtra(kind, id) && !S.itemOnly(kind, id) && S.inTrial(supporterState(), Date.now()));
   }
 
+  // A seasonal extra that is open only because its season runs (❄ marker).
+  function extraInSeason(kind, id) {
+    const S = window.CMSupporter;
+    if (!S || !S.seasonOf || !S.seasonOf(kind, id) || !S.inSeason(kind, id, Date.now())) return false;
+    const current = supporterState();
+    return !current.unlocked && !S.hasItem(current, kind, id);
+  }
+
   function lockedClass(kind, id) {
     if (extraLocked(kind, id)) return ' extra-locked';
+    if (extraInSeason(kind, id)) return ' extra-season';
     return extraInTrial(kind, id) ? ' extra-trial' : '';
   }
 
   // Extras that carry their own code say so in the tooltip.
   function lockedTitle(kind, id) {
     const S = window.CMSupporter;
+    if (extraInSeason(kind, id)) return t('extras.seasonTitle');
     if (!S || !S.itemOnly(kind, id) || !extraLocked(kind, id)) return '';
-    return t('sup.itemNeedsCode');
+    return S.GIFT_PACKS && S.GIFT_PACKS.some((pack) => pack.items.some((item) => item.kind === kind && item.id === String(id)))
+      ? t('gift.needsCode')
+      : t('sup.itemNeedsCode');
   }
 
   function setSupporter(next) {
@@ -13445,23 +13491,8 @@
       field.placeholder = placeholder;
     }
     if (answer === null) return false;
-    if (S.checkCode(answer)) {
-      setSupporter(S.unlock('code', Date.now(), supporterState()));
-      if ($('#support-card').dataset.kind === 'trial') hideSupportCard();
-      toast(t('sup.unlocked'));
-      syncAchievements();
-      return true;
-    }
-    // A single extra with its own code (e.g. a theme background) works here too.
-    const item = S.itemCode(answer);
-    if (item) {
-      setSupporter(S.grant(supporterState(), answer, Date.now()));
-      toast(t('sup.itemUnlocked', { name: itemName(item) }));
-      syncAchievements();
-      return true;
-    }
-    toast(t('sup.wrongCode'));
-    return false;
+    // The public code, single-extra codes and giveaway codes all work here.
+    return redeemCode(answer, { wrongText: t('sup.wrongCode') }).ok;
   }
 
   function itemName(entry) {
@@ -13474,16 +13505,19 @@
   async function askUnlockItem(kind, id, label) {
     const S = window.CMSupporter;
     if (!S) return true;
-    const entry = (S.ITEM_CODES || []).find((item) => (item.items || []).some((it) => it.kind === kind && it.id === String(id)));
+    const holds = (entry) => (entry.items || []).some((it) => it.kind === kind && it.id === String(id));
+    const entry = (S.ITEM_CODES || []).find(holds);
+    // Gold/diamond extras come only from giveaway codes (2.12).
+    const gift = !entry && (S.GIFT_PACKS || []).some(holds);
     const name = itemName(entry) || label || '';
     let answer = null;
     try {
       answer = await openDialog({
-        title: t('sup.itemTitle'),
+        title: gift ? t('gift.itemTitle') : t('sup.itemTitle'),
         className: 'dialog-unlock',
         html: `
-          <p>${t('sup.itemIntro', { label: esc(name) })}</p>
-          <p class="muted small">${t('sup.itemHint')}</p>`,
+          <p>${gift ? t('gift.itemIntro', { label: esc(name) }) : t('sup.itemIntro', { label: esc(name) })}</p>
+          <p class="muted small">${gift ? t('gift.itemHint') : t('sup.itemHint')}</p>`,
         value: '',
         confirm: t('sup.unlock'),
       });
@@ -13491,22 +13525,133 @@
       return false;
     }
     if (answer === null) return false;
-    const next = S.grant(supporterState(), answer, Date.now());
-    if (!next) {
-      toast(t('sup.itemWrong'));
-      return false;
-    }
-    setSupporter(next);
-    toast(t('sup.itemUnlocked', { name }));
-    syncAchievements();
-    return true;
+    return redeemCode(answer, { wrongText: gift ? t('gift.wrong') : t('sup.itemWrong') }).ok;
   }
 
+  // Whatever code was typed: only a now open extra may be applied.
   async function guardExtra(kind, id, label) {
     if (!extraLocked(kind, id)) return true;
     const S = window.CMSupporter;
-    if (S && S.itemOnly(kind, id)) return askUnlockItem(kind, id, label);
-    return askUnlockExtras(label);
+    const ok = S && S.itemOnly(kind, id) ? await askUnlockItem(kind, id, label) : await askUnlockExtras(label);
+    return Boolean(ok) && !extraLocked(kind, id);
+  }
+
+  /* --- Redeem: public code, single-extra codes, giveaway codes (2.12) --- */
+
+  function giftItemNames(pack) {
+    const C = window.CMCosmetics;
+    const lang = CMI18n.lang();
+    return (pack.items || []).map((item) => {
+      const name = C ? C.label(item.kind, item.id, lang) : item.id;
+      return t('gift.itemLine', { kind: t(`extras.kind.${item.kind}`), name });
+    });
+  }
+
+  function giftPop(pack) {
+    const S = window.CMSupporter;
+    const desc = pack.unlockAll
+      ? t('gift.vipDesc', { count: S ? S.lockedCount() : 0 })
+      : giftItemNames(pack).join(' · ');
+    achievementPopQueue.push({
+      custom: { icon: '🎁', kicker: t('gift.popKicker'), title: itemName(pack), desc, reward: t('gift.popReward') },
+    });
+    if (!achievementPopTimer) showNextAchievementPop();
+  }
+
+  function showExtrasPanel() {
+    openSettings('look');
+    requestAnimationFrame(() => {
+      const panel = $('#extras-panel');
+      if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+
+  // One place for every code. Result: { ok, kind: code|item|gift|owned|wrong|empty }.
+  function redeemCode(value, { wrongText = '' } = {}) {
+    const S = window.CMSupporter;
+    const text = String(value || '').trim();
+    if (!S || !text) return { ok: false, kind: 'empty' };
+    const now = Date.now();
+    if (S.checkCode(text)) {
+      if (supporterState().unlocked) {
+        toast(t('gift.alreadyAll'));
+        return { ok: true, kind: 'owned' };
+      }
+      setSupporter(S.unlock('code', now, supporterState()));
+      if ($('#support-card').dataset.kind === 'trial') hideSupportCard();
+      toast(t('sup.unlocked'));
+      syncAchievements();
+      return { ok: true, kind: 'code' };
+    }
+    // A single extra with its own code (e.g. a theme background).
+    const item = S.itemCode(text);
+    if (item) {
+      const next = S.grant(supporterState(), text, now);
+      if (next) setSupporter(next);
+      toast(t('sup.itemUnlocked', { name: itemName(item) }));
+      syncAchievements();
+      return { ok: true, kind: 'item', item };
+    }
+    const pack = S.giftFind ? S.giftFind(text, window.CM_GIFT_CODES) : null;
+    if (pack) {
+      if (S.packOwned(supporterState(), pack)) {
+        toast(t('gift.owned', { name: itemName(pack) }));
+        return { ok: true, kind: 'owned', pack };
+      }
+      setSupporter(S.grantPack(supporterState(), pack, now));
+      if (pack.unlockAll && $('#support-card').dataset.kind === 'trial') hideSupportCard();
+      giftPop(pack);
+      toast(t('gift.redeemed', { name: itemName(pack) }), { action: t('gift.show'), onAction: showExtrasPanel });
+      syncAchievements();
+      return { ok: true, kind: 'gift', pack };
+    }
+    toast(wrongText || t('gift.wrong'));
+    return { ok: false, kind: 'wrong' };
+  }
+
+  function submitRedeem() {
+    const input = $('#redeem-input');
+    if (!input) return null;
+    if (!input.value.trim()) {
+      input.focus();
+      return null;
+    }
+    const result = redeemCode(input.value);
+    if (!result.ok) {
+      input.classList.add('invalid');
+      input.select();
+    }
+    return result;
+  }
+
+  function ownedGiftPacks() {
+    const S = window.CMSupporter;
+    if (!S || !S.GIFT_PACKS) return [];
+    const current = supporterState();
+    return S.GIFT_PACKS.filter((pack) => (pack.unlockAll ? current.how === 'gift' : S.packOwned(current, pack)));
+  }
+
+  function redeemPanelHtml() {
+    const owned = ownedGiftPacks();
+    return `
+        <div class="panel" id="redeem-panel">
+          <h3>🎁 ${t('gift.title')}</h3>
+          <p>${t('gift.text')}</p>
+          <form class="redeem-row" data-redeem-form autocomplete="off">
+            <input type="text" id="redeem-input" maxlength="48" spellcheck="false" autocapitalize="characters"
+              placeholder="${esc(t('gift.placeholder'))}" aria-label="${esc(t('gift.placeholder'))}" />
+            <button type="submit" class="btn primary">${t('gift.redeem')}</button>
+          </form>
+          <p class="muted small">${t('gift.help')}</p>
+          ${
+            owned.length
+              ? `<div class="redeem-owned"><strong>${t('gift.ownedTitle')}</strong><ul>${owned
+                  .map((pack) => `<li>🎁 ${esc(itemName(pack))}</li>`)
+                  .join('')}</ul>
+                  <button type="button" class="btn ghost small" data-redeem-show>${t('gift.show')}</button></div>`
+              : ''
+          }
+        </div>`;
   }
 
   function supportStatusText() {
@@ -13533,11 +13678,26 @@
   function resetLockedExtras(boot = false) {
     const S = window.CMSupporter;
     const patch = S ? S.resetPlan(state.settings, supporterState()) : {};
+    return applyExtrasPatch(patch, boot);
+  }
+
+  // A season ended (winter extras after 6 January): the ones in use fall back
+  // to the free standards, unless the profile has them for good.
+  function checkSeasonReset(now = Date.now(), boot = false) {
+    const S = window.CMSupporter;
+    if (!S || !S.seasonPlan) return [];
+    const patch = applyExtrasPatch(S.seasonPlan(state.settings, supporterState(), now), boot);
+    if (Object.keys(patch).length && !boot) renderSettings();
+    return Object.keys(patch);
+  }
+
+  function applyExtrasPatch(patch, boot = false) {
     if (!Object.keys(patch).length) return patch;
     Object.assign(state.settings, patch);
     saveSettings();
     if ('theme' in patch) applyTheme();
     if ('background' in patch) applyBackground();
+    if (COSMETIC_KINDS.some((kind) => kind in patch)) applyCosmetics();
     if (boot) return patch;
     if ('lyricsEffect' in patch) renderLyrics();
     if ('vizStyle' in patch) {
@@ -13632,6 +13792,7 @@
   function supportTick() {
     if (state.info && state.info.smoke) return;
     checkTrialReset();
+    checkSeasonReset();
     if (!supportCardSeen) checkTrialNotice();
     maybeKofiHint();
   }
@@ -13650,6 +13811,96 @@
     // The trial may end while CleanMusic runs; once an hour is plenty.
     setTimeout(supportTick, 8000);
     setInterval(supportTick, 60 * 60 * 1000);
+  }
+
+  /* --- Cosmetic extras (2.12): player skin, app icon, avatar frame, cards */
+  const COSMETIC_KINDS = ['playerSkin', 'appIcon', 'avatarFrame', 'cardDesign'];
+  let appliedAppIcon = null;
+
+  function cosmeticValue(kind) {
+    const C = window.CMCosmetics;
+    const value = state.settings[kind];
+    return C ? C.clean(kind, value) : value || '';
+  }
+
+  function appIconsSupported() {
+    return Boolean(bridge.isElectron && typeof bridge.setAppIcon === 'function');
+  }
+
+  function applyCosmetics() {
+    const root = document.documentElement;
+    root.dataset.skin = cosmeticValue('playerSkin') || 'default';
+    root.dataset.avatarFrame = cosmeticValue('avatarFrame') || 'none';
+    const icon = cosmeticValue('appIcon') || 'default';
+    if (icon !== appliedAppIcon && appIconsSupported()) {
+      appliedAppIcon = icon;
+      Promise.resolve(bridge.setAppIcon(icon)).catch(() => {});
+    }
+  }
+
+  function setCosmetic(kind, id) {
+    const C = window.CMCosmetics;
+    if (!C || !COSMETIC_KINDS.includes(kind) || !C.known(kind, id)) return false;
+    state.settings[kind] = id;
+    saveSettings();
+    applyCosmetics();
+    if (kind === 'playerSkin') pushPlayerState(true);
+    renderSettings();
+    return true;
+  }
+
+  function cosmeticPreview(kind, id) {
+    if (kind === 'appIcon') {
+      const src = id === 'default' ? 'assets/icon.png' : `assets/app-icons/${esc(id)}.png`;
+      return `<img class="cos-icon" src="${src}" alt="" loading="lazy" />`;
+    }
+    if (kind === 'avatarFrame') return `<span class="cos-avatar" data-frame-preview="${esc(id)}"><span>${ICONS.heart}</span></span>`;
+    if (kind === 'cardDesign') return `<span class="cos-card" data-card-preview="${esc(id)}"><i></i><i></i><i></i></span>`;
+    return `<span class="cos-skin" data-skin-preview="${esc(id)}"><i></i><b></b><i></i></span>`;
+  }
+
+  function cosmeticRow(kind) {
+    const C = window.CMCosmetics;
+    const active = cosmeticValue(kind);
+    const lang = CMI18n.lang();
+    const buttons = C.list(kind)
+      .map((entry) => {
+        const title = lockedTitle(kind, entry.id);
+        return `<button type="button" class="cos-choice ${entry.id === active ? 'active' : ''}${lockedClass(kind, entry.id)}" data-cosmetic="${kind}:${esc(
+          entry.id
+        )}" aria-pressed="${entry.id === active}"${title ? ` title="${esc(title)}"` : ''}>
+            ${cosmeticPreview(kind, entry.id)}
+            <span class="cos-name">${esc(C.label(kind, entry.id, lang))}</span>
+          </button>`;
+      })
+      .join('');
+    return `
+          <div class="cos-group" data-cos-kind="${kind}">
+            <strong>${t(`extras.kind.${kind}`)}</strong>
+            <small>${t(`extras.help.${kind}`)}</small>
+            <div class="cos-choices">${buttons}</div>
+          </div>`;
+  }
+
+  function seasonNote() {
+    const S = window.CMSupporter;
+    if (!S || !S.SEASONS) return '';
+    const running = S.SEASONS.find((season) => S.seasonRuns(season, Date.now()));
+    return running ? `<p class="cos-season">❄ ${t(`extras.season.${running.id}`)}</p>` : '';
+  }
+
+  function extrasPanelHtml() {
+    if (!window.CMCosmetics) return '';
+    const kinds = COSMETIC_KINDS.filter((kind) => kind !== 'appIcon' || appIconsSupported());
+    return `
+      <div class="panel" id="extras-panel">
+        <h3>${t('extras.title')} <span class="tag">${t('common.optional')}</span></h3>
+        <p>${t('extras.text')}</p>
+        ${seasonNote()}
+        ${kinds.map(cosmeticRow).join('')}
+        <p class="muted small">${t('extras.giftHint')}
+          <button type="button" class="link-btn" data-redeem-open>${t('extras.giftLink')}</button></p>
+      </div>`;
   }
 
   /* ---------------------------------------------------------------- *
@@ -13706,10 +13957,10 @@
       achievementPopTimer = null;
       return;
     }
-    const { list } = achievementPopQueue.shift();
-    const first = list[0];
-    const info = CMAchievements.text(first, achievementLang());
-    const many = list.length > 1;
+    const { list = [], custom = null } = achievementPopQueue.shift();
+    // `custom` = a ready card (giveaway codes), otherwise achievements.
+    const info = custom || CMAchievements.text(list[0], achievementLang());
+    const many = !custom && list.length > 1;
     const points = list.reduce((sum, entry) => sum + entry.reward, 0);
     const title = many ? t('ach.popManyTitle', { count: list.length }) : info.title;
     const desc = many
@@ -13726,11 +13977,11 @@
         <span class="ach-pop-icon" aria-hidden="true">${esc(many ? '🏆' : info.icon)}</span>
         <div class="ach-pop-body">
           <span class="ach-pop-kicker">${esc(
-            many ? t('ach.popManyKicker', { count: list.length }) : t('ach.popKicker')
+            custom ? custom.kicker : many ? t('ach.popManyKicker', { count: list.length }) : t('ach.popKicker')
           )}</span>
           <strong>${esc(title)}</strong>
           <small>${esc(desc)}</small>
-          <span class="ach-pop-reward">${esc(t('ach.popReward', { points }))}</span>
+          <span class="ach-pop-reward">${esc(custom ? custom.reward : t('ach.popReward', { points }))}</span>
         </div>
       </div>`;
     host.hidden = false;
@@ -17997,13 +18248,16 @@
     const ctx = canvas.getContext('2d');
     if (!ctx) return '';
     const root = getComputedStyle(document.documentElement);
-    const bg = root.getPropertyValue('--bg').trim();
-    const panel = root.getPropertyValue('--panel-2').trim();
-    const text = root.getPropertyValue('--text').trim();
-    const muted = root.getPropertyValue('--muted').trim();
-    const accent = root.getPropertyValue('--accent').trim();
-    const accentRgb = root.getPropertyValue('--accent-rgb').trim();
-    const accent2Rgb = root.getPropertyValue('--accent-2-rgb').trim();
+    // Card design extra (2.12): own palette + decoration, else the theme.
+    const design = window.CMCosmetics ? window.CMCosmetics.cardPalette(cosmeticValue('cardDesign')) : null;
+    const pick = (name, key) => (design ? design[key] : root.getPropertyValue(name).trim());
+    const bg = pick('--bg', 'bg');
+    const panel = pick('--panel-2', 'panel');
+    const text = pick('--text', 'text');
+    const muted = pick('--muted', 'muted');
+    const accent = pick('--accent', 'accent');
+    const accentRgb = pick('--accent-rgb', 'accentRgb');
+    const accent2Rgb = pick('--accent-2-rgb', 'accent2Rgb');
     const height = canvas.height;
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, canvas.width, height);
@@ -18011,6 +18265,7 @@
     ctx.beginPath(); ctx.ellipse(920, story ? 230 : 90, 340, 270, -0.4, 0, Math.PI * 2); ctx.fill();
     ctx.fillStyle = `rgba(${accent2Rgb}, .13)`;
     ctx.beginPath(); ctx.ellipse(120, height - 80, 350, 260, 0.4, 0, Math.PI * 2); ctx.fill();
+    if (design) window.CMCosmetics.drawDeco(ctx, design.deco, canvas.width, height, { accent, accent2: `rgb(${accent2Rgb})` });
     ctx.fillStyle = text;
     ctx.textBaseline = 'alphabetic';
     let logo = null;
@@ -18268,6 +18523,7 @@
       monthName: (index) => monthLong.format(new Date(CMWrapped.YEAR, index, 1)),
       monthShort: (index) => monthNarrow.format(new Date(CMWrapped.YEAR, index, 1)),
       hourLabel: (hour) => t('wr.hour', { hour }),
+      cardDesign: cosmeticValue('cardDesign'),
       sound: wrappedPrefs.sound && !vol.muted,
       volume: wrappedVolume,
       previewUrl: wrappedPreviewUrl,
@@ -21773,7 +22029,8 @@
           : state.settings.visualizer && fsVisualizerOn() && state.settings.vizStyle === style
       );
       button.classList.toggle('extra-locked', extraLocked('vizStyle', style));
-      button.classList.toggle('extra-trial', extraInTrial('vizStyle', style));
+      button.classList.toggle('extra-season', extraInSeason('vizStyle', style));
+      button.classList.toggle('extra-trial', !extraInSeason('vizStyle', style) && extraInTrial('vizStyle', style));
     });
 
     updateFsProgress();
@@ -22536,6 +22793,10 @@
     'volumeBoost',
     'fullTracks',
     'systemBrowser',
+    'playerSkin',
+    'appIcon',
+    'avatarFrame',
+    'cardDesign',
   ];
 
   let autoBackup = Object.assign({ enabled: false, folder: '', lastAt: 0, status: '' }, readJSON(STORAGE.autoBackup, {}) || {});
@@ -22827,6 +23088,7 @@
     onCollectionChanged({ favorites: true });
     if (state.view === 'later') renderLater();
     applyTheme();
+    applyCosmetics();
     applyVolume();
     // Visualizer choices are part of the backup, so apply them right away
     // instead of waiting for the next restart.
@@ -22938,6 +23200,7 @@
       muted: vol.muted,
       lyric: currentLyric(),
       upNext: upNextSnapshot(),
+      skin: cosmeticValue('playerSkin') || 'default',
     };
   }
 
@@ -23489,6 +23752,11 @@
       ['wave', t('settings.look.vizWave')],
       ['mirror', t('settings.look.vizMirror')],
       ['particles', t('settings.look.vizParticles')],
+      ['spiral', t('settings.look.vizSpiral')],
+      ['pixel', t('settings.look.vizPixel')],
+      ['ring', t('settings.look.vizRing')],
+      ['starfield', t('settings.look.vizStarfield')],
+      ['crystal', t('settings.look.vizCrystal')],
     ];
     return `
       <div class="panel" id="viz-panel">
@@ -24372,6 +24640,8 @@
 
           ${themePanel()}
 
+          ${extrasPanelHtml()}
+
           ${performancePanel()}
 
           ${visualizerPanel()}
@@ -24477,6 +24747,8 @@
           </p>
         </div>` : ''}
 
+${redeemPanelHtml()}
+
         <div class="panel" id="support-panel">
           <h3>${t('sys.supportTitle')}</h3>
           <p>
@@ -24581,6 +24853,7 @@ ${updatePanel()}
     }
 
     if (name === 'radio') {
+      renderRadioFavs();
       renderRadioGrid();
       if (!state.radio.loaded && !state.radio.loading) loadRadio({});
     }
@@ -25613,14 +25886,6 @@ ${updatePanel()}
     });
 
     $('#view-favorites').addEventListener('click', (event) => {
-      const filter = event.target.closest('[data-fav-filter]');
-      if (filter) {
-        state.favFilter = filter.dataset.favFilter;
-        renderFavorites();
-        updatePlayingHighlights();
-        return;
-      }
-
       const sort = event.target.closest('[data-fav-sort]');
       if (sort) {
         state.favSort = CMCollection.PLAYLIST_SORTS.includes(sort.dataset.favSort) ? sort.dataset.favSort : 'custom';
@@ -25650,6 +25915,13 @@ ${updatePanel()}
           return;
         case 'spotify-import':
           openPlaylistImportDialog();
+          return;
+        case 'radio-favs':
+          showView('radio');
+          requestAnimationFrame(() => {
+            const section = $('#radio-favs');
+            if (section) section.scrollIntoView({ block: 'start' });
+          });
           return;
         default:
       }
@@ -25857,6 +26129,14 @@ ${updatePanel()}
       if (event.target.closest('[data-local-action="shuffle"]')) playListShuffled('local');
     });
 
+    $('#view-settings').addEventListener('submit', (event) => {
+      if (!event.target.closest('[data-redeem-form]')) return;
+      event.preventDefault();
+      submitRedeem();
+    });
+    $('#view-settings').addEventListener('input', (event) => {
+      if (event.target.id === 'redeem-input') event.target.classList.remove('invalid');
+    });
     $('#view-settings').addEventListener('click', async (event) => {
       const settingsTabButton = event.target.closest('[data-settings-tab]');
       if (settingsTabButton) {
@@ -26134,6 +26414,32 @@ ${updatePanel()}
       if (folderButton) {
         const picked = bridge.pluginPickFolder ? await bridge.pluginPickFolder() : null;
         if (picked) savePluginSetting(folderButton.dataset.pluginFolder, folderButton.dataset.field, picked);
+        return;
+      }
+
+      const cosmetic = event.target.closest('[data-cosmetic]');
+      if (cosmetic) {
+        const [kind, id] = cosmetic.dataset.cosmetic.split(':');
+        const name = window.CMCosmetics ? window.CMCosmetics.label(kind, id, CMI18n.lang()) : id;
+        guardExtra(kind, id, t('gift.itemLine', { kind: t(`extras.kind.${kind}`), name })).then((ok) => {
+          if (ok) setCosmetic(kind, id);
+        });
+        return;
+      }
+
+      if (event.target.closest('[data-redeem-open]')) {
+        openSettings('system');
+        requestAnimationFrame(() => {
+          const input = $('#redeem-input');
+          if (!input) return;
+          input.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          input.focus();
+        });
+        return;
+      }
+
+      if (event.target.closest('[data-redeem-show]')) {
+        showExtrasPanel();
         return;
       }
 
@@ -27031,6 +27337,7 @@ ${updatePanel()}
     CMI18n.applyStatic();
     applyTheme();
     applyBackground();
+    applyCosmetics();
     applyLayout();
     window.addEventListener('error', (event) => {
       console.error(`Renderer error: ${event.message}`);
@@ -27050,6 +27357,7 @@ ${updatePanel()}
     renderFavorites();
     supporterState();
     checkTrialReset(Date.now(), true);
+    checkSeasonReset(Date.now(), true);
     syncAchievements({ quiet: true });
     renderSettings();
     initSocial();
@@ -27543,6 +27851,20 @@ ${updatePanel()}
       return Object.assign({}, supporter);
     },
     supporterCheckTrial: (now) => ({ reset: checkTrialReset(now), notice: checkTrialNotice() }),
+    // 2.12 extras + giveaway codes (smoke / debugging).
+    redeemCode: (value) => {
+      const result = redeemCode(value);
+      return { ok: result.ok, kind: result.kind, pack: result.pack ? result.pack.id : '' };
+    },
+    setCosmetic: (kind, id) => setCosmetic(kind, id),
+    cosmetics: () => ({
+      skin: document.documentElement.dataset.skin || '',
+      avatarFrame: document.documentElement.dataset.avatarFrame || '',
+      appIcon: cosmeticValue('appIcon'),
+      cardDesign: cosmeticValue('cardDesign'),
+      giftPacks: ownedGiftPacks().map((pack) => pack.id),
+    }),
+    seasonReset: (now) => checkSeasonReset(now),
     supportCard: () => ({ hidden: $('#support-card').hidden, kind: $('#support-card').dataset.kind || '', text: $('#support-card').textContent.replace(/\s+/g, ' ').trim() }),
     supportCardClose: () => hideSupportCard(),
     kofiHint: (options) => maybeKofiHint(Object.assign({ force: true }, options)),
@@ -28004,9 +28326,19 @@ ${updatePanel()}
             first: albums[0] ? albums[0].title : '',
             offline: !albums.length && ((real && real.errors) || []).length >= 2,
           };
-          if (albums[0]) {
-            const loaded = await bridge.albumTracks(`${albums[0].source}:${albums[0].id}`);
-            out.real.tracks = ((loaded && loaded.tracks) || []).length;
+          // Not every store has playable previews for every album (Apple's
+          // Hollow Knight soundtrack currently carries none at all), so use
+          // the first real album that actually returns titles instead of
+          // whichever one happens to rank first.
+          out.real.tracks = 0;
+          for (const album of albums.slice(0, 4)) {
+            const loaded = await bridge.albumTracks(`${album.source}:${album.id}`);
+            const count = ((loaded && loaded.tracks) || []).length;
+            if (count) {
+              out.real.tracks = count;
+              out.real.trackedAlbum = `${album.source}:${album.title}`;
+              break;
+            }
           }
           // Deezer's album object carries only 25 titles – longer albums must be
           // complete. Apple usually wins the duplicate, so fall back to Deezer's
@@ -29828,24 +30160,31 @@ ${updatePanel()}
         renderHomeSession();
       }
     },
-    favoritesViewTest: () => {      const saved = {
+    favoritesViewTest: () => {
+      const saved = {
         favorites: state.collection.favorites,
-        filter: state.favFilter,
         query: state.favQuery,
         sort: state.favSort,
       };
       try {
         state.collection.favorites = [
           { id: 'sm-fav-a', title: 'Zebra', artist: 'Zoe', kind: 'preview', addedAt: 2000 },
+          { id: 'radio:sm-fav-fm', title: 'Smoke FM', kind: 'radio', src: 'http://127.0.0.1/fm', addedAt: 1500 },
           { id: 'sm-fav-b', title: 'Alpha', artist: 'Anton', kind: 'preview', addedAt: 1000 },
         ];
-        state.favFilter = 'all';
+        favIds = new Set(state.collection.favorites.map((entry) => entry.id));
         state.favSort = 'custom';
         state.favQuery = '';
         renderFavorites();
+        renderRadioFavs();
         const rows = () =>
           Array.from(document.querySelectorAll('#fav-rows .song-row')).map((node) => node.dataset.trackId);
         const custom = rows();
+        const radioHint = Boolean(document.querySelector('#view-favorites [data-fav-action="radio-favs"]'));
+        const radioCards = Array.from(document.querySelectorAll('#radio-favs .radio-card')).map(
+          (node) => `${node.dataset.list}:${node.dataset.trackId}`
+        );
+        const radioList = listEntries('radiofav').map((entry) => entry.id);
         const sortButton = document.querySelector('[data-fav-sort="title"]');
         if (sortButton) sortButton.click();
         const sorted = rows();
@@ -29858,13 +30197,14 @@ ${updatePanel()}
           searched.push(...rows());
           count = (document.querySelector('#fav-view-count') || {}).textContent || '';
         }
-        return { custom, sorted, searched, count };
+        return { custom, sorted, searched, count, radioHint, radioCards, radioList };
       } finally {
         state.collection.favorites = saved.favorites;
-        state.favFilter = saved.filter;
+        favIds = new Set(state.collection.favorites.map((entry) => entry.id));
         state.favQuery = saved.query;
         state.favSort = saved.sort;
         renderFavorites();
+        renderRadioFavs();
       }
     },
     volumeSliceTest: () => {

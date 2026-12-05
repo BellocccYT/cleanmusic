@@ -61,6 +61,11 @@
     vinyl: false, // cover as a spinning record + tonearm
     playerFloat: true, // floating, rounded player bar (off = classic full-width bar)
     lyricsEffect: 'pop', // none | pop | karaoke | kinetic
+    // 2.12 cosmetic extras (ids in core/cosmetics.js, locks in core/supporter.js)
+    playerSkin: 'default', // default | minimal | glass | cassette | radio | gold
+    appIcon: 'default', // default | dark | neon | pixel | frost | gold
+    avatarFrame: 'none', // none | ring | neon | rainbow | frost | gold | diamond
+    cardDesign: 'theme', // theme | neon | paper | frost | gold – share images
     crossfadeSecs: 6,
     onboarded: false,
     downloads: 'off', // 'off' | 'cutting' – there is deliberately no "everything"

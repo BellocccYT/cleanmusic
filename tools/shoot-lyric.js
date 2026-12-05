@@ -24,12 +24,14 @@ const STYLE_TEXT = {
   tape: 'Set the night on fire',
   polaroid: 'Set my heart on fire',
   vhs: 'Set the night on fire',
+  snowglobe: 'Let it snow tonight',
 };
 const STYLE_TITLE = {
   film: 'Filmstreifen',
   tape: 'Kassette',
   polaroid: 'Polaroid',
   vhs: 'VHS',
+  snowglobe: 'Schneekugel',
 };
 const SAMPLE = STYLE_TEXT[STYLE] || 'Burn the night';
 const TITLE = STYLE_TITLE[STYLE] || 'CleanMusic';

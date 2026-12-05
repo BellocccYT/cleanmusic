@@ -50,6 +50,7 @@ contextBridge.exposeInMainWorld('cm', {
   newReleases: () => ipcRenderer.invoke('new-releases'),
   backupSave: (text) => ipcRenderer.invoke('backup-save', text),
   trayGet: () => ipcRenderer.invoke('tray-get'),
+  setAppIcon: (id) => ipcRenderer.invoke('app-icon-set', String(id || 'default')),
   updateGet: () => ipcRenderer.invoke('update-get'),
   updateCheck: () => ipcRenderer.invoke('update-check'),
   updateDownload: () => ipcRenderer.invoke('update-download'),

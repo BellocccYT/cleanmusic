@@ -695,6 +695,209 @@ window.CMVisualizer = (function () {
     g.shadowBlur = 0;
   }
 
+  /* --- 2.12 extras: spiral, pixel EQ, wave ring, starfield, ice crystal --- */
+
+  const live = () => Boolean(source || tapped);
+  const mixColor = (a, b, p) => [0, 1, 2].map((k) => Math.round(a[k] + (b[k] - a[k]) * p));
+
+  // Centre and radius like drawRadial: around the cover when there is one.
+  function centerOf(canvas, target, ratio) {
+    const { width, height } = canvas;
+    let cx = width / 2;
+    let cy = height / 2;
+    let radius = Math.min(width, height) * 0.16;
+    if (target.anchor && target.anchor.isConnected) {
+      const box = target.anchor.getBoundingClientRect();
+      if (box.width > 0 && box.height > 0) {
+        const host = canvas.getBoundingClientRect();
+        cx = (box.left + box.width / 2 - host.left) * ratio;
+        cy = (box.top + box.height / 2 - host.top) * ratio;
+        radius = (Math.max(box.width, box.height) / 2) * ratio;
+      }
+    }
+    return { cx, cy, radius };
+  }
+
+  // Spiral: dots on an Archimedean spiral, low tones inside, turning slowly.
+  function drawSpiral(canvas, target, t, ratio) {
+    const g = canvas.getContext('2d');
+    const { width, height } = canvas;
+    g.clearRect(0, 0, width, height);
+    const { cx, cy, radius } = centerOf(canvas, target, ratio);
+    const count = 96;
+    const levels = smooth(target, live() ? bands(count) : idleLevels(count, t));
+    const outer = Math.max(radius + 40 * ratio, Math.min(width, height) * 0.48);
+    const spin = t / 7000;
+    g.shadowColor = rgba(colorB, 0.5);
+    g.shadowBlur = shadow(16, ratio);
+    levels.forEach((level, i) => {
+      const p = i / count;
+      const angle = spin + p * 2.6 * Math.PI * 2;
+      const distance = radius + 12 * ratio + p * (outer - radius);
+      const size = (1.5 + level * 12 * (1 + energy * 0.5)) * ratio;
+      g.fillStyle = rgba(mixColor(colorA, colorB, p), 0.35 + level * 0.65);
+      g.beginPath();
+      g.arc(cx + Math.cos(angle) * distance, cy + Math.sin(angle) * distance, size, 0, Math.PI * 2);
+      g.fill();
+    });
+    g.shadowBlur = 0;
+  }
+
+  // Retro pixel EQ: stacked square blocks with falling peak caps.
+  function drawPixel(canvas, target, t, ratio) {
+    const g = canvas.getContext('2d');
+    const { width, height } = canvas;
+    g.clearRect(0, 0, width, height);
+    const count = Math.max(16, Math.min(48, Math.floor(width / (26 * ratio))));
+    const levels = smooth(target, live() ? bands(count) : idleLevels(count, t));
+    const rows = 14;
+    const cell = width / count;
+    const gap = Math.max(1, Math.round(cell * 0.18));
+    const block = Math.min(cell - gap, (height * 0.42) / rows - gap);
+    if (!(block > 1)) return;
+    const peaks = target.peaks || (target.peaks = []);
+    levels.forEach((level, i) => {
+      const lit = Math.round(level * rows);
+      const x = i * cell + gap / 2;
+      for (let row = 0; row < lit; row += 1) {
+        const p = row / (rows - 1);
+        g.fillStyle = rgba(p > 0.82 ? [255, 236, 170] : mixColor(colorA, colorB, p), 0.9);
+        g.fillRect(x, height - (row + 1) * (block + gap), block, block);
+      }
+      peaks[i] = Math.max(lit, (peaks[i] || 0) - 0.18);
+      const cap = Math.round(peaks[i]);
+      if (cap > 0) {
+        g.fillStyle = rgba(colorB, 0.95);
+        g.fillRect(x, height - (cap + 1) * (block + gap), block, Math.max(2, block * 0.35));
+      }
+    });
+  }
+
+  // Wave ring: a closed, breathing outline around the cover (two layers).
+  function drawRing(canvas, target, t, ratio) {
+    const g = canvas.getContext('2d');
+    const { width, height } = canvas;
+    g.clearRect(0, 0, width, height);
+    const { cx, cy, radius } = centerOf(canvas, target, ratio);
+    const count = 72;
+    const levels = smooth(target, live() ? bands(count / 2) : idleLevels(count / 2, t));
+    const all = levels.concat(levels.slice().reverse());
+    const reach = Math.min(width, height) * 0.14;
+    [
+      { color: colorA, alpha: 0.28, scale: 1.25, line: 10, fill: true },
+      { color: colorB, alpha: 0.95, scale: 1, line: 3, fill: false },
+    ].forEach((layer, index) => {
+      g.beginPath();
+      all.forEach((level, i) => {
+        const angle = (i / all.length) * Math.PI * 2 - Math.PI / 2 + (index ? -1 : 1) * (t / 11000);
+        const r = radius + 14 * ratio + level * reach * layer.scale * (1 + energy * 0.35);
+        const x = cx + Math.cos(angle) * r;
+        const y = cy + Math.sin(angle) * r;
+        if (i === 0) g.moveTo(x, y);
+        else g.lineTo(x, y);
+      });
+      g.closePath();
+      g.lineJoin = 'round';
+      g.shadowColor = rgba(layer.color, 0.6);
+      g.shadowBlur = shadow(18, ratio);
+      if (layer.fill) {
+        g.fillStyle = rgba(layer.color, layer.alpha * 0.5);
+        g.fill();
+      }
+      g.strokeStyle = rgba(layer.color, layer.alpha);
+      g.lineWidth = layer.line * ratio;
+      g.stroke();
+    });
+    g.shadowBlur = 0;
+  }
+
+  // Starfield: stars rush outwards from the middle – faster when it is loud.
+  function drawStarfield(canvas, target, t, ratio) {
+    const g = canvas.getContext('2d');
+    const { width, height } = canvas;
+    const levels = smooth(target, live() ? bands(16) : idleLevels(16, t));
+    const loud = levels.reduce((sum, value) => sum + value, 0) / levels.length;
+    const now = t / 1000;
+    const dt = Math.min(0.05, target.lastT ? now - target.lastT : 0.016);
+    target.lastT = now;
+    const stars = target.stars || (target.stars = []);
+    const wanted = Math.round(220 * performance.detail);
+    while (stars.length < wanted) stars.push({ a: Math.random() * Math.PI * 2, d: Math.random() * 0.9 + 0.02, s: 0.4 + Math.random() * 0.6 });
+    const cx = width / 2;
+    const cy = height / 2;
+    const span = Math.hypot(cx, cy);
+    const speed = 0.08 + loud * 0.9 + energy * 0.8;
+    g.clearRect(0, 0, width, height);
+    g.lineCap = 'round';
+    stars.forEach((star) => {
+      const before = star.d;
+      star.d += star.d * speed * star.s * dt * 2.2 + 0.002;
+      if (star.d > 1.1) {
+        star.a = Math.random() * Math.PI * 2;
+        star.d = 0.02 + Math.random() * 0.05;
+        return;
+      }
+      const x1 = cx + Math.cos(star.a) * before * span;
+      const y1 = cy + Math.sin(star.a) * before * span;
+      const x2 = cx + Math.cos(star.a) * star.d * span;
+      const y2 = cy + Math.sin(star.a) * star.d * span;
+      const color = star.s > 0.75 ? colorB : star.s > 0.55 ? colorA : [235, 240, 255];
+      g.strokeStyle = rgba(color, Math.min(1, 0.2 + star.d));
+      g.lineWidth = (0.6 + star.d * 2.6) * ratio;
+      g.beginPath();
+      g.moveTo(x1, y1);
+      g.lineTo(x2, y2);
+      g.stroke();
+    });
+  }
+
+  // Ice crystal (winter extra): a six-armed snowflake whose branches follow
+  // the spectrum, slowly turning around the cover.
+  function drawCrystal(canvas, target, t, ratio) {
+    const g = canvas.getContext('2d');
+    const { width, height } = canvas;
+    g.clearRect(0, 0, width, height);
+    const { cx, cy, radius } = centerOf(canvas, target, ratio);
+    const levels = smooth(target, live() ? bands(10) : idleLevels(10, t));
+    const arm = Math.max(radius * 0.6, Math.min(width, height) * 0.42 - radius);
+    const ice = [225, 245, 255];
+    g.lineCap = 'round';
+    g.shadowColor = rgba(colorA, 0.65);
+    g.shadowBlur = shadow(18, ratio);
+    for (let k = 0; k < 6; k += 1) {
+      const angle = (k / 6) * Math.PI * 2 + t / 16000;
+      const ux = Math.cos(angle);
+      const uy = Math.sin(angle);
+      const start = radius + 10 * ratio;
+      const length = arm * (0.55 + levels[0] * 0.45 + energy * 0.15);
+      g.strokeStyle = rgba(ice, 0.85);
+      g.lineWidth = 3 * ratio;
+      g.beginPath();
+      g.moveTo(cx + ux * start, cy + uy * start);
+      g.lineTo(cx + ux * (start + length), cy + uy * (start + length));
+      g.stroke();
+      for (let b = 1; b < levels.length; b += 1) {
+        const at = start + (length * b) / levels.length;
+        const branch = arm * 0.32 * levels[b] * (1 - b / (levels.length + 2));
+        if (branch < 2 * ratio) continue;
+        const bx = cx + ux * at;
+        const by = cy + uy * at;
+        g.strokeStyle = rgba(mixColor(ice, colorA, b / levels.length), 0.75);
+        g.lineWidth = 2 * ratio;
+        [-1, 1].forEach((side) => {
+          const a2 = angle + side * (Math.PI / 3);
+          g.beginPath();
+          g.moveTo(bx, by);
+          g.lineTo(bx + Math.cos(a2) * branch, by + Math.sin(a2) * branch);
+          g.stroke();
+        });
+      }
+    }
+    g.shadowBlur = 0;
+  }
+
+  const EXTRA_STYLES = { spiral: drawSpiral, pixel: drawPixel, ring: drawRing, starfield: drawStarfield, crystal: drawCrystal };
+
   // Watchdog: music plays but the analyser has been flat for a while (tap lost
   // after a device change or a stream rebuffer) – resume the context and tap again.
   let silentSince = 0;
@@ -831,6 +1034,8 @@ window.CMVisualizer = (function () {
           else if (target.style === 'wave') drawWave(canvas, target, t, ratio);
           else if (target.style === 'mirror') drawMirror(canvas, target, t, ratio);
           else if (target.style === 'particles') drawParticles(canvas, target, t, ratio);
+          // The 2.12 styles are made for the big canvas; tiny ones get bars.
+          else if (EXTRA_STYLES[target.style]) (target.mini ? drawBars : EXTRA_STYLES[target.style])(canvas, target, t, ratio);
           else drawBars(canvas, target, t, ratio);
         } catch {
           /* skip this canvas for this frame */

@@ -1688,6 +1688,88 @@ h3 {
   text-overflow: ellipsis;
 }
 
+/* 2.12: own favourites list for radio stations ("Meine Sender") */
+.radio-favs {
+  margin: 4px 0 22px;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--border-soft);
+  border-radius: 16px;
+  background: linear-gradient(145deg, rgba(var(--accent-rgb), 0.08), rgba(var(--accent-2-rgb), 0.04));
+}
+
+.radio-favs-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.radio-favs-head h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.radio-favs-heart {
+  color: var(--accent);
+}
+
+.radio-favs-count {
+  min-width: 22px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-align: center;
+  color: var(--on-accent);
+  background: linear-gradient(135deg, var(--accent-2), var(--accent));
+}
+
+.radio-favs-grid {
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+}
+
+.radio-favs-empty {
+  margin: 0;
+}
+
+.fav-radio-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 16px;
+  padding: 8px 14px;
+  border: 1px solid var(--border-soft);
+  border-radius: 999px;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--text);
+  background: var(--tint);
+  cursor: pointer;
+}
+
+.fav-radio-hint:hover,
+.fav-radio-hint:focus-visible {
+  border-color: rgba(var(--accent-rgb), 0.5);
+  background: rgba(var(--accent-rgb), 0.12);
+}
+
+.fav-radio-hint-ic {
+  display: inline-flex;
+  color: var(--accent);
+}
+
+.fav-radio-hint-ic svg {
+  width: 16px;
+  height: 16px;
+}
+
+.fav-radio-hint-go {
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+}
+
 /* Service picker --------------------------------------------------- */
 
 .service-menu {
@@ -10093,4 +10175,382 @@ html[data-perf='saver'] .ach-pop-card::after {
   .ach-badge-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* ---------------------------------------------------------------- *
+ * 2.12 – cosmetic extras: player skins, avatar frames, extras panel,
+ * giveaway codes. Skins only re-dress the bar; text stays var(--text).
+ * ---------------------------------------------------------------- */
+
+/* Seasonal extras (winter): free while the season runs – a snowflake. */
+.extra-season::after {
+  content: ' ❄';
+  color: var(--accent);
+}
+.theme-card.extra-season,
+.bg-card.extra-season {
+  position: relative;
+}
+.theme-card.extra-season::after,
+.bg-card.extra-season::after {
+  content: '❄';
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  font-size: 13px;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.6);
+}
+.fs-styles button.extra-season::after {
+  color: rgb(var(--fs-a));
+}
+
+/* Player skins (html[data-skin]); :root doubles the weight so the floating
+   player's own background does not win. */
+html:root[data-skin='minimal'] #playerbar {
+  background: var(--bg);
+  border-color: transparent;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+html:root[data-skin='minimal'] #playerbar .np-art {
+  border-radius: 50%;
+}
+html:root[data-skin='glass'] #playerbar {
+  background:
+    linear-gradient(180deg, rgba(var(--tint), 0.1), rgba(var(--tint), 0.02)),
+    rgba(var(--bg-rgb), 0.42);
+  border: 1px solid rgba(var(--tint), 0.16);
+  backdrop-filter: blur(26px) saturate(1.6);
+  box-shadow: inset 0 1px 0 rgba(var(--tint), 0.2), 0 18px 46px rgba(0, 0, 0, 0.35);
+}
+html:root[data-skin='cassette'] #playerbar {
+  background:
+    linear-gradient(180deg, rgba(var(--accent-rgb), 0.12), transparent 45%),
+    repeating-linear-gradient(90deg, transparent 0 18px, rgba(var(--tint), 0.045) 18px 19px),
+    rgba(var(--panel-rgb), 0.97);
+  border-top: 3px solid var(--accent);
+}
+html:root[data-skin='cassette'] #playerbar .np-art {
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 3px rgba(var(--tint), 0.12), 0 0 0 2px rgba(var(--accent-rgb), 0.45);
+}
+html:root[data-skin='cassette'] #playerbar .time {
+  font-family: ui-monospace, Consolas, monospace;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(var(--tint), 0.06);
+}
+html:root[data-skin='radio'] #playerbar {
+  background:
+    linear-gradient(180deg, rgba(var(--accent-2-rgb), 0.14), transparent 60%),
+    repeating-linear-gradient(0deg, rgba(var(--tint), 0.05) 0 2px, transparent 2px 5px),
+    rgba(var(--panel-rgb), 0.97);
+  border-top: 1px solid var(--border);
+  box-shadow: inset 0 2px 0 rgba(var(--tint), 0.07);
+}
+html:root[data-skin='radio'] #playerbar .np-art {
+  border-radius: 50%;
+  box-shadow: 0 0 0 3px rgba(var(--accent-rgb), 0.35), 0 0 0 6px rgba(var(--tint), 0.06);
+}
+html:root[data-skin='radio'] #playerbar .time {
+  font-family: ui-monospace, Consolas, monospace;
+  color: var(--accent);
+}
+html:root[data-skin='gold'] #playerbar {
+  background:
+    linear-gradient(90deg, rgba(245, 196, 81, 0.16), transparent 30%, transparent 70%, rgba(245, 196, 81, 0.16)),
+    rgba(var(--bg-rgb), 0.94);
+  border-top: 1px solid rgba(245, 196, 81, 0.6);
+  box-shadow: 0 -1px 18px rgba(245, 196, 81, 0.16);
+}
+html:root[data-skin='gold'] #playerbar #btn-play {
+  color: #2a1d06;
+  background: linear-gradient(135deg, #fff2b8, #f5c451 45%, #c8902a);
+}
+html:root[data-skin='gold'] #playerbar .np-art {
+  box-shadow: 0 0 0 2px rgba(245, 196, 81, 0.75);
+}
+
+/* Avatar frames (html[data-avatar-frame]) on the profile button and the own
+   avatar in the friends view; previews set their own values. */
+html[data-avatar-frame='ring'] { --cm-frame: var(--accent); }
+html[data-avatar-frame='neon'] { --cm-frame: linear-gradient(135deg, #ff4fb0, #b14dff 50%, #00e5ff); --cm-frame-glow: rgba(255, 79, 176, 0.55); }
+html[data-avatar-frame='rainbow'] { --cm-frame: conic-gradient(#ff4d4d, #ffb84d, #f5ff4d, #4dff88, #4dd2ff, #8a4dff, #ff4dd2, #ff4d4d); --cm-frame-spin: 6s; }
+html[data-avatar-frame='frost'] { --cm-frame: conic-gradient(from 30deg, #e6f7ff, #7fd4ff, #ffffff, #9ad8ff, #e6f7ff); --cm-frame-glow: rgba(143, 220, 255, 0.6); }
+html[data-avatar-frame='gold'] { --cm-frame: linear-gradient(135deg, #fff2b8, #f5c451 40%, #a8781e 70%, #ffe08a); --cm-frame-glow: rgba(245, 196, 81, 0.55); }
+html[data-avatar-frame='diamond'] { --cm-frame: conic-gradient(#ffffff, #b9f2ff, #e8d5ff, #ffffff, #c8fff4, #ffd6f5, #ffffff); --cm-frame-glow: rgba(200, 240, 255, 0.8); --cm-frame-spin: 4s; }
+.cos-avatar[data-frame-preview] { --cm-frame: none; --cm-frame-glow: transparent; --cm-frame-spin: 0s; }
+.cos-avatar[data-frame-preview='ring'] { --cm-frame: var(--accent); }
+.cos-avatar[data-frame-preview='neon'] { --cm-frame: linear-gradient(135deg, #ff4fb0, #b14dff 50%, #00e5ff); --cm-frame-glow: rgba(255, 79, 176, 0.55); }
+.cos-avatar[data-frame-preview='rainbow'] { --cm-frame: conic-gradient(#ff4d4d, #ffb84d, #f5ff4d, #4dff88, #4dd2ff, #8a4dff, #ff4dd2, #ff4d4d); --cm-frame-spin: 6s; }
+.cos-avatar[data-frame-preview='frost'] { --cm-frame: conic-gradient(from 30deg, #e6f7ff, #7fd4ff, #ffffff, #9ad8ff, #e6f7ff); --cm-frame-glow: rgba(143, 220, 255, 0.6); }
+.cos-avatar[data-frame-preview='gold'] { --cm-frame: linear-gradient(135deg, #fff2b8, #f5c451 40%, #a8781e 70%, #ffe08a); --cm-frame-glow: rgba(245, 196, 81, 0.55); }
+.cos-avatar[data-frame-preview='diamond'] { --cm-frame: conic-gradient(#ffffff, #b9f2ff, #e8d5ff, #ffffff, #c8fff4, #ffd6f5, #ffffff); --cm-frame-glow: rgba(200, 240, 255, 0.8); --cm-frame-spin: 4s; }
+
+html:not([data-avatar-frame='none']) .topbar-avatar,
+html:not([data-avatar-frame='none']) .social-hero-me > .social-avatar,
+.cos-avatar {
+  position: relative;
+}
+html[data-avatar-frame]:not([data-avatar-frame='none']) .topbar-avatar::before,
+html[data-avatar-frame]:not([data-avatar-frame='none']) .social-hero-me > .social-avatar::before,
+.cos-avatar::before {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  padding: 3px;
+  background: var(--cm-frame, none);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: cm-frame-spin var(--cm-frame-spin, 0s) linear infinite;
+  pointer-events: none;
+}
+html[data-avatar-frame]:not([data-avatar-frame='none']) .social-hero-me > .social-avatar::before {
+  inset: -6px;
+  padding: 5px;
+}
+html[data-avatar-frame]:not([data-avatar-frame='none']) .topbar-avatar,
+.cos-avatar {
+  box-shadow: 0 0 12px var(--cm-frame-glow, transparent);
+}
+@keyframes cm-frame-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .topbar-avatar::before,
+  .social-avatar::before,
+  .cos-avatar::before {
+    animation: none !important;
+  }
+}
+html[data-perf='saver'] .topbar-avatar::before,
+html[data-perf='saver'] .social-avatar::before,
+html[data-perf='saver'] .cos-avatar::before,
+html.doc-hidden .topbar-avatar::before,
+html.doc-hidden .cos-avatar::before {
+  animation: none;
+}
+
+/* Extras panel (Settings → Look). */
+#extras-panel .cos-group {
+  display: grid;
+  gap: 4px;
+  margin-top: 14px;
+}
+#extras-panel .cos-group > small {
+  color: var(--muted);
+}
+.cos-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 8px;
+  margin-top: 6px;
+}
+.cos-choice {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-height: 92px;
+  padding: 12px 8px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 12px;
+  background: rgba(var(--tint), 0.03);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, transform 0.15s;
+}
+.cos-choice:hover {
+  border-color: var(--border);
+  background: rgba(var(--tint), 0.06);
+}
+.cos-choice.active {
+  border-color: var(--accent);
+  background: rgba(var(--accent-rgb), 0.12);
+}
+.cos-choice:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.cos-choice.extra-locked .cos-name {
+  color: var(--muted);
+}
+.cos-choice.extra-locked::after,
+.cos-choice.extra-trial::after,
+.cos-choice.extra-season::after {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  font-size: 12px;
+}
+.cos-choice.extra-locked::after,
+.cos-choice.extra-trial::after {
+  content: '♥';
+}
+.cos-choice.extra-season::after {
+  content: '❄';
+}
+.cos-name {
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+}
+.cos-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  image-rendering: auto;
+}
+.cos-choice[data-cosmetic='appIcon:pixel'] .cos-icon {
+  image-rendering: pixelated;
+}
+.cos-avatar {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  margin-top: 4px;
+  border-radius: 50%;
+  color: var(--accent);
+  background: rgba(var(--accent-rgb), 0.16);
+}
+.cos-avatar svg {
+  width: 18px;
+  height: 18px;
+}
+.cos-card {
+  position: relative;
+  display: block;
+  width: 34px;
+  height: 56px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: linear-gradient(160deg, rgba(var(--accent-rgb), 0.55), rgba(var(--accent-2-rgb), 0.35)), var(--bg);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+}
+.cos-card i {
+  position: absolute;
+  left: 5px;
+  right: 9px;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.7);
+}
+.cos-card i:nth-child(1) { top: 10px; right: 14px; }
+.cos-card i:nth-child(2) { top: 18px; height: 8px; }
+.cos-card i:nth-child(3) { top: 32px; }
+.cos-card[data-card-preview='neon'] { background: linear-gradient(160deg, #14052e, #03141f); box-shadow: inset 0 0 0 2px #ff4fb0, 0 0 10px rgba(0, 229, 255, 0.45); }
+.cos-card[data-card-preview='paper'] { background: repeating-linear-gradient(0deg, #f4ecdc 0 6px, #e7dcc6 6px 7px); }
+.cos-card[data-card-preview='paper'] i { background: rgba(42, 33, 24, 0.7); }
+.cos-card[data-card-preview='frost'] { background: radial-gradient(circle at 30% 20%, #fff 0 1px, transparent 2px), radial-gradient(circle at 70% 60%, #fff 0 1px, transparent 2px), linear-gradient(160deg, #0b2340, #1b5684); }
+.cos-card[data-card-preview='gold'] { background: linear-gradient(160deg, #1a1208, #3a2a0f); box-shadow: inset 0 0 0 2px #f5c451; }
+.cos-card[data-card-preview='gold'] i { background: #f5c451; }
+.cos-skin {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  max-width: 96px;
+  height: 30px;
+  padding: 0 7px;
+  border-radius: 8px;
+  border: 1px solid var(--border-soft);
+  background: rgba(var(--bg-rgb), 0.92);
+}
+.cos-skin i {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: rgba(var(--accent-rgb), 0.55);
+}
+.cos-skin i:last-child {
+  border-radius: 50%;
+  background: var(--accent);
+}
+.cos-skin b {
+  flex: 1;
+  height: 3px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--accent) 45%, rgba(var(--tint), 0.15) 45%);
+}
+.cos-skin[data-skin-preview='minimal'] { border-color: transparent; background: var(--bg); }
+.cos-skin[data-skin-preview='glass'] { background: linear-gradient(180deg, rgba(var(--tint), 0.16), rgba(var(--tint), 0.04)); border-color: rgba(var(--tint), 0.22); }
+.cos-skin[data-skin-preview='cassette'] { border-top: 3px solid var(--accent); background: repeating-linear-gradient(90deg, transparent 0 6px, rgba(var(--tint), 0.06) 6px 7px), var(--panel); }
+.cos-skin[data-skin-preview='radio'] { background: repeating-linear-gradient(0deg, rgba(var(--tint), 0.06) 0 2px, transparent 2px 4px), var(--panel); }
+.cos-skin[data-skin-preview='radio'] i:first-child { border-radius: 50%; }
+.cos-skin[data-skin-preview='gold'] { border-color: rgba(245, 196, 81, 0.6); background: linear-gradient(90deg, rgba(245, 196, 81, 0.2), rgba(var(--bg-rgb), 0.92) 40%); }
+.cos-skin[data-skin-preview='gold'] i:last-child { background: linear-gradient(135deg, #fff2b8, #f5c451 45%, #c8902a); }
+.cos-season {
+  display: inline-block;
+  margin: 8px 0 0;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  background: rgba(var(--accent-rgb), 0.12);
+  border: 1px solid rgba(var(--accent-rgb), 0.3);
+}
+
+/* Giveaway codes (Settings → System). */
+#redeem-panel .redeem-row {
+  display: flex;
+  gap: 8px;
+  margin: 10px 0 6px;
+}
+#redeem-input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--panel-2);
+  color: var(--text);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+#redeem-input::placeholder {
+  text-transform: none;
+  letter-spacing: normal;
+  font-family: inherit;
+  color: var(--muted-2, var(--muted));
+}
+#redeem-input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+#redeem-input.invalid {
+  border-color: var(--danger);
+}
+.redeem-owned {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(var(--accent-rgb), 0.08);
+}
+.redeem-owned ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.redeem-owned li {
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  background: rgba(var(--tint), 0.06);
 }

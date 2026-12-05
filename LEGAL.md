@@ -353,3 +353,14 @@ offiziellen Seiten von Deezer, Apple Music, YouTube Music und Spotify.
   Kauf einer digitalen Leistung. Würde der Code exklusiv gegen Geld vergeben, wäre das ein
   Verkauf – mit Impressumspflicht (voller Name) und Verbraucherrecht. Deshalb: den Code
   **nie** nur Spendern geben.
+- **Gewinnspiel-Codes** (seit 2.12, `GW-XXXX-XXXX-XXXX-XXXX`, einlösbar unter
+  Einstellungen → System) werden **nur kostenlos** verlost oder verschenkt – nie verkauft, nie
+  gegen eine Spende, ein Abo oder eine andere Gegenleistung getauscht und nie als
+  Spenden-Dankeschön. Was sie öffnen (Gold-Paket, Diamant-Rahmen, alle Supporter-Extras), ist
+  rein optisch; keine Funktion hängt daran. Die Teilnahme an einem Gewinnspiel darf nichts
+  kosten (kein Kauf, keine Spende als Bedingung) – sonst wäre es ein Glücksspiel bzw. ein
+  Verkauf. In der App liegen nur gesalzene SHA-256-Hashes der Codes
+  (`renderer/core/gift-codes.js`), die Klartext-Codes bewahrt der Betreiber außerhalb des
+  Repositorys auf.
+- **Saison-Extras** (z. B. das Winter-Paket vom 1. Dezember bis 6. Januar) sind während der
+  Saison für alle frei und danach normale Supporter-Extras mit demselben öffentlichen Code.

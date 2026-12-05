@@ -154,9 +154,10 @@ check('picker groups: every motion style in exactly one group, no strays', () =>
   }
 });
 
-check('the twenty-seven motion styles are known, frame styles exclude the stacked one', () => {
-  assert.deepEqual(plain(LV.STYLES), ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs']);
-  assert.deepEqual(plain(LV.FRAME_STYLES), ['poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs']);
+check('the twenty-eight motion styles are known, frame styles exclude the stacked one', () => {
+  assert.deepEqual(plain(LV.STYLES), ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs', 'snowglobe']);
+  assert.deepEqual(plain(LV.FRAME_STYLES), ['poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs', 'snowglobe']);
+  assert.equal(LV.pickerGroupOf('snowglobe'), 'scene');
   assert.equal(LV.isStyle('poster'), true);
   assert.equal(LV.isStyle('glitch'), true);
   assert.equal(LV.isStyle('collage'), true);
@@ -626,6 +627,34 @@ check('chatThread: one side per line, duet with the next line, at most four bubb
   assert.equal(last.typing, 'me', 'at the end of a line the other side types');
   assert.equal(plain(LV.chatThread(chunks, 0, { lineIndex: 0 })).typing, 'me', 'mid-line the same side keeps typing');
   assert.equal(plain(LV.chatThread(chunks, chunks.length - 1, { lineIndex: 0 })).typing, '', 'no next line: nobody types');
+});
+
+check('snow globe (2.12): wintry night for every cover, readable words, deterministic snow', () => {
+  for (const colors of covers.concat([null, ['#ff2200', '#ffcc00'], ['#22cc44', '#88ff00']])) {
+    const c = LV.snowglobeColors(colors);
+    ['bg', 'bg2', 'glass', 'hill', 'fg', 'key', 'base', 'baseHi'].forEach((name) => assert.match(c[name], /^#[0-9a-f]{6}$/i, name));
+    const [hue, , light] = LV.rgbToHsl(LV.hexToRgb(c.bg));
+    assert.ok(hue >= 190 && hue <= 245, `night stays blue (${hue})`);
+    assert.ok(light < 0.12, 'dark sky');
+    assert.ok(LV.contrast(c.fg, c.bg) >= 12, 'white words');
+    assert.ok(LV.contrast(c.key, c.bg) >= 8, 'keyword');
+  }
+  const frame = plain(LV.snowglobeFrame(frameChunkLong, 5, {}));
+  assert.deepEqual(frame, plain(LV.snowglobeFrame(frameChunkLong, 5, {})), 'deterministic');
+  assert.equal(frame.rows.flat().length, frameChunkLong.words.length);
+  assert.ok(['left', 'right'].includes(frame.sway));
+  assert.ok(Math.abs(frame.tilt) <= 2.5);
+  assert.equal(LV.snowglobeFrame(frameChunkLong, 5, { portrait: true }).stack, true);
+  const snow = LV.snowField(9, 30);
+  assert.equal(snow.length, 30);
+  assert.deepEqual(plain(snow), plain(LV.snowField(9, 30)));
+  snow.forEach((flake) => {
+    assert.ok(flake.x >= 0 && flake.x <= 100);
+    assert.ok(flake.dur >= 5 && flake.dur <= 12);
+    assert.ok(flake.delay >= 0 && flake.delay <= 12);
+    assert.ok(Math.abs(flake.drift) <= 4);
+  });
+  assert.equal(LV.snowField(1, 999).length, 60, 'capped');
 });
 
 check('aurora: four veils, keyword bright on the dark ground, rows stack upright', () => {
