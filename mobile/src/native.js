@@ -1060,6 +1060,53 @@
       }
     },
 
+    // Neue Veröffentlichungen gefolgter Artists (2.12): dasselbe Deezer-
+    // Endpoint wie die Künstlerseite, höchstens 3 Anfragen gleichzeitig.
+    artistReleases: async (input) => {
+      const query = input && typeof input === 'object' ? input : {};
+      const ids = [];
+      const push = (value) => {
+        const id = Number(value);
+        if (Number.isInteger(id) && id > 0 && !ids.includes(id) && ids.length < 20) ids.push(id);
+      };
+      (Array.isArray(query.ids) ? query.ids : [query.deezerId]).forEach(push);
+      if (!ids.length) return { releases: [], errors: [], error: 'Kein Künstler angegeben.' };
+      const releaseTypes = ['album', 'single', 'ep'];
+      const queue = ids.slice();
+      const releases = [];
+      const errors = [];
+      const worker = async () => {
+        for (;;) {
+          const id = queue.shift();
+          if (!id) return;
+          try {
+            const json = await requestJson(`https://api.deezer.com/artist/${id}/albums?limit=50`);
+            (json && Array.isArray(json.data) ? json.data : []).forEach((album) => {
+              const albumId = Number(album && album.id) || 0;
+              if (!albumId) return;
+              let type = cleanText(album.record_type, 20).toLowerCase();
+              if (type === 'compile') type = 'album';
+              if (!releaseTypes.includes(type)) return;
+              releases.push({
+                id: albumId,
+                artistId: Number(album.artist && album.artist.id) || id,
+                artist: cleanText(album.artist && album.artist.name, 200),
+                title: cleanText(album.title, 200),
+                cover: cleanUrl(album.cover_xl || album.cover_big || album.cover_medium || album.cover || ''),
+                date: cleanText(album.release_date, 10),
+                type,
+                link: cleanUrl(album.link),
+              });
+            });
+          } catch (error) {
+            errors.push({ id, message: friendlyNetError(error).message || 'nicht erreichbar' });
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(3, queue.length) }, worker));
+      return { releases, errors };
+    },
+
     // Deezer- (Zahl von der Künstlerseite oder 'deezer:<id>') und Apple-Alben
     // ('apple:<id>'); mehr als 25 Titel holt core/albums.js nach.
     albumTracks: async (input) => {

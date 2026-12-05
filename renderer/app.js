@@ -155,6 +155,10 @@
       '<svg class="ic" viewBox="0 0 24 24"><path d="M9 3v5"></path><path d="M15 3v5"></path><path d="M6 8h12v3a6 6 0 0 1-12 0V8Z"></path><path d="M12 17v4"></path></svg>',
     refresh:
       '<svg class="ic" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"></path><path d="M4 4v4h4"></path><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"></path><path d="M20 20v-4h-4"></path></svg>',
+    check:
+      '<svg class="ic" viewBox="0 0 24 24"><path d="M4 12.5 9.5 18 20 6.5"></path></svg>',
+    bell:
+      '<svg class="ic" viewBox="0 0 24 24"><path d="M6 16V10a6 6 0 0 1 12 0v6"></path><path d="M4 16h16"></path><path d="M10 19a2 2 0 0 0 4 0"></path></svg>',
     scissors:
       '<svg class="ic" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M20 4 8.1 15.9"></path><path d="M14.5 14.5 20 20"></path><path d="M8.1 8.1 12 12"></path></svg>',
     expand:
@@ -340,6 +344,16 @@
     return CMAchievements.clean(raw) || CMAchievements.fresh();
   }
 
+  // Followed artists (core/follow.js): repaired on load, capped at 200.
+  function loadFollow() {
+    if (!window.CMFollow) return { artists: [], seen: {}, lastCheck: 0, cursor: 0 };
+    return window.CMFollow.normalize(readJSON(STORAGE.follow, null));
+  }
+
+  function saveFollow() {
+    writeJSON(STORAGE.follow, state.follow);
+  }
+
   function saveAchievements() {
     writeJSON(STORAGE.achievements, state.achievements);
   }
@@ -428,6 +442,7 @@
     session: loadSession(),
     lyricPicker: loadLyricPicker(),
     achievements: loadAchievements(),
+    follow: loadFollow(), // followed artists + new releases cache (see core/follow.js)
     achievementFilter: 'all', // view only
   };
 
@@ -450,6 +465,10 @@
   let pluginSearchRequestId = 0;
   let albumSearchRequestId = 0;
   let albumStub = null; // smoke test only: stand-in album catalogue (window.cm is frozen)
+  // New releases of followed artists (memory only; the follow list is saved in
+  // cleanmusic.follow.v1). `followCache` holds the last bridge answer.
+  let followCache = { releases: [], at: 0, loading: false, errors: [] };
+  let followTimer = null;
   let radioMetaTimer = null; // polls the ICY title while a radio station plays
   let radioMetaToken = 0; // ignores late answers after a station change
   let playToken = 0;
@@ -2921,6 +2940,9 @@
     const trackDisliked = tasteEntry ? tasteTrackValue(tasteEntry) < 0 : false;
     const artistLiked = tasteEntry ? tasteArtistValue(tasteEntry) > 0 : false;
     const artistDisliked = tasteEntry ? tasteArtistValue(tasteEntry) < 0 : false;
+    const followOn = tasteArtist
+      ? isFollowingArtist({ id: tasteEntry.artistId, name: tasteArtist })
+      : false;
     menu.innerHTML = `
       ${
         entries.length === 1 && entries[0].title
@@ -2995,6 +3017,15 @@
                     </button>`
                  : ''
              }
+             <div class="menu-sep"></div>`
+          : ''
+      }
+      ${
+        tasteArtist
+          ? `<button class="service-menu-item" data-ctx-follow>
+               <span class="menu-ic">${followOn ? ICONS.check : ICONS.heart}</span>
+               <span class="menu-text">${followOn ? t('follow.unfollowArtist') : t('follow.followArtist')}</span>
+             </button>
              <div class="menu-sep"></div>`
           : ''
       }
@@ -4148,6 +4179,18 @@
 
         <section class="home-section" id="home-friends" hidden></section>
 
+        <section class="home-section" id="home-follow-section" hidden>
+          <div class="home-section-head">
+            <div class="home-section-title">
+              <h2>${t('follow.title')}</h2>
+              <span class="muted small">${t('follow.sub')}</span>
+            </div>
+            <button class="btn ghost small" data-follow-action="refresh">${ICONS.refresh} ${t('follow.check')}</button>
+          </div>
+          <div id="home-follow" class="charts-row follow-row"></div>
+          <div id="home-follow-artists" class="follow-artists"></div>
+        </section>
+
         <section class="home-section" id="home-podcasts-section" hidden>
           <div class="home-section-head">
             <div class="home-section-title">
@@ -4258,6 +4301,7 @@
     renderHomeRecs();
     renderHomeMixes();
     renderHomeFriends();
+    renderHomeFollow();
     renderHomePodcasts();
     renderHomeCharts();
     renderHomeRediscover();
@@ -6468,6 +6512,257 @@
       .slice(0, 6)
       .map((entry, index) => episodeRow(entry, index, 'podinbox'))
       .join('');
+  }
+
+  /* --- Followed artists & new releases (2.12) -------------------------- *
+   * "Neu von deinen Artists": the follow list lives in cleanmusic.follow.v1
+   * (core/follow.js), the releases themselves are asked from Deezer only in
+   * the main process (`artist-releases`) and kept in memory. One check every
+   * 12 hours asks at most 20 artists round-robin; the optional Windows
+   * notification summarises what is new once per check. */
+
+  function followAvailable() {
+    return Boolean(window.CMFollow && bridge && bridge.artistReleases);
+  }
+
+  function followArtistData(artist) {
+    const source = artist && typeof artist === 'object' ? artist : { name: artist };
+    const raw = String(source.name || '').trim();
+    return {
+      id: Number(source.id != null ? source.id : source.deezerId) || 0,
+      name: primaryArtist(raw) || raw,
+      picture: String(source.picture || ''),
+    };
+  }
+
+  function isFollowingArtist(artist) {
+    if (!window.CMFollow) return false;
+    const data = followArtistData(artist);
+    if (data.id) return window.CMFollow.isFollowing(state.follow, data.id);
+    const key = normKey(data.name);
+    return Boolean(key) && state.follow.artists.some((row) => normKey(row.name) === key);
+  }
+
+  function followDateLabel(date) {
+    const at = Date.parse(date);
+    if (!Number.isFinite(at)) return '';
+    return new Date(at).toLocaleDateString(CMI18n.locale() === 'en' ? 'en-GB' : 'de-DE', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    });
+  }
+
+  function releaseTypeLabel(type) {
+    if (type === 'single') return t('artist.kindSingle');
+    if (type === 'ep') return t('artist.kindEp');
+    return t('artist.kindAlbum');
+  }
+
+  function followNewReleases(now = Date.now()) {
+    if (!window.CMFollow) return [];
+    return window.CMFollow.newReleases(state.follow, followCache.releases, now);
+  }
+
+  function followCardHtml(release) {
+    const label = `${release.title}${release.artist ? ` – ${release.artist}` : ''}`;
+    return `
+      <article class="chart-card follow-card" data-follow-release="${release.id}" title="${esc(label)}">
+        <div class="chart-art">
+          ${
+            release.cover
+              ? `<img src="${esc(release.cover)}" alt="" loading="lazy" draggable="false" />`
+              : '<span class="chart-fallback">♪</span>'
+          }
+          <span class="follow-tag">${esc(releaseTypeLabel(release.type))}</span>
+        </div>
+        <div class="chart-title">${esc(release.title)}</div>
+        <div class="chart-sub">${esc(
+          [release.artist, release.date ? followDateLabel(release.date) : ''].filter(Boolean).join(' · ')
+        )}</div>
+      </article>`;
+  }
+
+  function followArtistChip(artist) {
+    return `
+      <div class="follow-artist">
+        <button class="follow-open" data-follow-open="${artist.id}" data-follow-name="${esc(artist.name)}"
+          title="${esc(t('follow.openArtist', { artist: artist.name }))}">
+          ${
+            artist.picture
+              ? `<img src="${esc(artist.picture)}" alt="" loading="lazy" />`
+              : '<span class="follow-avatar">♪</span>'
+          }
+          <span>${esc(artist.name)}</span>
+        </button>
+        <button class="follow-x" data-follow-unfollow="${artist.id}" title="${esc(t('follow.unfollow'))}"
+          aria-label="${esc(t('follow.unfollow'))}">${ICONS.close}</button>
+      </div>`;
+  }
+
+  function renderHomeFollow() {
+    const section = $('#home-follow-section');
+    const host = $('#home-follow');
+    const artistsHost = $('#home-follow-artists');
+    if (!section || !host) return;
+    const artists = (state.follow && state.follow.artists) || [];
+    section.hidden = !artists.length;
+    if (!artists.length) {
+      host.innerHTML = '';
+      if (artistsHost) artistsHost.innerHTML = '';
+      return;
+    }
+    const releases = followNewReleases();
+    if (followCache.loading && !releases.length) {
+      host.innerHTML = skeletonCards(4);
+    } else if (!releases.length) {
+      host.innerHTML = `<div class="charts-empty">
+        <span>${esc(followCache.errors.length ? t('follow.failed') : t('follow.empty'))}</span>
+        <button class="btn ghost small" data-follow-action="refresh">${t('follow.check')}</button>
+      </div>`;
+    } else {
+      host.innerHTML = releases.map(followCardHtml).join('');
+    }
+    if (artistsHost) {
+      artistsHost.innerHTML = `
+        <div class="follow-artists-head">${esc(t('follow.artistsTitle', { count: artists.length }))}</div>
+        <div class="follow-artist-row">${artists.map(followArtistChip).join('')}</div>`;
+    }
+  }
+
+  async function loadFollowReleases(force = false) {
+    if (!followAvailable()) return { ok: false, reason: 'missing' };
+    const artists = (state.follow && state.follow.artists) || [];
+    if (!artists.length) {
+      followCache = { releases: [], at: Date.now(), loading: false, errors: [] };
+      renderHomeFollow();
+      return { ok: true, releases: 0, skipped: 'no-artists' };
+    }
+    const plan = window.CMFollow.checkPlan(state.follow, Date.now());
+    if (!force && !plan.due) return { ok: true, skipped: 'not-due' };
+    const chosen = plan.due ? plan.artists : artists.slice(0, window.CMFollow.LIMITS.perCheck);
+    const ids = chosen.map((row) => row.id);
+    followCache.loading = true;
+    renderHomeFollow();
+    let result;
+    try {
+      result = await bridge.artistReleases({ ids });
+    } catch (error) {
+      result = { releases: [], errors: [], error: error.message };
+    }
+    followCache.loading = false;
+    followCache.at = Date.now();
+    followCache.errors = Array.isArray(result && result.errors) ? result.errors : [];
+    if (result && Array.isArray(result.releases)) {
+      const asked = new Set(ids);
+      const kept = followCache.releases.filter((row) => !asked.has(row.artistId));
+      const byId = new Map();
+      kept.concat(result.releases).forEach((row) => byId.set(row.id, row));
+      followCache.releases = Array.from(byId.values());
+      if (plan.due) {
+        state.follow.lastCheck = plan.lastCheck;
+        state.follow.cursor = plan.cursor;
+        saveFollow();
+      }
+      notifyFollowReleases().catch(() => {});
+    } else if (!followCache.errors.length) {
+      followCache.errors = [{ id: 0, message: (result && result.error) || '' }];
+    }
+    renderHomeFollow();
+    return { ok: true, releases: followCache.releases.length, errors: followCache.errors.length };
+  }
+
+  // One summary notification per check (setting followNotify, off by default).
+  async function notifyFollowReleases() {
+    if (!state.settings.followNotify || !bridge.notifyFollowReleases) return false;
+    if (state.info && state.info.smoke) return false;
+    const candidates = window.CMFollow.notifyCandidates(state.follow, followCache.releases, Date.now());
+    if (!candidates.length) return false;
+    const lines = candidates.slice(0, 3).map((row) => (row.artist ? `${row.artist} – ${row.title}` : row.title));
+    const more = candidates.length - lines.length;
+    let shown = null;
+    try {
+      shown = await bridge.notifyFollowReleases({
+        title: t('follow.notifyTitle', { count: candidates.length }),
+        body: lines.join('\n') + (more > 0 ? `\n${t('follow.notifyMore', { count: more })}` : ''),
+      });
+    } catch {
+      shown = null;
+    }
+    // Remember them either way, so the next check does not repeat the summary.
+    state.follow = window.CMFollow.markSeen(state.follow, candidates, Date.now());
+    saveFollow();
+    return Boolean(shown && shown.shown);
+  }
+
+  async function openFollowRelease(id) {
+    const release = followCache.releases.find((row) => Number(row.id) === Number(id));
+    if (!release) return;
+    await openSearchAlbum({
+      source: 'deezer',
+      id: release.id,
+      title: release.title,
+      artist: release.artist,
+      cover: release.cover,
+      year: (release.date || '').slice(0, 4),
+      type: release.type,
+      sourceLabel: 'Deezer',
+    });
+  }
+
+  // Follow / unfollow an artist (Deezer id when known, otherwise looked up by
+  // name via the artist page). Returns the new state of the button.
+  async function toggleFollowArtist(input) {
+    if (!window.CMFollow) return false;
+    const data = followArtistData(input);
+    if (isFollowingArtist(data)) {
+      const target = data.id
+        ? data
+        : state.follow.artists.find((row) => normKey(row.name) === normKey(data.name));
+      state.follow = window.CMFollow.unfollow(state.follow, target && target.id);
+      saveFollow();
+      renderHomeFollow();
+      if (state.view === 'artist') renderArtist();
+      toast(t('follow.removed', { artist: (target && target.name) || data.name }));
+      return false;
+    }
+    let id = data.id;
+    let name = data.name;
+    let picture = data.picture;
+    if (!id && name && bridge.artistPage) {
+      try {
+        const page = await bridge.artistPage({ name });
+        if (page && page.artist && page.artist.id) {
+          id = Number(page.artist.id);
+          name = page.artist.name || name;
+          picture = page.artist.picture || picture;
+        }
+      } catch {
+        /* treated as not found below */
+      }
+    }
+    if (!id) {
+      toast(t('follow.notFound', { artist: name }));
+      return false;
+    }
+    state.follow = window.CMFollow.toggle(state.follow, { id, name, picture }, Date.now()).state;
+    saveFollow();
+    renderHomeFollow();
+    if (state.view === 'artist') renderArtist();
+    toast(t('follow.added', { artist: name }));
+    if (!(state.info && state.info.smoke)) loadFollowReleases(true).catch(() => {});
+    return true;
+  }
+
+  function initFollow() {
+    if (!window.CMFollow) return;
+    renderHomeFollow();
+    if (followTimer) clearInterval(followTimer);
+    followTimer = setInterval(() => loadFollowReleases(false).catch(() => {}), 30 * 60 * 1000);
+    setTimeout(() => {
+      if (state.info && state.info.smoke) return;
+      loadFollowReleases(false).catch(() => {});
+    }, 8000);
   }
 
   /* --- Player rules ---------------------------------------------------- */
@@ -9456,6 +9751,7 @@
       'Neue Extras unter Einstellungen → Darstellung → „Extras“: Player-Skins (Minimal, Glas, Kassette, Retro-Radio – auch im Mini-Player), App-Symbole für Fenster, Taskleiste und Infobereich (Dunkel, Neon, Pixel, Frost), Profil-Rahmen um deinen Avatar (Ring, Neon, Regenbogen, Frost) und Designs für die Teilen-Bilder aus Rückblick und „Dein Jahr 2026“ (Neon, Papier, Frost). Minimal, Dunkel und Ring sind frei, der Rest gehört zu den Supporter-Extras (7 Tage Probezeit, kostenloser Code auf Ko-fi und im Discord).',
       'Gewinnspiel-Codes: Unter Einstellungen → System → „Code einlösen“ lassen sich Codes der Form GW-XXXX-XXXX-XXXX-XXXX einlösen, die es bei Gewinnspielen gibt – z. B. das Gold-Paket (Player-Skin, App-Symbol, Profil-Rahmen und Teilen-Karte in Gold), den Diamant-Rahmen oder alle Supporter-Extras auf einmal. Gewinne werden mit Fanfare gefeiert und bleiben dauerhaft freigeschaltet. Gewinnspiel-Codes sind immer kostenlos und werden nie verkauft.',
       'Radiosender haben jetzt ihre eigene Favoriten-Liste: Ein ♥ an einem Sender landet unter Radio → „Meine Sender“ (ganz oben, mit einem Klick live), die Favoriten in der Bibliothek zeigen nur noch Songs. Bereits favorisierte Sender ziehen automatisch mit um – es geht nichts verloren, und Backups bleiben gleich.',
+      'Artists folgen: Auf der Künstlerseite und im Titel-Menü („Artist folgen“) kannst du Künstlern folgen. Die Startseite zeigt dann „Neu von deinen Artists“ mit den Alben und Singles, die nach dem Folgen erschienen sind (bis 90 Tage alt) – ein Klick öffnet die Titelliste über den bekannten Album-Weg, Entfolgen geht direkt an der Künstler-Kachel. Ein optionaler Windows-Hinweis meldet Neues (Einstellungen → Wiedergabe, Standard aus).',
     ],
     '2.11.0': [
       'Optionale Erfolge: 112 Meilensteine fürs Hören, Sammeln, Entdecken und Machen – vom ersten Titel über 5.000 Titel und 1.000 Stunden bis zu allen 27 Motion-Stilen und allen Extras. Jeder Erfolg gibt Punkte; alle 10 Punkte gibt es einen Schlüssel. Damit lassen sich ausschließlich **neue Profil-Abzeichen** freischalten (12 Stück, vom „Anfang“ bis „Marathon“) – alle bestehenden Funktionen, Themes, Hintergründe, Effekte und Extras bleiben unverändert frei nutzbar. Die Erfolge sind standardmäßig aktiv, lassen sich jederzeit abschalten, Fortschritt bleibt lokal und reist im Backup mit. Erreichte Erfolge erscheinen als große Einblendung mit kurzer Fanfare (Ton in der Ansicht abschaltbar). Zu finden unter Bibliothek → Erfolge und als Karte auf der Startseite.',
@@ -9812,6 +10108,7 @@
       'New extras under Settings → Appearance → “Extras”: player skins (Minimal, Glass, Cassette, Retro radio – also in the mini player), app icons for the window, taskbar and tray (Dark, Neon, Pixel, Frost), profile frames around your avatar (Ring, Neon, Rainbow, Frost) and designs for the share images from the review and “Your 2026” (Neon, Paper, Frost). Minimal, Dark and Ring are free, the rest belongs to the supporter extras (7-day trial, free code on Ko-fi and in the Discord).',
       'Giveaway codes: under Settings → System → “Redeem a code” you can redeem codes like GW-XXXX-XXXX-XXXX-XXXX from giveaways – e.g. the Gold pack (player skin, app icon, profile frame and share card in gold), the Diamond frame or all supporter extras at once. Wins are celebrated with a fanfare and stay unlocked for good. Giveaway codes are always free and never sold.',
       'Radio stations now have their own favorites list: a ♥ on a station lands under Radio → “My stations” (right at the top, live with one click), while the favorites in your library show songs only. Stations you already liked move over automatically – nothing gets lost, and backups stay the same.',
+      'Follow artists: on the artist page and in a track’s menu (“Follow artist”) you can follow artists. The home page then shows “New from your artists” with the albums and singles released after you followed them (up to 90 days old) – one click opens the track list through the familiar album view, and you can unfollow right on the artist chip. An optional Windows notification announces new releases (Settings → Playback, off by default).',
     ],
     '2.11.0': [
       'Optional achievements: 112 milestones for listening, collecting, discovering and creating – from your first track and 5,000 tracks to 1,000 hours, all 27 motion styles and every extra. Every achievement gives points; every 10 points earn a key. Keys unlock **new profile badges only** (12 of them, from “The beginning” to “Marathon”) – every existing feature, theme, background, effect and extra stays freely usable and unchanged. Achievements are enabled by default, can be switched off at any time, progress stays local and travels with your backup. Reached achievements appear as a large overlay with a short fanfare (sound can be switched off in the view). Find them under Library → Achievements and as a card on the home page.',
@@ -13096,6 +13393,7 @@
     }
     const { artist, top, albums, related } = page.data;
     const album = page.album;
+    const followingArtist = isFollowingArtist({ id: artist.id, name: artist.name });
     const artistTaste = tasteArtistValue(top[0] || { artist: artist.name, kind: 'preview' });
     const kind = (type) =>
       type === 'single'
@@ -13123,6 +13421,9 @@
               ${top.length ? `<button class="btn primary" data-artist-action="play">${ICONS.play} ${t('artist.playTop')}</button>` : ''}
               ${top.length ? `<button class="btn ghost" data-artist-action="radio">${ICONS.radio} ${t('artist.radio')}</button>` : ''}
               ${top.length ? `<button class="btn ghost" data-artist-action="shuffle">${ICONS.shuffle} ${t('player.shuffle')}</button>` : ''}
+              <button class="btn ghost small ${followingArtist ? 'on' : ''}" data-artist-action="follow">${followingArtist ? ICONS.check : ICONS.heart} ${esc(
+                followingArtist ? t('follow.following') : t('follow.follow')
+              )}</button>
               <button class="btn ghost small" data-artist-action="taste-like">${ICONS.like} ${t(
                 'menu.moreLikeThis'
               )}${artistTaste > 0 ? ' ✓' : ''}</button>
@@ -13228,6 +13529,15 @@
               return;
             case 'shuffle':
               playListShuffled('artist');
+              return;
+            case 'follow':
+              if (page && page.data && page.data.artist) {
+                toggleFollowArtist({
+                  id: page.data.artist.id,
+                  name: page.data.artist.name,
+                  picture: page.data.artist.picture,
+                });
+              }
               return;
             case 'taste-like':
             case 'taste-dislike': {
@@ -22797,6 +23107,7 @@
     'appIcon',
     'avatarFrame',
     'cardDesign',
+    'followNotify',
   ];
 
   let autoBackup = Object.assign({ enabled: false, folder: '', lastAt: 0, status: '' }, readJSON(STORAGE.autoBackup, {}) || {});
@@ -22817,6 +23128,7 @@
       // Neuinstallation oder beim Wechsel zwischen Geräten verloren.
       stats,
       achievements: state.achievements,
+      follow: state.follow,
     };
   }
 
@@ -22931,7 +23243,7 @@
   }
 
   function mergeBackup(data) {
-    const counts = { favorites: 0, playlists: 0, credits: 0, history: 0, taste: 0, later: 0, folders: 0 };
+    const counts = { favorites: 0, playlists: 0, credits: 0, history: 0, taste: 0, later: 0, folders: 0, follow: 0 };
     const collection = data.collection && typeof data.collection === 'object' ? data.collection : {};
 
     (Array.isArray(collection.folders) ? collection.folders : [])
@@ -23083,6 +23395,16 @@
     BACKUP_SETTINGS.forEach((key) => {
       if (key in settings && typeof settings[key] === typeof state.settings[key]) state.settings[key] = settings[key];
     });
+
+    // Followed artists: merge only adds, existing rows stay (core/follow.js).
+    if (window.CMFollow && data.follow && typeof data.follow === 'object') {
+      const before = state.follow.artists.length;
+      state.follow = window.CMFollow.merge(state.follow, data.follow);
+      saveFollow();
+      counts.follow = state.follow.artists.length - before;
+      renderHomeFollow();
+    }
+
     saveSettings();
     persistCredits();
     onCollectionChanged({ favorites: true });
@@ -24566,6 +24888,13 @@
             </span>
             <input type="checkbox" id="opt-autoplay" ${autoplayOn() ? 'checked' : ''} />
           </label>
+          <label class="toggle-row">
+            <span>
+              <strong>${t('follow.notifySetting')}</strong>
+              <small>${t('follow.notifyHelp')}</small>
+            </span>
+            <input type="checkbox" id="opt-follownotify" ${state.settings.followNotify ? 'checked' : ''} />
+          </label>
           <label class="toggle-row advanced-only">
             <span>
               <strong>${t('settings.playback.markAi')}</strong>
@@ -25692,6 +26021,15 @@ ${updatePanel()}
         return;
       }
 
+      if (event.target.closest('[data-ctx-follow]')) {
+        const entry = ctxEntries[0];
+        hideMenus();
+        if (entry && entry.artist) {
+          toggleFollowArtist({ id: entry.artistId, name: primaryArtist(entry.artist) || entry.artist, picture: '' });
+        }
+        return;
+      }
+
       const tasteItem = event.target.closest('[data-ctx-taste]');
       if (tasteItem) {
         const mode = tasteItem.dataset.ctxTaste;
@@ -25753,6 +26091,29 @@ ${updatePanel()}
       if (sessionAction) {
         if (sessionAction.dataset.sessionAction === 'restore') restoreSession();
         else dismissSession();
+        return;
+      }
+
+      const followRelease = event.target.closest('[data-follow-release]');
+      if (followRelease) {
+        openFollowRelease(Number(followRelease.dataset.followRelease));
+        return;
+      }
+
+      const followUnfollow = event.target.closest('[data-follow-unfollow]');
+      if (followUnfollow) {
+        toggleFollowArtist({ id: Number(followUnfollow.dataset.followUnfollow) });
+        return;
+      }
+
+      const followOpen = event.target.closest('[data-follow-open]');
+      if (followOpen) {
+        openArtist({ name: followOpen.dataset.followName, deezerId: Number(followOpen.dataset.followOpen) });
+        return;
+      }
+
+      if (event.target.closest('[data-follow-action="refresh"]')) {
+        loadFollowReleases(true).catch(() => {});
         return;
       }
 
@@ -26671,6 +27032,13 @@ ${updatePanel()}
         return;
       }
 
+      if (event.target.id === 'opt-follownotify') {
+        state.settings.followNotify = event.target.checked;
+        saveSettings();
+        toast(event.target.checked ? t('follow.notifyOn') : t('follow.notifyOff'));
+        return;
+      }
+
       if (event.target.id === 'opt-markai') {
         state.settings.markAi = event.target.checked;
         saveSettings();
@@ -27384,6 +27752,7 @@ ${updatePanel()}
     wireReview();
     wireWrapped();
     wirePodcasts();
+    initFollow();
     wireGlobal();
 
     // Visualizer: analyses the <audio> element, draws in the player bar
@@ -27559,6 +27928,51 @@ ${updatePanel()}
     openSettings,
     search: (query) => buildSearch(query),
     playList,
+    // Smoke only: follow an artist, show a stand-in release on the home page,
+    // survive a re-render, unfollow through the chip and restore everything.
+    followSmoke: () => {
+      if (!window.CMFollow) return { error: 'CMFollow fehlt' };
+      const keep = { follow: state.follow, cache: followCache };
+      const now = Date.now();
+      const DAY = 24 * 60 * 60 * 1000;
+      const iso = (ms) => new Date(ms).toISOString().slice(0, 10);
+      state.follow = window.CMFollow.normalize({
+        artists: [{ id: 27, name: 'Daft Punk', picture: '', followedAt: now - 10 * DAY }],
+      });
+      saveFollow();
+      followCache = {
+        at: now,
+        loading: false,
+        errors: [],
+        releases: [
+          { id: 900001, artistId: 27, artist: 'Daft Punk', title: 'Smoke Release', cover: '', date: iso(now - 3 * DAY), type: 'album' },
+          { id: 900002, artistId: 27, artist: 'Daft Punk', title: 'Smoke Old', cover: '', date: iso(now - 200 * DAY), type: 'album' },
+          { id: 900003, artistId: 999, artist: 'Niemand', title: 'Smoke Fremd', cover: '', date: iso(now - 2 * DAY), type: 'album' },
+        ],
+      };
+      buildHome();
+      const section = $('#home-follow-section');
+      const first = document.querySelector('#home-follow [data-follow-release]');
+      const out = {
+        followed: state.follow.artists.length === 1,
+        section: Boolean(section) && !section.hidden,
+        cards: document.querySelectorAll('#home-follow [data-follow-release]').length,
+        title: first ? first.querySelector('.chart-title').textContent : '',
+        chip: document.querySelectorAll('#home-follow-artists [data-follow-unfollow]').length,
+        stored: Boolean(localStorage.getItem('cleanmusic.follow.v1')),
+      };
+      buildHome();
+      out.reRender = document.querySelectorAll('#home-follow [data-follow-release]').length;
+      const button = document.querySelector('#home-follow-artists [data-follow-unfollow]');
+      if (button) button.click();
+      out.unfollowed = state.follow.artists.length === 0;
+      out.hiddenAfter = Boolean($('#home-follow-section') && $('#home-follow-section').hidden);
+      state.follow = keep.follow;
+      followCache = keep.cache;
+      saveFollow();
+      buildHome();
+      return out;
+    },
     // Smoke only: put a radio entry in the player and wait for its ICY title.
     radioMetaDemo: async (url, name = 'Smoke Radio') => {
       const previousQueue = state.queue;
@@ -29073,9 +29487,22 @@ ${updatePanel()}
             $('#fullscreen').hidden = false;
           }
           state.settings.lyricsEffect = style;
-          renderLyrics();
-          showLyricLine(1, true);
-          await wait(80);
+          // The hidden smoke window sometimes re-renders the stage late (or a
+          // DOM fullscreen change closes the player mid-loop). Build the style
+          // again until the stage really shows the target line – a bounded
+          // retry, the measurements below stay exactly as strict.
+          for (let attempt = 0; attempt < 4; attempt += 1) {
+            if (!state.fullscreen || $('#fullscreen').hidden) {
+              state.fullscreen = false;
+              openFullscreen();
+              $('#fullscreen').hidden = false;
+            }
+            renderLyrics();
+            showLyricLine(1, true);
+            await wait(attempt === 0 ? 80 : 120);
+            const probe = window.CMLyricStage.snapshot() || {};
+            if (style === 'lyricvideo' || (probe.style === style && probe.chunks >= 2 && probe.frames >= 1)) break;
+          }
           // Each style requests its own font; wait for it before measuring.
           if (document.fonts && document.fonts.ready) await document.fonts.ready;
           window.CMLyricStage.refit();

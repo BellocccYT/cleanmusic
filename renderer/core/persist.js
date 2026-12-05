@@ -55,6 +55,7 @@
     lyricsCache: 'cleanmusic.lyricscache.v1', // { key: { lines, plain, source, at } } – offline lyrics (C7)
     lyricPicker: 'cleanmusic.lyricpicker.v1', // { favorites, recent, options } – effect menu (B3/B4/B6)
     wrapped: 'cleanmusic.wrapped.v1', // { seen, hidden, sound } – "Dein Jahr 2026" story, see core/wrapped.js
+    follow: 'cleanmusic.follow.v1', // { artists, seen, lastCheck, cursor } – followed artists, see core/follow.js
   };
 
   window.CMPersist = {

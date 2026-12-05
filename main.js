@@ -5014,6 +5014,27 @@ function createMainWindow() {
           console.error('SMOKE_SEARCH_ARTIST_FAIL:', cleanText(error && error.message, 200));
         }
 
+        // Followed artists (core/follow.js): follow, a stand-in release on the
+        // home page, re-render, unfollow through the chip. No network at all.
+        try {
+          const follow = await mainWindow.webContents.executeJavaScript('window.CleanMusic.followSmoke()');
+          const followOk =
+            Boolean(follow) && !follow.error &&
+            follow.followed === true &&
+            follow.section === true &&
+            follow.cards === 1 &&
+            follow.title === 'Smoke Release' &&
+            follow.chip === 1 &&
+            follow.stored === true &&
+            follow.reRender === 1 &&
+            follow.unfollowed === true &&
+            follow.hiddenAfter === true;
+          if (!followOk) console.error('SMOKE_FOLLOW_FAIL:', JSON.stringify(follow));
+          else console.log('SMOKE_FOLLOW:', JSON.stringify(follow));
+        } catch (error) {
+          console.error('SMOKE_FOLLOW_FAIL:', cleanText(error && error.message, 200));
+        }
+
         // "Dein Jahr 2026": home card + review button, story slides, keys,
         // tap, pause, sound button, preview on the top song vs generated music,
         // PNG share card, short version and the entry points gone after
@@ -10957,6 +10978,103 @@ ipcMain.handle('artist-page', async (_event, input) => {
     };
   } catch (error) {
     return { error: friendlyNetError(error).message || error.message };
+  }
+});
+
+/* --- New releases of followed artists (2.12) ------------------------ *
+ * Deezer's artist/<id>/albums is the same public endpoint the artist page
+ * already uses. Only album/single/ep count as releases; full release_date,
+ * https covers and numeric ids only. At most 3 requests run at once and at
+ * most 20 artists are asked (core/follow.js checkPlan). Errors are per artist
+ * so one dead id never empties the list. */
+
+const ARTIST_RELEASE_TYPES = new Set(['album', 'single', 'ep']);
+
+function deezerReleaseCard(album, fallbackArtistId) {
+  if (!album || !album.id) return null;
+  const id = Number(album.id) || 0;
+  if (!id) return null;
+  let type = cleanText(album.record_type, 20).toLowerCase();
+  if (type === 'compile') type = 'album';
+  if (!ARTIST_RELEASE_TYPES.has(type)) return null;
+  return {
+    id,
+    artistId: Number(album.artist && album.artist.id) || Number(fallbackArtistId) || 0,
+    artist: cleanText(album.artist && album.artist.name, 200),
+    title: cleanText(album.title, 200),
+    cover: cleanUrl(album.cover_xl || album.cover_big || album.cover_medium || album.cover || '', /^https:\/\//i),
+    date: cleanText(album.release_date, 10),
+    type,
+    link: cleanUrl(album.link, /^https:\/\//i),
+  };
+}
+
+ipcMain.handle('artist-releases', async (_event, input) => {
+  const query = input && typeof input === 'object' ? input : {};
+  const ids = [];
+  const push = (value) => {
+    const id = Number(value);
+    if (Number.isInteger(id) && id > 0 && !ids.includes(id) && ids.length < 20) ids.push(id);
+  };
+  (Array.isArray(query.ids) ? query.ids : [query.deezerId]).forEach(push);
+  try {
+    if (!ids.length && cleanText(query.name, 120).trim()) {
+      const name = cleanText(query.name, 120).trim();
+      const found = await fetchJson(`https://api.deezer.com/search/artist?q=${encodeURIComponent(name)}&limit=1`);
+      push(found && Array.isArray(found.data) && found.data[0] ? found.data[0].id : 0);
+    }
+  } catch (error) {
+    return { releases: [], errors: [], error: friendlyNetError(error).message || error.message };
+  }
+  if (!ids.length) return { releases: [], errors: [], error: mt('artist.notFound') };
+
+  const queue = ids.slice();
+  const releases = [];
+  const errors = [];
+  const worker = async () => {
+    for (;;) {
+      const id = queue.shift();
+      if (!id) return;
+      try {
+        const json = await fetchJson(`https://api.deezer.com/artist/${id}/albums?limit=50`);
+        const rows = (json && Array.isArray(json.data) ? json.data : [])
+          .map((album) => deezerReleaseCard(album, id))
+          .filter(Boolean);
+        rows.forEach((row) => releases.push(row));
+      } catch (error) {
+        errors.push({ id, message: friendlyNetError(error).message || 'nicht erreichbar' });
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(3, queue.length) }, worker));
+  return { releases, errors };
+});
+
+// One summary notification per check for "Neu von deinen Artists" (setting
+// followNotify, off by default). Never in the smoke profile.
+const activeFollowNotifications = new Set();
+ipcMain.handle('follow-notify', async (_event, input) => {
+  if (isSmoke || process.platform !== 'win32') return { shown: false };
+  const payload = input && typeof input === 'object' ? input : {};
+  const title = cleanText(payload.title, 120);
+  const body = cleanText(payload.body, 300);
+  if (!title) return { shown: false };
+  try {
+    const { Notification } = require('electron');
+    if (!Notification.isSupported()) return { shown: false };
+    const notification = new Notification({
+      title,
+      body,
+      icon: path.join(ROOT, 'renderer', 'assets', 'icon.png'),
+      urgency: 'normal',
+    });
+    activeFollowNotifications.add(notification);
+    notification.on('click', () => showMainWindow());
+    notification.on('close', () => activeFollowNotifications.delete(notification));
+    notification.show();
+    return { shown: true };
+  } catch {
+    return { shown: false };
   }
 });
 

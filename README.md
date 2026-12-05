@@ -240,6 +240,14 @@ offenen Deezer-Schnittstelle. **Künstler-Radio** startet die Top-Titel und erg�
 passende Titel aus dem Umfeld des Künstlers. Ein geöffnetes Album bietet
 **Abspielen** und **Album-Radio** direkt im Kopf.
 
+**Artists folgen:** Auf der Künstlerseite (und im Titel-Menü unter „Artist folgen“) kannst du
+Künstlern folgen. Die Startseite zeigt dann **„Neu von deinen Artists“** mit Alben und Singles,
+die nach dem Folgen erschienen sind (höchstens 90 Tage alt) – ein Klick öffnet die Titelliste
+über den normalen Album-Weg. Unter der Reihe stehen alle gefolgten Künstler als Kacheln mit
+Entfolgen; optional meldet eine Windows-Benachrichtigung Neues (Einstellungen → Wiedergabe,
+Standard aus). Die Follow-Liste liegt nur lokal, reist im Backup mit und wird höchstens alle
+12 Stunden abgefragt (20 Künstler pro Lauf, reihum).
+
 ### Songs teilen
 
 Im **+**-Menü eines Titels: **Link zum Teilen kopieren**. Der Link

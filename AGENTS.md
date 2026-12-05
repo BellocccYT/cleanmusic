@@ -366,6 +366,7 @@ Web-App (2.6.0, `web/`): Dieselbe Oberfläche aus `renderer/` läuft im Browser 
 - `renderer/core/match.js` – volle Titel für Vorschauen (Suchvarianten, Bewertung mit Längen-Toleranz, nächster Schritt eines Abgleichs, Fehlschläge mit Ablauf, Toast-/Diagnose-Regeln), geladen als `window.CMMatch` nach `core/similar.js`; Test `test/match.test.js`, Smoke `SMOKE_FULLMATCH`.
 - `renderer/core/albums.js` – Alben & Soundtracks in der Suche (OST-Erkennung, eine Album-Form für Apple/Deezer, Ranking, Anfrageplan für alle Bridges, lange Plugin-Videos → Titelliste), geladen als `window.CMAlbums`, von `main.js` per `require`; Test `test/albums.test.js`.
 - `renderer/core/podcasts.js` – Podcasts (2.9, reine Logik, `window.CMPodcasts`, von `main.js` per `require`, auch in `mobile/scripts/build-web.js`; Test `test/podcasts.test.js`, Smoke `SMOKE_PODCASTS`): toleranter XML-Reader ohne DTD/Entity-Expansion (`parseXml`), RSS 2.0/RDF/Atom → Podcast + Folgen mit Audio-`enclosure` (`parseFeed`), `htmlToText`, `parseDuration`/`parseDate`, iTunes-Suche (`searchUrl`/`fromItunes`), Folgen als Einträge `kind: 'podcast'` (`episodeEntry`), Abos/Postfach/`checkDue`/`applyCheck`, Fortschritt (`remember`/`resumePoint`/`isPlayed`/`reachedEnd`/`nextEpisode`), Tempo 0,75–2×, Backup-`merge`, Hosts (`feedUrlOk`/`isPrivateHost`, nur http(s), keine privaten Ziele).
+- `renderer/core/follow.js` – Artists folgen (2.12, reine Logik, `window.CMFollow`, vor app.js, auch in `mobile/scripts/build-web.js`; Test `test/follow.test.js`, Smoke `SMOKE_FOLLOW`): `normalize`/`toggle`/`unfollow`/`isFollowing`, `newReleases` (nach `followedAt`, ≤ 90 Tage, Duplikate raus), `notifyCandidates`/`markSeen`, `checkPlan` (12 h, 20 Artists reihum), `merge` fürs Backup.
 - `renderer/core/freeaudio.js` – freie Quellen für den Cutter-Modus (Lizenzprüfung je Datei, eine Titel-Form für Openverse/Wikimedia Commons/Internet Archive/incompetech, Merge, Länge-/Lizenz-/Quelle-Filter), geladen als `window.CMFreeAudio`, von `main.js` per `require`; Test `test/freeaudio.test.js`.
 - `renderer/core/wrapped.js` – „Dein Jahr 2026“ (reine Logik, `window.CMWrapped`): Zeitfenster (`availability`/`isOpen`), Kennzahlen aus `CMStats.review` + Verlauf/Favoriten/Playlists/Taste (`metrics`), Folienplan (`plan`), Farben (`PALETTES`/`paint`/`contrast`) und Textvarianten (`textKeys`/`TEXT_KEYS`/`badges`); Test `test/wrapped.test.js`, Smoke `SMOKE_WRAPPED`. Darstellung in `renderer/wrapped-story.js` (`window.CMWrappedStory.open`, Overlay, Folien, Musik, PNG-Teilen-Karte) und `renderer/wrapped.css`; Screenshots per `tools/shoot-wrapped.js`.
 - `renderer/core/cosmetics.js` – kosmetische Extras (2.12, `window.CMCosmetics`, vor `core/supporter.js` geladen): Listen `PLAYER_SKINS`/`APP_ICONS`/`AVATAR_FRAMES`/`CARD_DESIGNS` (je `id`/`label`/`labelEn`, Standard zuerst), `DEFAULTS`, `clean`/`known`/`label`, Paletten für die Teilen-Bilder (`cardPalette` → Rückblick-PNG, `wrappedPalette` → Wrapped-Karte) und `drawDeco` (neon/paper/snow/gold auf einem Canvas). Was gesperrt ist, steht nur in `core/supporter.js`. Test `test/cosmetics.test.js`.
@@ -584,3 +585,28 @@ leerer Zustand mit Hinweis), neu gezeichnet in `buildRadio`, `showView('radio')`
 `radio.favAdded`/`radio.favRemoved` für Sender, `whyOrigin` behandelt `radiofav` wie `radio`. Smoke `SMOKE_FAVORITES`
 (`favoritesViewTest`) prüft zusätzlich: Sender nicht in `#fav-rows`, Hinweis-Knopf da, Karte `radiofav:radio:…` in
 `#radio-favs`, `listEntries('radiofav')`.
+
+Artists folgen (für 2.12.0, `WHATS_NEW['2.12.0']`/`WHATS_NEW_EN['2.12.0']`; `package.json` bleibt 2.11.0): Reine Logik in
+`renderer/core/follow.js` (`window.CMFollow`, vor app.js geladen, auch in `mobile/scripts/build-web.js`; Test
+`test/follow.test.js` in `test:unit`): Zustand `{ artists: [{ id, name, picture, followedAt }], seen: { albumId: at },
+lastCheck, cursor }`, `normalize` (je Artist eine Zeile, neuester Follow gewinnt, max. 200 Artists, `seen` numerische
+Album-IDs, max. 500), `toggle`/`unfollow`/`isFollowing`/`find`, `newReleases(state, releases, now)` (nur Releases **nach**
+`followedAt`, höchstens 90 Tage alt, Duplikate über Album-ID raus, neueste zuerst, Artist-Name aus der Follow-Liste falls
+die Quelle keinen liefert), `notifyCandidates` (ohne `seen`) und `markSeen` (Hinweis nicht doppelt, Startseite zeigt sie
+weiter), `checkPlan` (alle 12 h, je Lauf höchstens 20 Artists reihum über `cursor`, Plattform-unabhängig rein),
+`merge` (Backup: ergänzt nur, `seen`/`lastCheck` jeweils neuer). Persist `cleanmusic.follow.v1` (`persist.js` + `SHAPES`/
+`LABELS` in `migrations.js`), im Backup (`backupPayload`/`mergeBackup`, `counts.follow`). Brücken: `main.js` IPC
+`artist-releases` (nur `api.deezer.com`, `artist/<id>/albums?limit=50`, höchstens 20 IDs, 3 parallel, `record_type`
+album/single/ep bzw. `compile`→album, volles `release_date`, Cover/Link nur https, Fehler je Artist sammeln), `preload.js`
+`artistReleases`, dieselbe Funktion in `mobile/src/native.js` (CapacitorHttp) und `web/bridge.js` (JSONP). Benachrichtigung:
+`main.js` IPC `follow-notify` (`Notification`, nur win32, nie im Smoke; Klick holt das Fenster), `preload.js`
+`notifyFollowReleases`. UI (`renderer/app.js`, Abschnitt „Followed artists & new releases“): `state.follow`, `followCache`
+(nur Speicher, letzte Antwort), `toggleFollowArtist` (mit Deezer-ID direkt, sonst Name → `artist-page`), Knopf „Folgen/
+Gefolgt ✓“ in der Künstlerseite (`data-artist-action="follow"`), Menüeintrag `data-ctx-follow`, Startseiten-Abschnitt
+`#home-follow-section` („Neu von deinen Artists“: Karten mit Cover/Titel/Artist/Datum/Typ, Klick → `openSearchAlbum`
+`deezer:<id>`; darunter `#home-follow-artists` mit Kacheln und ✕-Entfolgen), `loadFollowReleases(force)` (nutzt `checkPlan`,
+behält Releases nicht gefragter Artists), `notifyFollowReleases` (eine Sammelmeldung je Prüfung, dann `markSeen`),
+`initFollow` (8 s nach Start + 30-Minuten-Takt; im Smoke keine Netzabfrage), Einstellung `followNotify` (Standard AUS,
+`SETTINGS_DEFAULTS`, `BACKUP_SETTINGS`). i18n `follow.*` in beiden Katalogen. Smoke `SMOKE_FOLLOW` (`followSmoke`: folgen,
+Stand-in-Release erscheint, 200 Tage alt und fremder Artist fallen raus, Neurendern bleibt, ✕ entfernt alles, Zustand
+wiederhergestellt; keine Netzwerkabfrage).

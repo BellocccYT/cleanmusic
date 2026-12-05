@@ -157,6 +157,8 @@ contextBridge.exposeInMainWorld('cm', {
   lyricsSave: (input) => ipcRenderer.invoke('lyrics-save', input),
   lyricsOpen: () => ipcRenderer.invoke('lyrics-open'),
   artistPage: (query) => ipcRenderer.invoke('artist-page', query),
+  artistReleases: (query) => ipcRenderer.invoke('artist-releases', query),
+  notifyFollowReleases: (payload) => ipcRenderer.invoke('follow-notify', payload),
   albumTracks: (id) => ipcRenderer.invoke('album-tracks', id),
   audioBytes: (url, options) => ipcRenderer.invoke('audio-bytes', url, options || null),
   cutSave: (item) => ipcRenderer.invoke('cut-save', item),

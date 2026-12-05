@@ -922,6 +922,111 @@ h3 {
   cursor: pointer;
 }
 
+/* 2.12: new releases of followed artists – a chart card row plus one chip per
+   followed artist with an "unfollow" cross. All colours come from the theme. */
+.follow-row .follow-card {
+  flex-basis: 156px;
+}
+
+.follow-card .follow-tag {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text);
+  background: rgba(var(--bg-rgb), 0.72);
+  border: 1px solid var(--border-soft);
+}
+
+.follow-artists {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 4px;
+}
+
+.follow-artists-head {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted-2);
+}
+
+.follow-artist-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.follow-artist {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px 3px 4px;
+  border-radius: 999px;
+  border: 1px solid var(--border-soft);
+  background: var(--panel-2);
+}
+
+.follow-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 2px 2px 0;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.follow-open img,
+.follow-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  object-fit: cover;
+  display: grid;
+  place-items: center;
+  background: var(--panel-3);
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.follow-open:hover span {
+  text-decoration: underline;
+}
+
+.follow-x {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.follow-x:hover {
+  color: var(--text);
+  background: var(--panel-3);
+}
+
+.follow-x .ic {
+  width: 12px;
+  height: 12px;
+}
+
 .chart-art {
   position: relative;
   aspect-ratio: 1;

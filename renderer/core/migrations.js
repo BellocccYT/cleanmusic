@@ -76,6 +76,7 @@
     room: 'object',
     lyricPicker: 'object',
     wrapped: 'object',
+    follow: 'object',
   };
 
   // Human-readable names for messages in the UI.
@@ -100,6 +101,7 @@
     lyricsCache: 'Songtexte offline',
     lyricPicker: 'Songtext-Effekte',
     achievements: 'Erfolge',
+    follow: 'Gefolgte Artists',
   };
 
   /**
