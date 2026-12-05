@@ -15,3 +15,10 @@ extras/browser-extension/*.zip
 
 # Schwere Marketing-Medien (Rohaufnahmen, Master, Exporte) nicht versionieren
 marketing/media/
+
+# Privat: Quellen-Helfer – nur lokal, nie ins Repo (seit 05.12.2026)
+/extras/plugins/source-helper*
+/Dockerfile
+/.dockerignore
+/CleanMusic mit vollem Ton starten.cmd
+/docs/CONTRACT-SOURCE-HELPER.md

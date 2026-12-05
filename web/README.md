@@ -23,64 +23,6 @@ Vollbild-Player, Warteschlange mit Autoplay, Backup als JSON, Teilen von Listen.
 | Discord, Mini-Player, Tray, Startmenü, Fernbedienung | Desktop-Systemfunktionen |
 | Spotify-/YouTube-Listen importieren | Fremdseiten erlauben kein direktes Auslesen im Browser (CORS) |
 | Selbst-Update | die Web-App aktualisiert sich beim Neuladen (Service Worker) |
-| Volle Titel ohne PC | erst mit dem Quellen-Helfer (siehe `docs/CONTRACT-SOURCE-HELPER.md`) |
-
-## Volle Titel (Helfer) – mit Passwort in der App
-
-Läuft der Quellen-Helfer (`docs/CONTRACT-SOURCE-HELPER.md`) auf dem Rechner
-oder auf einem Server, verbindet die Web-App sich **im Dialog**, nicht über die
-Adresszeile:
-
-- Kopfzeile → **„Mit PC verbinden“** (Stecker-Symbol), oder der Dialog öffnet
-  sich von selbst, wenn ein Passwort fehlt.
-- **Adresse** (z. B. `https://cleanmusic-production.up.railway.app`) und
-  **Passwort** (`CM_PASSWORD`) eintippen → „Verbinden“.
-- Beides liegt nur lokal (`cleanmusic.helper.url`/`.token` als JSON); in der
-  Adresszeile steht **nichts** davon. Ein Link mit `?helper=…&token=…` wird
-  beim Laden sofort bereinigt (`history.replaceState`), damit nichts in
-  Verlauf, Screenshots oder geteilten Links landet.
-
-Danach erscheint der Helfer als Quelle „Helfer“: volle Titel in der Suche, im
-Player `VOLL · HELFER`. Falsches Passwort meldet „Passwort falsch“, ein
-fehlendes öffnet den Dialog – statt still auf die Vorschau zurückzufallen.
-
-```powershell
-CleanMusic mit vollem Ton starten.cmd      # baut die App, startet den Helfer, öffnet /app/
-```
-
-- **Mit PC:** `http://localhost:4791/app/` (oder `http://<LAN-IP>:4791/app/` am Handy)
-- **Ohne PC:** `https://bellocccyt.github.io/cleanmusic/app/` – Vorschauen, Radio, alles andere
-
-Technisch ist der Helfer ein Plugin in `pluginsList`/`pluginSearch`/
-`pluginResolve`/`pluginMatch`. Abspieladresse ist immer `/stream/<id>` des
-Helfers (nicht die googlevideo-Adresse): gleiche Herkunft, CORS-frei, und die
-Audio-Kette samt Visualizer funktioniert. Das Passwort prüft `GET /auth`
-(401 bei falsch), damit der Dialog vor dem Speichern weiß, ob es stimmt.
-
-### Unterwegs, wenn der PC aus ist
-
-Der Helfer kann genauso auf einem Raspberry Pi, NAS oder kleinen Server laufen –
-dann ist der PC egal. Mit Docker:
-
-```bash
-docker compose -f extras/plugins/source-helper.compose.yml up -d --build
-```
-
-Dazu ein HTTPS-Zugang (Cloudflare Tunnel, Tailscale oder eigener Proxy) und
-**einmal** am Handy koppeln:
-
-```
-https://bellocccyt.github.io/cleanmusic/app/?helper=https://music.deinedomain.de
-```
-
-Die Adresse landet in `cleanmusic.helper.url`; ab dann startet die installierte
-App überall mit vollen Titeln. Der Token bleibt über Neustarts gleich
-(`~/.cleanmusic-helper.json`), die Kopplung muss also nicht wiederholt werden.
-Schritt für Schritt: `extras/plugins/README.md`, Abschnitt „Unterwegs ohne PC“.
-
-Ohne Helfer bleibt unterwegs trotzdem viel übrig: Katalogsuche mit Vorschauen,
-**Live-Radio mit vollen Streams**, Charts, Favoriten, Playlists, Mixes,
-Songtexte – nur eben keine vollen Titel aus dem Katalog.
 
 ## Playlists und Hörminuten mit dem PC abgleichen
 
@@ -100,8 +42,7 @@ zählen hoch). Zweimal importieren verdoppelt also nichts an Einträgen – nur
 Minuten, wenn dieselbe Datei zweimal eingelesen wird.
 
 Warum nicht automatisch? Automatisch hieße Konto oder Server. Beides gibt es
-hier bewusst nicht; der Helfer im eigenen Netz könnte es später tragen, ist aber
-kein Cloud-Dienst.
+hier bewusst nicht.
 
 ## Bauen und ansehen
 
@@ -120,7 +61,7 @@ Zum Prüfen der Handy-Ansicht am PC: `http://localhost:4780/app/?layout=mobile`
 
 | Datei | Zweck |
 | --- | --- |
-| `web/bridge.js` | `window.cm` statt `preload.js`: Netzwerk (Deezer über JSONP), Normalisierung, Songtexte, Backup per Datei, Handy-Hülle mit Tab-Leiste, Quellen-Helfer als Plugin |
+| `web/bridge.js` | `window.cm` statt `preload.js`: Netzwerk (Deezer über JSONP), Normalisierung, Songtexte, Backup per Datei, Handy-Hülle mit Tab-Leiste |
 | `web/web.css` | schlanke Oberfläche: blendet Cutter, Downloads, lokale Ordner, Social, MusicKit und Sackgassen-Panels aus |
 | `web/sw.js` | Service Worker; Code immer erst aus dem Netz, Bilder aus dem Cache |
 | `web/manifest.webmanifest` | Name, Icons, Standalone, Startadresse |

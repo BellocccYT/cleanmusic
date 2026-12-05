@@ -757,19 +757,6 @@ ihre eigenen Optionen; die Tab-Leiste bleibt beim Scrollen oben stehen.
 
 ---
 
-## Schneller laden mit dem Quellen-Plugin
-
-Das Quellen-Plugin (ab 1.3.0) lädt die nächsten beiden Titel und den ersten
-Suchtreffer schon vorab und bündelt mehrere Titel in einem Aufruf. Am meisten bringt
-ein **aktuelles yt-dlp als Python-Modul**: Es startet etwa doppelt so schnell wie die
-einzelne EXE, und das Plugin nimmt es automatisch, sobald es mindestens so neu ist.
-
-```powershell
-python -m pip install -U yt-dlp
-```
-
-Die Plugin-Karte zeigt dann „schneller Start (Python)“.
-
 ## Updates
 
 CleanMusic sucht **bei jedem Start und danach alle 2 Stunden** nach einer neuen Version (abschaltbar unter

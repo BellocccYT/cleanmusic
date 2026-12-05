@@ -604,10 +604,10 @@
    * Helfer, in der Oberfläche erscheint er als Quelle („Helfer“).
    */
 
-  const helper = { url: '', token: '', ready: false, version: '', source: 'yt-dlp', probed: null, needsPassword: false };
+  const helper = { url: '', token: '', ready: false, version: '', source: 'Helfer', probed: null, needsPassword: false };
   const HELPER_URL_KEY = 'cleanmusic.helper.url';
   const HELPER_TOKEN_KEY = 'cleanmusic.helper.token';
-  // Zweite Quelle (Ausweich): Zuhause am PC, unterwegs Railway – oder umgekehrt.
+  // Zweite Quelle (Ausweich): Zuhause am PC, unterwegs ein Server – oder umgekehrt.
   const HELPER_BACKUP_KEY = 'cleanmusic.helper.backup';
   // Welche gerade benutzt wird ('primary' | 'backup') – nur im Speicher.
   let helperSide = 'primary';
@@ -675,7 +675,7 @@
       const backup = readBackup();
       if (!backup || !backup.url || backup.url === helper.url) return false;
       helperSide = 'backup';
-      helper.source = 'yt-dlp';
+      helper.source = 'Helfer';
       toast('Anderer Helfer übernimmt.');
       return true;
     }
@@ -720,7 +720,7 @@
             helperSide = source.side;
             helper.url = source.url;
             helper.version = String(info.version || '');
-            helper.source = String(info.source || 'yt-dlp');
+            helper.source = String(info.source || 'Helfer');
             helper.token = String(info.token || '') || source.token;
             // Passwort-Modus: der Schlüssel steht nicht in der Antwort, also muss
             // er mitgebracht (Einladungslink) oder gemerkt worden sein.
@@ -1732,9 +1732,12 @@
     // Auch in der installierten App sichtbar: dort fehlt die Adresszeile, also
     // ist der Knopf der einzige Weg, den Helfer (nach-)zuverbinden.
     const connected = Boolean(helper.ready);
-    if (button) button.hidden = connected;
+    // Nur zeigen, wenn ein eigener Helfer bekannt ist (Port 4791, gemerkte
+    // Adresse oder ?helper=) – sonst gibt es für Besucher nichts zu verbinden.
+    const known = connected || helper.needsPassword || helperCandidates().length > 0;
+    if (button) button.hidden = connected || !known;
     if (row) {
-      row.hidden = false;
+      row.hidden = !known;
       const title = row.querySelector('#cm-connect-title');
       const sub = row.querySelector('#cm-connect-sub');
       const off = row.querySelector('#cm-connect-off');
@@ -1754,11 +1757,11 @@
       box.innerHTML = `
         <div class="cm-modal-card" role="dialog" aria-modal="true" aria-labelledby="cm-connect-title">
           <h2 id="cm-connect-title">Quellen-Helfer verbinden</h2>
-          <p class="cm-modal-text">Volle Titel kommen von deinem Helfer (yt-dlp auf deinem Rechner oder Server).
+          <p class="cm-modal-text">Volle Titel kommen von deinem eigenen Quellen-Helfer auf deinem Rechner oder Server.
             Adresse und Passwort bleiben auf diesem Gerät und erscheinen nicht in der Adresszeile.</p>
           <label class="cm-field"><span>Adresse</span>
             <input id="cm-helper-url" type="url" inputmode="url" autocomplete="url" spellcheck="false"
-              placeholder="https://cleanmusic-production.up.railway.app" /></label>
+              placeholder="https://dein-server.example" /></label>
           <label class="cm-field"><span>Passwort</span>
             <input id="cm-helper-pass" type="password" autocomplete="current-password" placeholder="CM_PASSWORD" /></label>
           <div class="cm-modal-error" id="cm-helper-error" hidden></div>
@@ -1805,7 +1808,7 @@
             token = pass;
           }
           // Die bisherige Quelle wird zur Ausweichquelle (z. B. Zuhause bleibt,
-          // wenn unterwegs Railway eingetragen wird – und umgekehrt).
+          // wenn unterwegs ein Server eingetragen wird – und umgekehrt).
           const previousUrl = (helper.url || readStored(HELPER_URL_KEY)).replace(/\/+$/, '');
           const previousToken = helper.token || readStored(HELPER_TOKEN_KEY);
           if (previousUrl && previousUrl !== base) writeBackup({ url: previousUrl, token: previousToken });
