@@ -30,6 +30,7 @@
     coverAccent: false,
     autoplay: true, // suggestions after single titles (search)
     followNotify: false, // Windows notification for new releases of followed artists (2.12)
+    radioLog: true, // remember what the radio played ("Gerade im Radio gelaufen", 2.12)
     queueLock: false, // lock the queue against autoplay and new additions
     markAi: true, // "KI?" badge on labelled AI songs
     background: 'none',

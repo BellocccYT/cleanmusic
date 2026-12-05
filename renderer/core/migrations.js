@@ -77,6 +77,7 @@
     lyricPicker: 'object',
     wrapped: 'object',
     follow: 'object',
+    radioLog: 'object',
   };
 
   // Human-readable names for messages in the UI.
@@ -102,6 +103,7 @@
     lyricPicker: 'Songtext-Effekte',
     achievements: 'Erfolge',
     follow: 'Gefolgte Artists',
+    radioLog: 'Radio-Verlauf',
   };
 
   /**

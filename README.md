@@ -680,6 +680,7 @@ Unter **Radio** findest du tausende öffentliche Sender über die
 - LIVE-Anzeige statt Fortschrittsbalken
 - **Jetzt läuft**: Viele Sender schicken den aktuellen Titel mit; CleanMusic liest ihn aus dem Stream und zeigt Song und Artist im Player, im Vollbild, im Mini-Player und in der Windows-Medienanzeige – darunter den Sendernamen.
 - **Song in die Playlist**: Der +-Knopf im Player sucht den laufenden Titel im Katalog und legt ihn direkt in eine Playlist.
+- **Gerade im Radio gelaufen**: CleanMusic merkt sich die mitgeschickten Titel deiner Sender (bis zu 7 Tage, nur lokal – abschaltbar in Einstellungen → Wiedergabe). Unter **Radio → „Gerade im Radio gelaufen“** stehen die letzten 20 mit Sender und Uhrzeit; die Suche findet ältere, ▶ spielt einen Titel, ＋ legt ihn in eine Playlist, „Verlauf leeren“ räumt mit Rückfrage auf. Sender ohne Titel-Infos (z. B. die Web-App) blenden den Abschnitt aus.
 - läuft im selben Player wie lokale Titel und Vorschauen
 
 ### Warteschlange & Autoplay

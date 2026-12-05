@@ -1838,6 +1838,128 @@ h3 {
   margin: 0;
 }
 
+/* 2.12: "Gerade im Radio gelaufen" – one line per song, newest first. */
+.radio-log {
+  margin: 6px 0 18px;
+  padding: 14px 16px;
+  border: 1px solid var(--border-soft);
+  border-radius: 14px;
+  background: var(--panel-2);
+}
+
+.radio-log-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.radio-log-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.radio-log-actions input {
+  min-width: 150px;
+  max-width: 220px;
+  padding: 6px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 999px;
+  background: var(--panel-3);
+  color: var(--text);
+  font: inherit;
+  font-size: 12.5px;
+}
+
+.radio-log-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.radio-log-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 2px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.radio-log-row:first-child {
+  border-top: 0;
+}
+
+.radio-log-when {
+  flex: 0 0 auto;
+  min-width: 96px;
+  font-size: 11.5px;
+  color: var(--muted-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.radio-log-song {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.radio-log-song strong {
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.radio-log-song small {
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.radio-log-btn {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border-soft);
+  border-radius: 50%;
+  background: var(--panel-3);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.radio-log-btn:hover {
+  color: var(--text);
+  border-color: var(--border);
+}
+
+.radio-log-btn .ic {
+  width: 13px;
+  height: 13px;
+}
+
+.radio-log-clear {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.radio-log-clear:hover {
+  color: var(--danger);
+}
+
 .fav-radio-hint {
   display: inline-flex;
   align-items: center;

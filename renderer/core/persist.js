@@ -56,6 +56,7 @@
     lyricPicker: 'cleanmusic.lyricpicker.v1', // { favorites, recent, options } – effect menu (B3/B4/B6)
     wrapped: 'cleanmusic.wrapped.v1', // { seen, hidden, sound } – "Dein Jahr 2026" story, see core/wrapped.js
     follow: 'cleanmusic.follow.v1', // { artists, seen, lastCheck, cursor } – followed artists, see core/follow.js
+    radioLog: 'cleanmusic.radiolog.v1', // { stations: [{ key, name, at, entries }] } – "Gerade im Radio gelaufen", see core/radiolog.js
   };
 
   window.CMPersist = {

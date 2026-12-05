@@ -367,6 +367,7 @@ Web-App (2.6.0, `web/`): Dieselbe Oberfläche aus `renderer/` läuft im Browser 
 - `renderer/core/albums.js` – Alben & Soundtracks in der Suche (OST-Erkennung, eine Album-Form für Apple/Deezer, Ranking, Anfrageplan für alle Bridges, lange Plugin-Videos → Titelliste), geladen als `window.CMAlbums`, von `main.js` per `require`; Test `test/albums.test.js`.
 - `renderer/core/podcasts.js` – Podcasts (2.9, reine Logik, `window.CMPodcasts`, von `main.js` per `require`, auch in `mobile/scripts/build-web.js`; Test `test/podcasts.test.js`, Smoke `SMOKE_PODCASTS`): toleranter XML-Reader ohne DTD/Entity-Expansion (`parseXml`), RSS 2.0/RDF/Atom → Podcast + Folgen mit Audio-`enclosure` (`parseFeed`), `htmlToText`, `parseDuration`/`parseDate`, iTunes-Suche (`searchUrl`/`fromItunes`), Folgen als Einträge `kind: 'podcast'` (`episodeEntry`), Abos/Postfach/`checkDue`/`applyCheck`, Fortschritt (`remember`/`resumePoint`/`isPlayed`/`reachedEnd`/`nextEpisode`), Tempo 0,75–2×, Backup-`merge`, Hosts (`feedUrlOk`/`isPrivateHost`, nur http(s), keine privaten Ziele).
 - `renderer/core/follow.js` – Artists folgen (2.12, reine Logik, `window.CMFollow`, vor app.js, auch in `mobile/scripts/build-web.js`; Test `test/follow.test.js`, Smoke `SMOKE_FOLLOW`): `normalize`/`toggle`/`unfollow`/`isFollowing`, `newReleases` (nach `followedAt`, ≤ 90 Tage, Duplikate raus), `notifyCandidates`/`markSeen`, `checkPlan` (12 h, 20 Artists reihum), `merge` fürs Backup.
+- `renderer/core/radiolog.js` – Radio-Verlauf (2.12, reine Logik, `window.CMRadioLog`, vor app.js, auch in `mobile/scripts/build-web.js`; Test `test/radiolog.test.js`, Smoke `SMOKE_RADIO_META`): `add` (gleicher Titel direkt hintereinander einmal, max. 50 je Sender/30 Sender/7 Tage), `recent`, `forStation`, `search`, `clear`, `stationKey`, `normalize`.
 - `renderer/core/freeaudio.js` – freie Quellen für den Cutter-Modus (Lizenzprüfung je Datei, eine Titel-Form für Openverse/Wikimedia Commons/Internet Archive/incompetech, Merge, Länge-/Lizenz-/Quelle-Filter), geladen als `window.CMFreeAudio`, von `main.js` per `require`; Test `test/freeaudio.test.js`.
 - `renderer/core/wrapped.js` – „Dein Jahr 2026“ (reine Logik, `window.CMWrapped`): Zeitfenster (`availability`/`isOpen`), Kennzahlen aus `CMStats.review` + Verlauf/Favoriten/Playlists/Taste (`metrics`), Folienplan (`plan`), Farben (`PALETTES`/`paint`/`contrast`) und Textvarianten (`textKeys`/`TEXT_KEYS`/`badges`); Test `test/wrapped.test.js`, Smoke `SMOKE_WRAPPED`. Darstellung in `renderer/wrapped-story.js` (`window.CMWrappedStory.open`, Overlay, Folien, Musik, PNG-Teilen-Karte) und `renderer/wrapped.css`; Screenshots per `tools/shoot-wrapped.js`.
 - `renderer/core/cosmetics.js` – kosmetische Extras (2.12, `window.CMCosmetics`, vor `core/supporter.js` geladen): Listen `PLAYER_SKINS`/`APP_ICONS`/`AVATAR_FRAMES`/`CARD_DESIGNS` (je `id`/`label`/`labelEn`, Standard zuerst), `DEFAULTS`, `clean`/`known`/`label`, Paletten für die Teilen-Bilder (`cardPalette` → Rückblick-PNG, `wrappedPalette` → Wrapped-Karte) und `drawDeco` (neon/paper/snow/gold auf einem Canvas). Was gesperrt ist, steht nur in `core/supporter.js`. Test `test/cosmetics.test.js`.
@@ -610,3 +611,19 @@ behält Releases nicht gefragter Artists), `notifyFollowReleases` (eine Sammelme
 `SETTINGS_DEFAULTS`, `BACKUP_SETTINGS`). i18n `follow.*` in beiden Katalogen. Smoke `SMOKE_FOLLOW` (`followSmoke`: folgen,
 Stand-in-Release erscheint, 200 Tage alt und fremder Artist fallen raus, Neurendern bleibt, ✕ entfernt alles, Zustand
 wiederhergestellt; keine Netzwerkabfrage).
+
+Radio-Verlauf (für 2.12.0, `WHATS_NEW['2.12.0']`/`WHATS_NEW_EN['2.12.0']`): Reine Logik in `renderer/core/radiolog.js`
+(`window.CMRadioLog`, vor app.js, auch in `mobile/scripts/build-web.js`; Test `test/radiolog.test.js` in `test:unit`):
+Zustand `{ stations: [{ key, name, at, entries: [{ title, artist, song, at }] }] }`, `stationKey` (ID, sonst Name),
+`normalize(input, now)` (max. 50 je Sender, max. 30 Sender, mit `now` fallen Einträge älter als 7 Tage raus),
+`add(log, station, song, now)` (gleicher Titel direkt hintereinander zählt einmal, sonst neuester Eintrag vorne,
+Sender nach Aktualität sortiert), `recent(log, limit, now)` (über alle Sender, neueste zuerst), `forStation`,
+`search(log, query)` (Titel/Artist/Sender), `clear`. Persist `cleanmusic.radiolog.v1` (`persist.js` + `SHAPES`/`LABELS`
+in `migrations.js`), **nicht** im Backup. `renderer/app.js`: `state.radioHistory`/`state.radioLogQuery`, `renderRadioLog`
+(Abschnitt `#radio-log` unter „Meine Sender“: letzte 20 mit Sender + Uhrzeit, Suche `#radio-log-input` ohne Neuaufbau der
+Kopfzeile, `data-radio-log="add"` → `findRequestTrack` + `openAddMenu`, `"play"` → `playRemoteEntry`, `"clear"` →
+`clearRadioLog` mit `askConfirm`), `noteRadioSong` in `refreshRadioMeta` (nur ICY-Titel mit Artist, Einstellung
+`radioLog` Standard AN, `state.settings.radioLog` in `SETTINGS_DEFAULTS`), `showView('radio')`/`buildRadio` zeichnen neu.
+Web-App ohne ICY: Abschnitt bleibt leer/ausgeblendet. i18n `radio.log*` beidsprachig. Smoke: `radioMetaDemo` prüft
+zusätzlich zwei Songs (Doppelter zählt einmal), Reihenfolge, Suche, Leeren über den echten Knopf samt Dialog und stellt
+den Stand danach wieder her (`SMOKE_RADIO_META`).

@@ -354,6 +354,16 @@
     writeJSON(STORAGE.follow, state.follow);
   }
 
+  // Radio history ("Gerade im Radio gelaufen"): repaired on load, max. 7 days.
+  function loadRadioLog() {
+    if (!window.CMRadioLog) return { stations: [] };
+    return window.CMRadioLog.normalize(readJSON(STORAGE.radioLog, null), Date.now());
+  }
+
+  function saveRadioLog() {
+    writeJSON(STORAGE.radioLog, state.radioHistory);
+  }
+
   function saveAchievements() {
     writeJSON(STORAGE.achievements, state.achievements);
   }
@@ -443,6 +453,8 @@
     lyricPicker: loadLyricPicker(),
     achievements: loadAchievements(),
     follow: loadFollow(), // followed artists + new releases cache (see core/follow.js)
+    radioHistory: loadRadioLog(), // "Gerade im Radio gelaufen" – core/radiolog.js
+    radioLogQuery: '', // search inside the radio history (view only)
     achievementFilter: 'all', // view only
   };
 
@@ -469,6 +481,7 @@
   // cleanmusic.follow.v1). `followCache` holds the last bridge answer.
   let followCache = { releases: [], at: 0, loading: false, errors: [] };
   let followTimer = null;
+  let radioLogView = []; // rows currently drawn in "Gerade im Radio gelaufen"
   let radioMetaTimer = null; // polls the ICY title while a radio station plays
   let radioMetaToken = 0; // ignores late answers after a station change
   let playToken = 0;
@@ -702,6 +715,7 @@
     }
     if (before && before.title === title && before.artist === artist) return;
     state.radioMeta = { url: item.url, title, artist, song, at: Date.now() };
+    noteRadioSong(item, state.radioMeta);
     setNowPlaying(item);
   }
 
@@ -5786,6 +5800,8 @@
 
         <section id="radio-favs" class="radio-favs" aria-labelledby="radio-favs-title"></section>
 
+        <section id="radio-log" class="radio-log" aria-labelledby="radio-log-title" hidden></section>
+
         <div class="radio-tags" id="radio-tags">
           <button class="radio-tag active" data-radio-tag="">Top</button>
           ${tags}
@@ -5795,6 +5811,7 @@
       </div>`;
 
     renderRadioFavs();
+    renderRadioLog();
     renderRadioGrid();
   }
 
@@ -5930,6 +5947,131 @@
           : `<p class="muted small radio-favs-empty">${t('radio.favEmpty')}</p>`
       }`;
     dropBrokenRadioLogos(host);
+  }
+
+  /* --- Radio history (2.12): "Gerade im Radio gelaufen" ----------------- *
+   * ICY metadata (refreshRadioMeta) is recorded via core/radiolog.js when the
+   * setting `radioLog` is on. The clean list lives in cleanmusic.radiolog.v1,
+   * the search box is memory only. Without ICY the section stays hidden. */
+
+  function radioLogWhen(at) {
+    const then = new Date(at);
+    if (!Number.isFinite(then.getTime())) return '';
+    const locale = CMI18n.locale() === 'en' ? 'en-GB' : 'de-DE';
+    const time = then.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
+    const sameDay = then.toDateString() === new Date().toDateString();
+    if (sameDay) return `${t('radio.logToday')}, ${time}`;
+    return `${then.toLocaleDateString(locale, { day: '2-digit', month: '2-digit' })}, ${time}`;
+  }
+
+  function radioLogRows() {
+    if (!window.CMRadioLog) return [];
+    return window.CMRadioLog.search(state.radioHistory, state.radioLogQuery);
+  }
+
+  function renderRadioLog() {
+    const host = $('#radio-log');
+    if (!host || !window.CMRadioLog) return;
+    const total = window.CMRadioLog.recent(
+      state.radioHistory,
+      window.CMRadioLog.LIMITS.perStation * window.CMRadioLog.LIMITS.stations
+    ).length;
+    host.hidden = !total;
+    if (!total) {
+      radioLogView = [];
+      host.innerHTML = '';
+      return;
+    }
+    const rows = radioLogRows();
+    radioLogView = rows;
+    host.innerHTML = `
+      <div class="radio-favs-head radio-log-head">
+        <h3 id="radio-log-title">${ICONS.clock} ${t('radio.logTitle')} <span class="radio-favs-count">${total}</span></h3>
+        <div class="radio-log-actions">
+          <input id="radio-log-input" type="search" value="${esc(state.radioLogQuery)}"
+            placeholder="${esc(t('radio.logSearch'))}" autocomplete="off" spellcheck="false" />
+          <button class="link-btn radio-log-clear" data-radio-log="clear">${t('radio.logClear')}</button>
+        </div>
+      </div>
+      ${
+        rows.length
+          ? `<ul class="radio-log-list">${rows
+              .map(
+                (row, index) => `
+            <li class="radio-log-row">
+              <span class="radio-log-when">${esc(radioLogWhen(row.at))}</span>
+              <span class="radio-log-song"><strong>${esc(row.title)}</strong><small>${esc(
+                [row.artist, row.stationName].filter(Boolean).join(' · ')
+              )}</small></span>
+              <button class="radio-log-btn" data-radio-log="add" data-log-index="${index}"
+                title="${esc(t('radio.logAdd'))}" aria-label="${esc(t('radio.logAdd'))}">${ICONS.plus}</button>
+              <button class="radio-log-btn" data-radio-log="play" data-log-index="${index}"
+                title="${esc(t('radio.logPlay'))}" aria-label="${esc(t('radio.logPlay'))}">${ICONS.play}</button>
+            </li>`
+              )
+              .join('')}</ul>`
+          : `<p class="muted small radio-favs-empty">${t('radio.logNoMatch')}</p>`
+      }`;
+  }
+
+  // Record one ICY title (called after state.radioMeta changed). Full titles
+  // only – a station without artist information says nothing about the song.
+  function noteRadioSong(item, meta) {
+    if (!window.CMRadioLog || !item || item.kind !== 'radio') return;
+    if (state.settings.radioLog === false) return;
+    if (!meta || !meta.title || !meta.artist) return;
+    const top = (log) => {
+      const rows = window.CMRadioLog.recent(log, 1);
+      return rows[0] ? `${rows[0].at}|${rows[0].title}|${rows[0].artist}` : '';
+    };
+    const beforeTop = top(state.radioHistory);
+    const next = window.CMRadioLog.add(
+      state.radioHistory,
+      { id: item.id, name: item.title },
+      { title: meta.title, artist: meta.artist, song: meta.song },
+      meta.at || Date.now()
+    );
+    state.radioHistory = next;
+    if (top(next) === beforeTop) return;
+    saveRadioLog();
+    if (state.view === 'radio') renderRadioLog();
+  }
+
+  async function radioLogAction(kind, index, anchor) {
+    const row = radioLogView[Number(index)];
+    if (!row || (kind !== 'add' && kind !== 'play')) return;
+    const query = [row.artist, row.title].filter(Boolean).join(' ').trim();
+    let entry = null;
+    if (query) {
+      toast(t('radio.lookingUpSong', { title: row.title }));
+      try {
+        entry = await findRequestTrack(query, 'auto', 0);
+      } catch {
+        entry = null;
+      }
+    }
+    if (!entry || entry.tooLong) {
+      toast(t('radio.songNotFound', { title: row.title }));
+      return;
+    }
+    if (kind === 'add') openAddMenu(anchor, [entry]);
+    else playRemoteEntry(entry);
+  }
+
+  async function clearRadioLog() {
+    if (!window.CMRadioLog || !state.radioHistory.stations.length) return;
+    const ok = await askConfirm({
+      title: t('radio.logClear'),
+      text: t('radio.logClearAsk'),
+      confirm: t('radio.logClear'),
+      danger: true,
+    });
+    if (!ok) return;
+    state.radioHistory = window.CMRadioLog.clear();
+    state.radioLogQuery = '';
+    saveRadioLog();
+    renderRadioLog();
+    toast(t('radio.logCleared'));
   }
 
   /* ---------------------------------------------------------------- *
@@ -9752,6 +9894,7 @@
       'Gewinnspiel-Codes: Unter Einstellungen → System → „Code einlösen“ lassen sich Codes der Form GW-XXXX-XXXX-XXXX-XXXX einlösen, die es bei Gewinnspielen gibt – z. B. das Gold-Paket (Player-Skin, App-Symbol, Profil-Rahmen und Teilen-Karte in Gold), den Diamant-Rahmen oder alle Supporter-Extras auf einmal. Gewinne werden mit Fanfare gefeiert und bleiben dauerhaft freigeschaltet. Gewinnspiel-Codes sind immer kostenlos und werden nie verkauft.',
       'Radiosender haben jetzt ihre eigene Favoriten-Liste: Ein ♥ an einem Sender landet unter Radio → „Meine Sender“ (ganz oben, mit einem Klick live), die Favoriten in der Bibliothek zeigen nur noch Songs. Bereits favorisierte Sender ziehen automatisch mit um – es geht nichts verloren, und Backups bleiben gleich.',
       'Artists folgen: Auf der Künstlerseite und im Titel-Menü („Artist folgen“) kannst du Künstlern folgen. Die Startseite zeigt dann „Neu von deinen Artists“ mit den Alben und Singles, die nach dem Folgen erschienen sind (bis 90 Tage alt) – ein Klick öffnet die Titelliste über den bekannten Album-Weg, Entfolgen geht direkt an der Künstler-Kachel. Ein optionaler Windows-Hinweis meldet Neues (Einstellungen → Wiedergabe, Standard aus).',
+      'Radio-Verlauf: CleanMusic merkt sich, welche Songs auf deinen Sendern liefen (aus den Titel-Infos des Streams, 7 Tage, nur lokal). Unter Radio → „Gerade im Radio gelaufen“ stehen die letzten 20 mit Sender und Uhrzeit – mit Suche, ▶ zum Abspielen und ＋ für die Playlist, „Verlauf leeren“ räumt mit Rückfrage auf. Einschaltbar in Einstellungen → Wiedergabe (Standard an).',
     ],
     '2.11.0': [
       'Optionale Erfolge: 112 Meilensteine fürs Hören, Sammeln, Entdecken und Machen – vom ersten Titel über 5.000 Titel und 1.000 Stunden bis zu allen 27 Motion-Stilen und allen Extras. Jeder Erfolg gibt Punkte; alle 10 Punkte gibt es einen Schlüssel. Damit lassen sich ausschließlich **neue Profil-Abzeichen** freischalten (12 Stück, vom „Anfang“ bis „Marathon“) – alle bestehenden Funktionen, Themes, Hintergründe, Effekte und Extras bleiben unverändert frei nutzbar. Die Erfolge sind standardmäßig aktiv, lassen sich jederzeit abschalten, Fortschritt bleibt lokal und reist im Backup mit. Erreichte Erfolge erscheinen als große Einblendung mit kurzer Fanfare (Ton in der Ansicht abschaltbar). Zu finden unter Bibliothek → Erfolge und als Karte auf der Startseite.',
@@ -10109,6 +10252,7 @@
       'Giveaway codes: under Settings → System → “Redeem a code” you can redeem codes like GW-XXXX-XXXX-XXXX-XXXX from giveaways – e.g. the Gold pack (player skin, app icon, profile frame and share card in gold), the Diamond frame or all supporter extras at once. Wins are celebrated with a fanfare and stay unlocked for good. Giveaway codes are always free and never sold.',
       'Radio stations now have their own favorites list: a ♥ on a station lands under Radio → “My stations” (right at the top, live with one click), while the favorites in your library show songs only. Stations you already liked move over automatically – nothing gets lost, and backups stay the same.',
       'Follow artists: on the artist page and in a track’s menu (“Follow artist”) you can follow artists. The home page then shows “New from your artists” with the albums and singles released after you followed them (up to 90 days old) – one click opens the track list through the familiar album view, and you can unfollow right on the artist chip. An optional Windows notification announces new releases (Settings → Playback, off by default).',
+      'Radio history: CleanMusic remembers which songs played on your stations (from the stream’s title info, 7 days, local only). Under Radio → “Just played on the radio” the last 20 are listed with station and time – with search, ▶ to play and ＋ for a playlist, while “Clear history” tidies up after a confirmation. Switch it in Settings → Playback (on by default).',
     ],
     '2.11.0': [
       'Optional achievements: 112 milestones for listening, collecting, discovering and creating – from your first track and 5,000 tracks to 1,000 hours, all 27 motion styles and every extra. Every achievement gives points; every 10 points earn a key. Keys unlock **new profile badges only** (12 of them, from “The beginning” to “Marathon”) – every existing feature, theme, background, effect and extra stays freely usable and unchanged. Achievements are enabled by default, can be switched off at any time, progress stays local and travels with your backup. Reached achievements appear as a large overlay with a short fanfare (sound can be switched off in the view). Find them under Library → Achievements and as a card on the home page.',
@@ -24895,6 +25039,13 @@
             </span>
             <input type="checkbox" id="opt-follownotify" ${state.settings.followNotify ? 'checked' : ''} />
           </label>
+          <label class="toggle-row">
+            <span>
+              <strong>${t('radio.logSetting')}</strong>
+              <small>${t('radio.logHelp')}</small>
+            </span>
+            <input type="checkbox" id="opt-radio-log" ${state.settings.radioLog !== false ? 'checked' : ''} />
+          </label>
           <label class="toggle-row advanced-only">
             <span>
               <strong>${t('settings.playback.markAi')}</strong>
@@ -25183,6 +25334,7 @@ ${updatePanel()}
 
     if (name === 'radio') {
       renderRadioFavs();
+      renderRadioLog();
       renderRadioGrid();
       if (!state.radio.loaded && !state.radio.loading) loadRadio({});
     }
@@ -26465,7 +26617,53 @@ ${updatePanel()}
 
       if (event.target.closest('#btn-radio-retry')) {
         loadRadio({ force: true });
+        return;
       }
+
+      const logAction = event.target.closest('[data-radio-log]');
+      if (logAction) {
+        const kind = logAction.dataset.radioLog;
+        if (kind === 'clear') clearRadioLog();
+        else radioLogAction(kind, logAction.dataset.logIndex, logAction);
+        return;
+      }
+    });
+
+    $('#view-radio').addEventListener('input', (event) => {
+      if (event.target.id !== 'radio-log-input') return;
+      state.radioLogQuery = String(event.target.value || '').slice(0, 60);
+      // Rows only: keep the caret in the search field.
+      const host = $('#radio-log');
+      const total = window.CMRadioLog
+        ? window.CMRadioLog.recent(state.radioHistory, window.CMRadioLog.LIMITS.perStation * window.CMRadioLog.LIMITS.stations).length
+        : 0;
+      if (!host || !total) return;
+      const rows = radioLogRows();
+      radioLogView = rows;
+      const list = host.querySelector('.radio-log-list');
+      const emptyNote = host.querySelector('.radio-favs-empty');
+      if (list) list.remove();
+      if (emptyNote) emptyNote.remove();
+      if (!rows.length) {
+        host.insertAdjacentHTML('beforeend', `<p class="muted small radio-favs-empty">${t('radio.logNoMatch')}</p>`);
+        return;
+      }
+      const html = rows
+        .map(
+          (row, index) => `
+            <li class="radio-log-row">
+              <span class="radio-log-when">${esc(radioLogWhen(row.at))}</span>
+              <span class="radio-log-song"><strong>${esc(row.title)}</strong><small>${esc(
+                [row.artist, row.stationName].filter(Boolean).join(' · ')
+              )}</small></span>
+              <button class="radio-log-btn" data-radio-log="add" data-log-index="${index}"
+                title="${esc(t('radio.logAdd'))}" aria-label="${esc(t('radio.logAdd'))}">${ICONS.plus}</button>
+              <button class="radio-log-btn" data-radio-log="play" data-log-index="${index}"
+                title="${esc(t('radio.logPlay'))}" aria-label="${esc(t('radio.logPlay'))}">${ICONS.play}</button>
+            </li>`
+        )
+        .join('');
+      host.insertAdjacentHTML('beforeend', `<ul class="radio-log-list">${html}</ul>`);
     });
 
     $('#view-radio').addEventListener('keydown', (event) => {
@@ -27036,6 +27234,13 @@ ${updatePanel()}
         state.settings.followNotify = event.target.checked;
         saveSettings();
         toast(event.target.checked ? t('follow.notifyOn') : t('follow.notifyOff'));
+        return;
+      }
+
+      if (event.target.id === 'opt-radio-log') {
+        state.settings.radioLog = event.target.checked;
+        saveSettings();
+        toast(event.target.checked ? t('radio.logOn') : t('radio.logOff'));
         return;
       }
 
@@ -28003,6 +28208,63 @@ ${updatePanel()}
         artist: $('#np-artist').textContent,
         addTitle: $('#btn-np-add').title,
       };
+      // Radio history (core/radiolog.js): two songs, a direct repeat counts
+      // once, the section shows them, search filters, "Verlauf leeren" works.
+      // No view switch – the section lives in the (hidden) radio view.
+      if (window.CMRadioLog) {
+        const saved = {
+          log: state.radioHistory,
+          query: state.radioLogQuery,
+          setting: state.settings.radioLog,
+        };
+        state.settings.radioLog = true;
+        state.radioLogQuery = '';
+        state.radioHistory = window.CMRadioLog.normalize({}, Date.now());
+        const logStation = { id: 'radio:smoke-log', name: 'Smoke Radio' };
+        const feed = (title, artist, minutesAgo) => {
+          state.radioHistory = window.CMRadioLog.add(
+            state.radioHistory,
+            logStation,
+            { title, artist, song: `${artist} - ${title}` },
+            Date.now() - minutesAgo * 60 * 1000
+          );
+        };
+        feed('Smoke Song', 'Smoke Artist', 3);
+        feed('Smoke Song', 'Smoke Artist', 2); // same song right after itself
+        feed('Second Song', 'Other Artist', 1);
+        renderRadioLog();
+        const host = $('#radio-log');
+        const rows = host ? Array.from(host.querySelectorAll('.radio-log-row')) : [];
+        const firstSong = rows[0] ? rows[0].querySelector('.radio-log-song strong') : null;
+        const firstMeta = rows[0] ? rows[0].querySelector('.radio-log-song small') : null;
+        state.radioLogQuery = 'second';
+        renderRadioLog();
+        const filtered = document.querySelectorAll('#radio-log .radio-log-row').length;
+        state.radioLogQuery = '';
+        renderRadioLog();
+        result.log = {
+          rows: rows.length,
+          first: firstSong ? firstSong.textContent : '',
+          station: firstMeta ? firstMeta.textContent : '',
+          hidden: Boolean(host && host.hidden),
+          filled: Boolean(host && String(host.textContent || '').includes('Smoke Song')),
+          filter: filtered,
+        };
+        const clearButton = document.querySelector('#radio-log [data-radio-log="clear"]');
+        if (clearButton) clearButton.click();
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        const dialog = $('#dialog');
+        const ok = $('#dialog-ok');
+        if (dialog && !dialog.hidden && ok) ok.click();
+        await new Promise((resolve) => setTimeout(resolve, 80));
+        result.log.cleared = document.querySelectorAll('#radio-log .radio-log-row').length === 0;
+        result.log.hiddenAfter = Boolean($('#radio-log') && $('#radio-log').hidden);
+        state.radioHistory = saved.log;
+        state.radioLogQuery = saved.query;
+        state.settings.radioLog = saved.setting;
+        saveRadioLog();
+        renderRadioLog();
+      }
       stopRadioMeta();
       state.queue = previousQueue;
       state.radioMeta = previousMeta;

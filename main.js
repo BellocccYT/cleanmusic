@@ -9192,14 +9192,24 @@ async function smokeRadioMeta() {
       title: ui && ui.title,
       artist: ui && ui.artist,
       addTitle: ui && ui.addTitle,
+      log: ui && ui.log,
     };
+    const log = result.log || {};
     if (
       result.directTitle !== 'Smoke Song' ||
       result.directArtist !== 'Smoke Artist' ||
       result.title !== 'Smoke Song' ||
       !String(result.artist || '').includes('Smoke Artist') ||
       !String(result.artist || '').includes('Smoke Radio') ||
-      !String(result.addTitle || '').includes('Radio')
+      !String(result.addTitle || '').includes('Radio') ||
+      log.rows !== 2 ||
+      log.first !== 'Second Song' ||
+      !String(log.station || '').includes('Smoke Radio') ||
+      log.hidden !== false ||
+      log.filled !== true ||
+      log.filter !== 1 ||
+      log.cleared !== true ||
+      log.hiddenAfter !== true
     ) {
       throw new Error(JSON.stringify(result));
     }
