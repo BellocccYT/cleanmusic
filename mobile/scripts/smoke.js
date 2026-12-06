@@ -374,6 +374,106 @@ async function main() {
   ok('Update: Hinweis-Karte sichtbar', !card.hidden && /1\.2\.0/.test(card.text), card);
 
   // ---------------------------------------------------------------- //
+  // Geräte & Abgleich (2.12, Phase 4): Android-Brücke
+  // ---------------------------------------------------------------- //
+  const syncBridge = await phone.webContents.executeJavaScript(`(() => ({
+    methods: Boolean(window.cm.syncStatus && window.cm.syncRequest && window.cm.syncAdopt && window.cm.syncSecrets),
+    store: Boolean(window.CMSyncClient && window.CMSyncClient.STORE_KEY),
+    endpoints: Boolean(window.CMSync && window.CMSync.ENDPOINTS.length === 12),
+    server: Boolean(window.CMSync && /^https:\\/\\//.test(window.CMSync.SERVER)),
+    deep: typeof window.CMCleanDeepLink === 'function'
+  }))()`);
+  ok(
+    'Abgleich: Brücke, Speicher, Endpunktliste und Deep Link da',
+    syncBridge.methods && syncBridge.store && syncBridge.endpoints && syncBridge.server && syncBridge.deep,
+    syncBridge
+  );
+
+  // Der ganze Weg wie am Desktop: einschalten (Proof-of-Work), Kopplungscode,
+  // zweites Gerät schiebt Favorit/Playlist/Einstellung/Löschen, Abgleich führt
+  // zusammen, eigene Änderung geht zurück, falscher Code, Gerät entfernen.
+  const syncFlow = await phone.webContents.executeJavaScript(`
+    (async () => {
+      const step = window.CleanMusic.syncSmokeStep;
+      const S = window.CMSync;
+      const call = window.__SMOKE.syncCall;
+      const enabled = await step('enable');
+      const link = await step('link');
+      if (!enabled || !enabled.enabled || !link || !link.code) {
+        return { stage: 'setup', enabled, link, log: window.__SMOKE.sync.log.slice(-8) };
+      }
+      const keysB = await S.linkKeys(link.code);
+      const redeemed = await call('POST', '/v1/sync/link/redeem', '', { linkAuth: S.b64encode(keysB.auth), device: 'devSmokeB1' });
+      const dataKeyB = redeemed.status === 200 && redeemed.data.wrapped ? await S.unwrapDataKey(link.code, 'link', redeemed.data.wrapped) : null;
+      const at = Date.now() + 2000;
+      const records = [];
+      const make = async (input) => {
+        const record = await S.buildRecord(Object.assign({ dev: 'devSmokeB1' }, input), dataKeyB);
+        if (record && !record.error) records.push(record);
+      };
+      await make({ type: 'fav', id: 'deezer:smoke-b', at, data: { id: 'deezer:smoke-b', kind: 'preview', source: 'deezer', title: 'Sync Song B', artist: 'Sync Band' } });
+      await make({ type: 'playlist', id: 'pl-smoke-b', at, data: { name: 'Sync Liste B', createdAt: at, items: [{ id: 'deezer:smoke-b', kind: 'preview', source: 'deezer', title: 'Sync Song B', artist: 'Sync Band' }] } });
+      await make({ type: 'settings', id: 'main', at, data: { theme: 'aurora' } });
+      await make({ type: 'fav', id: 'deezer:smoke-del', at, deleted: true });
+      const pushed = await call('POST', '/v1/sync/push', redeemed.data.token, { records });
+      const applied = await step('sync');
+      const changed = await step('change');
+      const pulled = await call('GET', '/v1/sync/pull?since=0&limit=500', redeemed.data.token, {});
+      const opened = [];
+      for (const record of pulled.data.records || []) {
+        const row = await S.openRecord(record, dataKeyB);
+        if (row) opened.push(row);
+      }
+      const fromA = opened.find((row) => row.type === 'fav' && row.id === 'deezer:smoke-a2');
+      const wrong = await step('badJoin');
+      const revoked = await step('revoke');
+      const afterRevoke = await call('GET', '/v1/sync/pull?since=0&limit=500', redeemed.data.token, {});
+      const result = {
+        enabled: Boolean(enabled && enabled.enabled),
+        link: Boolean(link && link.code && link.url),
+        redeemed: redeemed.status,
+        dataKey: Boolean(dataKeyB),
+        pushed: pushed.status,
+        applied: Boolean(applied && applied.ok),
+        theme: applied && applied.theme,
+        addedB: Boolean(applied && applied.favorites && applied.favorites.includes('deezer:smoke-b')),
+        removed: Boolean(applied && applied.favorites && !applied.favorites.includes('deezer:smoke-del')),
+        playlist: Boolean(applied && applied.playlists && applied.playlists.includes('Sync Liste B')),
+        changed: Boolean(changed && changed.ok),
+        fromA: Boolean(fromA && fromA.data && fromA.data.title === 'Sync Song A2'),
+        wrong: wrong === false,
+        revoked: Boolean(revoked),
+        afterRevoke: afterRevoke.status,
+        stored: Boolean(window.__SMOKE.secureValue),
+        log: window.__SMOKE.sync.log.slice(-14)
+      };
+      await step('cleanup');
+      return result;
+    })()
+  `);
+  ok(
+    'Abgleich: Einschalten, Koppeln und Zusammenführen (zwei Geräte)',
+    syncFlow.enabled && syncFlow.link && syncFlow.redeemed === 200 && syncFlow.dataKey && syncFlow.pushed === 200 &&
+      syncFlow.applied && syncFlow.theme === 'aurora' && syncFlow.addedB && syncFlow.removed && syncFlow.playlist &&
+      syncFlow.changed && syncFlow.fromA && syncFlow.wrong && syncFlow.revoked && syncFlow.afterRevoke === 401,
+    syncFlow
+  );
+  ok('Abgleich: Token liegt im sicheren Speicher (Attrappe)', syncFlow.stored === true, { stored: syncFlow.stored });
+
+  const syncPanel = await phone.webContents.executeJavaScript(`
+    (async () => {
+      if (window.CleanMusic && typeof window.CleanMusic.openSettings === 'function') window.CleanMusic.openSettings('system');
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      const panel = document.querySelector('#sync-panel');
+      const button = document.querySelector('[data-sync-action="enable"]');
+      const shown = Boolean(panel) && getComputedStyle(panel).display !== 'none';
+      if (window.CleanMusic && typeof window.CleanMusic.showView === 'function') window.CleanMusic.showView('home');
+      return { shown, button: Boolean(button) };
+    })()
+  `);
+  ok('Abgleich: Panel liegt in Einstellungen → System', syncPanel.shown && syncPanel.button, syncPanel);
+
+  // ---------------------------------------------------------------- //
   // TV Lite
   // ---------------------------------------------------------------- //
   const tv = new BrowserWindow({

@@ -820,6 +820,10 @@ ihre eigenen Optionen; die Tab-Leiste bleibt beim Scrollen oben stehen.
   Start, 5 Sekunden nach Änderungen gebündelt, beim Verstecken und sonst alle 2 Minuten; ohne Netz
   bleiben Änderungen vorgemerkt. Standardmäßig **aus**; ohne sicheren Schlüsselspeicher bleibt der
   Abgleich aus. Kennt der Server den Abgleich noch nicht, blendet die App ihn weich aus mit Hinweis.
+  **Auch auf dem Handy und in der Web-App:** Der PC zeigt den QR-Code; die Android-App öffnet
+  `cleanmusic://sync`-Links aus der Kamera-App oder der Seite `…/k/` direkt und fragt vor dem Koppeln.
+  Auf Android liegt der Schlüssel im **Android-Keystore**, in der Web-App im lokalen Speicher des
+  Browsers; ein QR-Code zum Weitergeben erscheint nur am PC (Handy/Web zeigen Link + Code).
 
 - **ListenBrainz** (optional, *Einstellungen → Verbindungen*): Schickt den Hörverlauf an die
   offene Last.fm-Alternative. **Standardmäßig aus**; der Token liegt verschlüsselt im

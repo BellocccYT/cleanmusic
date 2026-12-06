@@ -25,6 +25,7 @@
   // Same limits as lib/sync-protocol.js (parity is tested).
   const LIMITS = Object.freeze({
     recordChars: 349526,
+    pushBodyChars: 3 * 1024 * 1024,
     tombstoneTtlMs: 90 * 24 * 60 * 60 * 1000,
   });
 
@@ -458,6 +459,233 @@
     return typeof text === 'string' && /^[A-Za-z0-9_-]{4,24}$/.test(text);
   }
 
+  /* --- Network contract (mobile + web) ------------------------------- *
+   * The desktop app asks the main process; Android and the web app have no
+   * main process, so the same endpoint list and the proof-of-work live here.
+   * Parity with lib/sync-protocol.js and lib/social-protocol.js is tested. */
+
+  const SERVER = 'https://cleanmusic-social.cleanmusic.workers.dev';
+
+  // [method, path, access] – exactly lib/sync-protocol.js ENDPOINTS.
+  const ENDPOINTS = Object.freeze([
+    ['POST', '/v1/sync/create', 'public'],
+    ['POST', '/v1/sync/link/redeem', 'public'],
+    ['POST', '/v1/sync/recover', 'public'],
+    ['POST', '/v1/sync/link', 'session'],
+    ['POST', '/v1/sync/link/cancel', 'session'],
+    ['POST', '/v1/sync/recovery', 'session'],
+    ['POST', '/v1/sync/logout', 'session'],
+    ['GET', '/v1/sync/sessions', 'session'],
+    ['POST', '/v1/sync/session/revoke', 'session'],
+    ['POST', '/v1/sync/delete', 'session'],
+    ['GET', '/v1/sync/pull', 'session'],
+    ['POST', '/v1/sync/push', 'session'],
+  ]);
+
+  // Actions by name, as the renderer asks for them (same set as sync-main.js).
+  const ACTIONS = Object.freeze({
+    create: ['POST', '/v1/sync/create'],
+    'link/redeem': ['POST', '/v1/sync/link/redeem'],
+    recover: ['POST', '/v1/sync/recover'],
+    link: ['POST', '/v1/sync/link'],
+    'link/cancel': ['POST', '/v1/sync/link/cancel'],
+    recovery: ['POST', '/v1/sync/recovery'],
+    logout: ['POST', '/v1/sync/logout'],
+    sessions: ['GET', '/v1/sync/sessions'],
+    'session/revoke': ['POST', '/v1/sync/session/revoke'],
+    delete: ['POST', '/v1/sync/delete'],
+    pull: ['GET', '/v1/sync/pull'],
+    push: ['POST', '/v1/sync/push'],
+  });
+
+  function endpoint(method, path) {
+    const found = ENDPOINTS.find(([m, p]) => m === method && p === path);
+    return found ? { method: found[0], path: found[1], auth: found[2] } : null;
+  }
+
+  function actionEndpoint(action) {
+    const found = ACTIONS[String(action || '')];
+    return found ? { method: found[0], path: found[1] } : null;
+  }
+
+  // Proof of work – identical rules to lib/social-protocol.js.
+  function powDay(now) {
+    return new Date(now === undefined ? Date.now() : Number(now)).toISOString().slice(0, 10);
+  }
+
+  function powInput(id, day, counter) {
+    return `CM-POW-1|${id}|${day}|${counter}`;
+  }
+
+  function powDayOk(day, now) {
+    const stamp = now === undefined ? Date.now() : Number(now);
+    return day === powDay(stamp) || day === powDay(stamp - 24 * 60 * 60 * 1000);
+  }
+
+  function leadingZeroBits(bytes) {
+    let bits = 0;
+    for (let index = 0; index < bytes.length; index += 1) {
+      const byte = bytes[index];
+      if (byte === 0) {
+        bits += 8;
+        continue;
+      }
+      return bits + Math.clz32(byte) - 24;
+    }
+    return bits;
+  }
+
+  // A compact SHA-256 for the proof of work: millions of hashes, so no
+  // allocation per attempt and no crypto.subtle (too slow per hash).
+  const SHA_K = new Int32Array(64);
+  const SHA_H0 = new Int32Array(8);
+  const SHA_HASH = new Int32Array(8);
+  const SHA_W = new Int32Array(64);
+  const SHA_TAIL = new Uint8Array(128);
+  const SHA_OUT = new Uint8Array(32);
+  (function shaConstants() {
+    let found = 0;
+    for (let candidate = 2; found < 64; candidate += 1) {
+      let prime = true;
+      for (let divisor = 2; divisor * divisor <= candidate; divisor += 1) {
+        if (candidate % divisor === 0) {
+          prime = false;
+          break;
+        }
+      }
+      if (!prime) continue;
+      if (found < 8) SHA_H0[found] = (Math.pow(candidate, 1 / 2) * 4294967296) | 0;
+      SHA_K[found] = (Math.pow(candidate, 1 / 3) * 4294967296) | 0;
+      found += 1;
+    }
+  })();
+
+  function shaBlock(bytes, offset) {
+    const w = SHA_W;
+    const hash = SHA_HASH;
+    const k = SHA_K;
+    for (let i = 0; i < 16; i += 1) {
+      const j = offset + i * 4;
+      w[i] = (bytes[j] << 24) | (bytes[j + 1] << 16) | (bytes[j + 2] << 8) | bytes[j + 3];
+    }
+    for (let i = 16; i < 64; i += 1) {
+      const x = w[i - 15];
+      const y = w[i - 2];
+      const s0 = ((x >>> 7) | (x << 25)) ^ ((x >>> 18) | (x << 14)) ^ (x >>> 3);
+      const s1 = ((y >>> 17) | (y << 15)) ^ ((y >>> 19) | (y << 13)) ^ (y >>> 10);
+      w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+    }
+    let a = hash[0];
+    let b = hash[1];
+    let c = hash[2];
+    let d = hash[3];
+    let e = hash[4];
+    let f = hash[5];
+    let g = hash[6];
+    let h = hash[7];
+    for (let i = 0; i < 64; i += 1) {
+      const t1 = (h + (((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7))) + ((e & f) ^ (~e & g)) + k[i] + w[i]) | 0;
+      const t2 = ((((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10))) + ((a & b) ^ (a & c) ^ (b & c))) | 0;
+      h = g;
+      g = f;
+      f = e;
+      e = (d + t1) | 0;
+      d = c;
+      c = b;
+      b = a;
+      a = (t1 + t2) | 0;
+    }
+    hash[0] = (hash[0] + a) | 0;
+    hash[1] = (hash[1] + b) | 0;
+    hash[2] = (hash[2] + c) | 0;
+    hash[3] = (hash[3] + d) | 0;
+    hash[4] = (hash[4] + e) | 0;
+    hash[5] = (hash[5] + f) | 0;
+    hash[6] = (hash[6] + g) | 0;
+    hash[7] = (hash[7] + h) | 0;
+  }
+
+  // SHA-256 of bytes[0..length) into SHA_OUT (32 bytes, reused).
+  function sha256Into(bytes, length) {
+    const hash = SHA_HASH;
+    for (let index = 0; index < 8; index += 1) hash[index] = SHA_H0[index];
+    let offset = 0;
+    for (; offset + 64 <= length; offset += 64) shaBlock(bytes, offset);
+    // Tail: 0x80, zeros, 64-bit big-endian bit length.
+    const rest = length - offset;
+    const tail = SHA_TAIL;
+    const total = (rest + 9 + 63) & ~63;
+    tail.fill(0, 0, total);
+    for (let index = 0; index < rest; index += 1) tail[index] = bytes[offset + index];
+    tail[rest] = 0x80;
+    const bitsHigh = Math.floor((length * 8) / 4294967296);
+    const bitsLow = (length * 8) >>> 0;
+    const end = total;
+    tail[end - 8] = (bitsHigh >>> 24) & 255;
+    tail[end - 7] = (bitsHigh >>> 16) & 255;
+    tail[end - 6] = (bitsHigh >>> 8) & 255;
+    tail[end - 5] = bitsHigh & 255;
+    tail[end - 4] = (bitsLow >>> 24) & 255;
+    tail[end - 3] = (bitsLow >>> 16) & 255;
+    tail[end - 2] = (bitsLow >>> 8) & 255;
+    tail[end - 1] = bitsLow & 255;
+    for (let start = 0; start < total; start += 64) shaBlock(tail, start);
+    for (let index = 0; index < 8; index += 1) {
+      const value = hash[index];
+      SHA_OUT[index * 4] = (value >>> 24) & 255;
+      SHA_OUT[index * 4 + 1] = (value >>> 16) & 255;
+      SHA_OUT[index * 4 + 2] = (value >>> 8) & 255;
+      SHA_OUT[index * 4 + 3] = value & 255;
+    }
+    return SHA_OUT;
+  }
+
+  // Bytes of `CM-POW-1|id|day|<counter>` without allocations per attempt.
+  const POW_BUFFER = new Uint8Array(256);
+  const POW_DIGITS = new Uint8Array(10);
+  function powWrite(prefix, counter, into) {
+    into.set(prefix, 0);
+    let digits = 0;
+    let value = counter;
+    do {
+      POW_DIGITS[digits] = 48 + (value % 10);
+      digits += 1;
+      value = Math.floor(value / 10);
+    } while (value > 0);
+    const start = prefix.length;
+    for (let index = 0; index < digits; index += 1) into[start + index] = POW_DIGITS[digits - 1 - index];
+    return start + digits;
+  }
+
+  /**
+   * Finds a counter whose SHA-256 starts with `bits` zero bits. Yields every
+   * `chunk` attempts so the window stays responsive (Android/web); the desktop
+   * keeps its Node version in sync-main.js.
+   */
+  async function solvePow(id, bits, options = {}) {
+    const wanted = Math.max(8, Math.min(28, Math.round(Number(bits) || 20)));
+    const day = String(options.day || powDay(Date.now()));
+    const prefix = utf8(powInput(id, day, ''));
+    const chunk = Math.max(500, Math.min(200000, Math.round(Number(options.chunk) || 40000)));
+    const progress = typeof options.onProgress === 'function' ? options.onProgress : null;
+    let counter = 0;
+    for (;;) {
+      const end = counter + chunk;
+      for (; counter < end; counter += 1) {
+        const length = powWrite(prefix, counter, POW_BUFFER);
+        if (leadingZeroBits(sha256Into(POW_BUFFER, length)) >= wanted) return { day, counter };
+      }
+      if (progress) progress(counter);
+      if (typeof options.shouldStop === 'function' && options.shouldStop()) return null;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+  }
+
+  function sha256Bytes(text) {
+    const bytes = utf8(text);
+    return Uint8Array.from(sha256Into(bytes, bytes.length));
+  }
+
   const api = {
     SIZE,
     INFO,
@@ -499,6 +727,17 @@
     deepLink,
     validKey,
     validDeviceId,
+    SERVER,
+    ENDPOINTS,
+    ACTIONS,
+    endpoint,
+    actionEndpoint,
+    powDay,
+    powInput,
+    powDayOk,
+    leadingZeroBits,
+    solvePow,
+    sha256Bytes,
   };
 
   if (typeof window !== 'undefined') window.CMSync = api;

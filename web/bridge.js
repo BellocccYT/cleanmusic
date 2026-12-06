@@ -867,6 +867,54 @@
     /* egal */
   }
 
+  /* ------------------------------------------------------------------ *
+   * Geräte & Abgleich (2.12): die Web-App hat keinen Hauptprozess, also
+   * hält renderer/core/sync-client.js Token und Datenschlüssel selbst –
+   * hier im lokalen Speicher des Browsers – und spricht nur die feste
+   * /v1/sync/*-Liste an. Die Datensätze bleiben Ende-zu-Ende verschlüsselt.
+   * ------------------------------------------------------------------ */
+
+  const syncClient = (() => {
+    if (!window.CMSync || !window.CMSyncClient) return null;
+    let storage = null;
+    try {
+      storage = window.localStorage;
+      storage.getItem('cleanmusic.sync.check');
+    } catch {
+      storage = null;
+    }
+    const transport = async (url, init = {}) => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 25000);
+      try {
+        const response = await fetch(url, {
+          method: init.method || 'GET',
+          headers: Object.assign({ accept: 'application/json' }, init.headers || {}),
+          body: init.body || undefined,
+          signal: controller.signal,
+          credentials: 'omit',
+          cache: 'no-store',
+          redirect: 'error',
+        });
+        let data = {};
+        try {
+          data = await response.json();
+        } catch {
+          data = {};
+        }
+        return { status: response.status, data };
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+    return window.CMSyncClient.createSyncClient({
+      transport,
+      store: storage ? window.CMSyncClient.localStore(storage) : window.CMSyncClient.memoryStore(),
+      server: window.CMSync.SERVER,
+      available: Boolean(storage),
+    });
+  })();
+
   const bridge = {
     isElectron: false,
     isWeb: true,
@@ -883,6 +931,18 @@
       widevine: null,
       smoke: false,
     }),
+
+    /* --- Geräte & Abgleich (2.12) ---------------------------------- */
+
+    syncStatus: () =>
+      syncClient ? syncClient.status() : Promise.resolve({ available: false, enabled: false, hasSession: false, account: '', device: '', lastSyncAt: 0, server: '' }),
+    syncSecrets: () => (syncClient ? syncClient.secrets() : Promise.resolve(null)),
+    syncRequest: (action, input) =>
+      syncClient ? syncClient.request(action, input) : Promise.resolve({ ok: false, error: 'unavailable', serverSync: true }),
+    syncAdopt: (input) => (syncClient ? syncClient.adopt(input) : Promise.resolve({ ok: false, error: 'unavailable' })),
+    syncDisable: () => (syncClient ? syncClient.disable() : Promise.resolve({ ok: false })),
+    syncTouch: () => (syncClient ? syncClient.touch() : Promise.resolve({ ok: false })),
+    syncForget: () => (syncClient ? syncClient.forget() : Promise.resolve({ ok: true })),
 
     /* --- Netzwerk -------------------------------------------------- */
 

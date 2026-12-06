@@ -164,6 +164,195 @@
   }
 
   /* ------------------------------------------------------------------ *
+   * Geräte & Abgleich (2.12): Token + Datenschlüssel liegen verschlüsselt
+   * im Android-Keystore (SecureStore-Plugin), gesprochen wird nur die feste
+   * /v1/sync/*-Liste des CleanMusic-Workers. Datensätze bleiben
+   * Ende-zu-Ende verschlüsselt (renderer/core/sync-client.js).
+   * ------------------------------------------------------------------ */
+
+  const SYNC_HOST = 'cleanmusic-social.cleanmusic.workers.dev';
+
+  function syncUrlAllowed(value) {
+    let url;
+    try {
+      url = new URL(value);
+    } catch {
+      return false;
+    }
+    if (url.protocol !== 'https:' || url.username || url.password) return false;
+    if (url.port && url.port !== '443') return false;
+    if (url.hostname.toLowerCase() !== SYNC_HOST) return false;
+    return url.pathname === '/v1/status' || /^\/v1\/sync\/[a-z/]+$/.test(url.pathname);
+  }
+
+  async function syncHttp(url, init = {}) {
+    if (!syncUrlAllowed(url)) throw new Error('Diese Adresse ist in der mobilen App nicht erlaubt.');
+    const method = String(init.method || 'GET');
+    const headers = Object.assign({ accept: 'application/json' }, init.headers || {});
+    const http = getCapacitorHttp();
+    if (http && typeof http.request === 'function') {
+      const response = await http.request({
+        url,
+        method,
+        headers,
+        data: init.body ? JSON.parse(init.body) : undefined,
+        connectTimeout: 25000,
+        readTimeout: 25000,
+        responseType: 'json',
+      });
+      let data = response ? response.data : {};
+      if (typeof data === 'string') {
+        try {
+          data = JSON.parse(data);
+        } catch {
+          data = {};
+        }
+      }
+      return { status: Number(response && response.status) || 0, data: data && typeof data === 'object' ? data : {} };
+    }
+    // Browser-Vorschau (kein Android): dieselbe Prüfung, fetch statt CapacitorHttp.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 25000);
+    try {
+      const response = await fetch(url, {
+        method,
+        headers,
+        body: init.body || undefined,
+        signal: controller.signal,
+        credentials: 'omit',
+        redirect: 'error',
+      });
+      let data = {};
+      try {
+        data = await response.json();
+      } catch {
+        data = {};
+      }
+      return { status: response.status, data };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function syncStore() {
+    const secure = plugin('SecureStore');
+    if (secure && typeof secure.read === 'function' && typeof secure.write === 'function') {
+      return {
+        read: async () => {
+          const result = await secure.read();
+          const raw = result && typeof result.value === 'string' ? result.value : '';
+          if (!raw) return null;
+          try {
+            return JSON.parse(raw);
+          } catch {
+            return null;
+          }
+        },
+        write: async (row) => {
+          const result = await secure.write({ value: JSON.stringify(row) });
+          return Boolean(result && result.ok !== false);
+        },
+        clear: async () => {
+          await secure.clear();
+        },
+      };
+    }
+    // Auf einem echten Gerät ohne sicheren Speicher bleibt der Abgleich aus.
+    const native =
+      window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function'
+        ? window.Capacitor.isNativePlatform()
+        : false;
+    if (native || !window.CMSyncClient) return null;
+    // Browser-Vorschau und Smoke: lokaler Speicher, wie in der Web-App.
+    try {
+      return window.CMSyncClient.localStore(window.localStorage);
+    } catch {
+      return null;
+    }
+  }
+
+  const syncClient = (() => {
+    if (!window.CMSync || !window.CMSyncClient) return null;
+    const store = syncStore();
+    return window.CMSyncClient.createSyncClient({
+      transport: syncHttp,
+      store: store || window.CMSyncClient.memoryStore(),
+      server: window.CMSync.SERVER,
+      available: Boolean(store),
+      onPowStart: () => toast('Abgleich: Schlüssel wird berechnet – das dauert einen Moment.'),
+    });
+  })();
+
+  /* ------------------------------------------------------------------ *
+   * Deep Links (cleanmusic://…): MainActivity reicht sie weiter.
+   * ------------------------------------------------------------------ */
+
+  const deepQueue = [];
+  let deepListener = null;
+
+  function cleanUrlText(value, max = 200) {
+    return String(value == null ? '' : value)
+      .replace(/[\u0000-\u001f]+/g, ' ')
+      .trim()
+      .slice(0, max);
+  }
+
+  // Same rules as main.js parseDeepLink: only known actions and formats.
+  function parseDeepLink(raw) {
+    try {
+      const url = new URL(String(raw || ''));
+      if (url.protocol !== 'cleanmusic:') return null;
+      const host = (url.hostname || url.pathname.replace(/^\/+/, '').split('/')[0] || '').toLowerCase();
+      if (host === 'playlist') {
+        const code = String(url.searchParams.get('d') || '');
+        return /^P1\.[A-Za-z0-9_-]{8,12000}$/.test(code) ? { action: 'playlist', code } : null;
+      }
+      if (host === 'friend') {
+        const code = String(url.searchParams.get('c') || '');
+        return /^[FGR]1-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}$/.test(code)
+          ? { action: 'friend', code }
+          : null;
+      }
+      if (host === 'group') {
+        const code = String(url.searchParams.get('c') || '');
+        return /^CM1-[A-Za-z0-9_-]{8,1200}-[0-9a-z]{1,8}$/.test(code) ? { action: 'group', code } : null;
+      }
+      if (host === 'sync') {
+        const code = String(url.searchParams.get('c') || '').toUpperCase();
+        return /^K1-[0-9A-HJKMNP-TV-Z]{25}$/.test(code) ? { action: 'sync', code } : null;
+      }
+      const action = host === 'add' ? 'add' : 'play';
+      const src = String(url.searchParams.get('src') || '');
+      if (!['deezer', 'apple', 'youtube', 'search'].includes(src)) return null;
+      const id = String(url.searchParams.get('id') || '');
+      if ((src === 'deezer' || src === 'apple') && !/^\d{1,20}$/.test(id)) return null;
+      if (src === 'youtube' && !/^[A-Za-z0-9_-]{11}$/.test(id)) return null;
+      const title = cleanUrlText(url.searchParams.get('t') || '');
+      const artist = cleanUrlText(url.searchParams.get('a') || '');
+      if (src === 'search' && !title) return null;
+      return { action, src, id: src === 'search' ? '' : id, title, artist };
+    } catch {
+      return null;
+    }
+  }
+
+  // MainActivity calls this; the queue holds links until app.js listens.
+  window.CMCleanDeepLink = (raw) => {
+    const link = parseDeepLink(String(raw || ''));
+    if (!link) return false;
+    if (deepListener) {
+      try {
+        deepListener(link);
+      } catch {
+        /* a renderer error must not break the native bridge */
+      }
+    } else {
+      deepQueue.push(link);
+    }
+    return true;
+  };
+
+  /* ------------------------------------------------------------------ *
    * Podcast-Feeds: beliebige öffentliche Hosts, aber nur http(s), keine
    * lokalen/privaten Ziele (auch nicht nach Weiterleitungen), Zeit- und
    * Größengrenze aus core/podcasts.js. CapacitorHttp folgt Weiterleitungen
@@ -772,6 +961,30 @@
     capabilities: {
       lyricsPhotos: lyricsPhotosCapable,
       persistentPhotos: lyricsPhotosCapable,
+    },
+
+    /* --- Geräte & Abgleich (2.12) ---------------------------------- */
+
+    syncStatus: () =>
+      syncClient ? syncClient.status() : Promise.resolve({ available: false, enabled: false, hasSession: false, account: '', device: '', lastSyncAt: 0, server: '' }),
+    syncSecrets: () => (syncClient ? syncClient.secrets() : Promise.resolve(null)),
+    syncRequest: (action, input) =>
+      syncClient ? syncClient.request(action, input) : Promise.resolve({ ok: false, error: 'unavailable', serverSync: true }),
+    syncAdopt: (input) => (syncClient ? syncClient.adopt(input) : Promise.resolve({ ok: false, error: 'unavailable' })),
+    syncDisable: () => (syncClient ? syncClient.disable() : Promise.resolve({ ok: false })),
+    syncTouch: () => (syncClient ? syncClient.touch() : Promise.resolve({ ok: false })),
+    syncForget: () => (syncClient ? syncClient.forget() : Promise.resolve({ ok: true })),
+
+    onDeepLink: (listener) => {
+      if (typeof listener !== 'function') return;
+      deepListener = listener;
+      while (deepQueue.length) {
+        try {
+          listener(deepQueue.shift());
+        } catch {
+          /* one bad link must not stop the rest */
+        }
+      }
     },
     lyricsImagesPick: () => callLyricsPhotos('pick'),
     lyricsImagesAdd: async () => ({

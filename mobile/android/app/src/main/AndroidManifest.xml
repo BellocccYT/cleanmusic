@@ -71,6 +71,16 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
 
+            <!-- Deep Links: cleanmusic://sync?c=K1-… (Gerät koppeln, Seite /k/)
+                 und cleanmusic://play?… von der Teilen-Seite. Nur bekannte
+                 Aktionen und Formate werden angenommen (native.js/main.js). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="cleanmusic" />
+            </intent-filter>
+
         </activity>
 
         <service

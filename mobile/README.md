@@ -118,6 +118,27 @@ JavaScript – es gibt keinen zweiten Player.
 Es wird nichts kopiert oder hochgeladen. In der App: **Mehr → Lokale Musik →
 Ordner hinzufügen** – der Knopf liest die Mediathek.
 
+## Geräte & Abgleich
+
+Seit 2.12 kann die Android-App Teil derselben Abgleichsgruppe wie der PC sein
+(Einstellungen → System → **Geräte & Abgleich**). Der PC zeigt den QR-Code;
+am Handy geht auch der Link `https://bellocccyt.github.io/cleanmusic/k/#K1-…`
+oder der abgetippte Code. Die App öffnet `cleanmusic://sync?c=K1-…` direkt
+(Intent-Filter in `AndroidManifest.xml`, `MainActivity` → `window.CMCleanDeepLink`).
+
+- **Wo der Schlüssel liegt:** `SecureStorePlugin` verschlüsselt Sitzungstoken und
+  Datenschlüssel mit AES-256-GCM; der Schlüssel selbst liegt im
+  **Android-Keystore** und verlässt das Gerät nie. Ohne Keystore bleibt der
+  Abgleich aus (kein Klartext-Rückfall). Die Datensätze sind zusätzlich
+  Ende-zu-Ende verschlüsselt (`renderer/core/sync-client.js`).
+- **Netzwerk:** nur `https://cleanmusic-social.cleanmusic.workers.dev`,
+  ausschließlich `/v1/status` und `/v1/sync/*` (eigene Allowlist in `native.js`).
+  Das Proof-of-Work beim Einschalten läuft in JavaScript in Häppchen (die Seite
+  bleibt bedienbar), ein QR-Code zum Weitergeben erscheint nur am PC.
+- **Smoke:** `npm.cmd run smoke:mobile` spielt den ganzen Weg gegen einen
+  Fake-Worker im Renderer durch (Einschalten, Koppeln, zweites Gerät,
+  Zusammenführen, falscher Code, Gerät entfernen).
+
 ## Eingebauter Updater
 
 Es gibt keinen Store, der Updates verteilt:

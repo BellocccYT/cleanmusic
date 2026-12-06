@@ -144,6 +144,7 @@ const mustExist = [
   'core/persist.js',
   'core/migrations.js',
   'core/sync.js',
+  'core/sync-client.js',
   'core/state.js',
   'core/collection.js',
   'core/stats.js',

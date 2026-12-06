@@ -41,8 +41,16 @@ zusammengeführt, Hörminuten addiert (Monate/Wochen summieren sich, Top-Titel
 zählen hoch). Zweimal importieren verdoppelt also nichts an Einträgen – nur
 Minuten, wenn dieselbe Datei zweimal eingelesen wird.
 
-Warum nicht automatisch? Automatisch hieße Konto oder Server. Beides gibt es
-hier bewusst nicht.
+Seit 2.12 gibt es zusätzlich den **optionalen Geräte-Abgleich** (Einstellungen →
+System → **Geräte & Abgleich**): einmal mit dem PC per Code koppeln, danach
+gleichen sich Favoriten, Playlists, Ordner, „Später hören“, Einstellungen,
+Geschmack und Hörzeit automatisch ab – auch Löschungen. **Kein Konto:** die
+Kopplung läuft über einen 25-stelligen Code (Seite `…/k/`), der Server sieht nur
+Prüfwerte und verschlüsselte Datensätze (Ende-zu-Ende, AES-256-GCM). Die Web-App
+hat keinen Schlüsselspeicher des Systems und legt Sitzungstoken und
+Datenschlüssel deshalb im **lokalen Speicher des Browsers** ab (Desktop:
+`safeStorage`, Android: Keystore). Standardmäßig aus – ohne den Abgleich bleibt
+alles wie vorher rein lokal, die Backup-Datei funktioniert weiter.
 
 ## Bauen und ansehen
 

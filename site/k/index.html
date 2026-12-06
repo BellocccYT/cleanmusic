@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Gerät mit CleanMusic koppeln</title>
+<meta name="description" content="Kopple dieses Gerät mit deiner CleanMusic-Abgleichsgruppe – Ende-zu-Ende verschlüsselt, ohne Konto." />
+<meta property="og:title" content="Gerät mit CleanMusic koppeln" />
+<meta property="og:description" content="Ein Klick öffnet CleanMusic und fragt vor dem Koppeln nach. Der Code gilt 10 Minuten und nur einmal." />
+<meta property="og:image" content="https://bellocccyt.github.io/cleanmusic/icon.png" />
+<meta name="robots" content="noindex" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'" />
+<link rel="icon" href="../icon.png" />
+<style>
+  :root {
+    --bg: #080a0e;
+    --panel: #11161f;
+    --border: #232c3a;
+    --text: #e8ecf3;
+    --muted: #8d99ac;
+    --accent: #5b8cff;
+    --accent2: #35e0c0;
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme='dark']) {
+      --bg: #f4f6fb;
+      --panel: #ffffff;
+      --border: #dfe4ee;
+      --text: #182030;
+      --muted: #5d6a80;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: grid;
+    place-items: center;
+    padding: 24px 16px;
+    background: radial-gradient(120% 90% at 0% 0%, rgba(91, 140, 255, 0.18), transparent 60%),
+      radial-gradient(110% 90% at 100% 100%, rgba(53, 224, 192, 0.14), transparent 60%), var(--bg);
+    color: var(--text);
+    font: 15px/1.5 'Segoe UI', system-ui, -apple-system, sans-serif;
+  }
+  main {
+    width: 100%;
+    max-width: 440px;
+    padding: 28px 24px;
+    border-radius: 22px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+    text-align: center;
+  }
+  .logo { width: 56px; height: 56px; border-radius: 14px; }
+  .eyebrow { margin: 14px 0 2px; font-size: 12px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent2); }
+  h1 { margin: 0; font-size: 24px; line-height: 1.25; overflow-wrap: anywhere; }
+  .lead { margin: 8px 0 0; color: var(--muted); }
+  .open {
+    display: block;
+    margin: 22px 0 10px;
+    padding: 13px 16px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    color: #06121a;
+    font-weight: 800;
+    text-decoration: none;
+  }
+  .open:hover { filter: brightness(1.08); }
+  .hint { margin: 0 0 14px; font-size: 13px; color: var(--muted); }
+  .code { display: block; width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border); background: transparent; color: var(--text); font: 12px/1.4 ui-monospace, Consolas, monospace; word-break: break-all; text-align: left; cursor: pointer; }
+  .facts { display: grid; gap: 6px; margin: 16px 0 0; padding: 0; list-style: none; text-align: left; font-size: 13px; color: var(--muted); }
+  .facts li::before { content: '· '; color: var(--accent2); }
+  .download { margin-top: 18px; font-size: 13px; color: var(--muted); }
+  .download a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <img class="logo" src="../icon.png" alt="CleanMusic" />
+  <div class="eyebrow">Geräte &amp; Abgleich</div>
+  <h1 id="title">Gerät koppeln</h1>
+  <p class="lead" id="lead">Öffne CleanMusic und bestätige die Kopplung – der Code gilt 10 Minuten und nur einmal.</p>
+  <a class="open" id="open" href="#">In CleanMusic öffnen</a>
+  <p class="hint" id="hint">CleanMusic fragt vorher nach. Danach gleichen sich Favoriten, Playlists, Ordner, „Später hören“, Einstellungen, Geschmack und Hörzeit ab.</p>
+  <button class="code" id="code" type="button" title="Code kopieren"></button>
+  <ul class="facts">
+    <li>Ende-zu-Ende verschlüsselt – der Server sieht nur verschlüsselte Datensätze.</li>
+    <li>Kein Konto, kein Name, keine E-Mail.</li>
+    <li>Ohne CleanMusic: App kostenlos herunterladen und den Code dort einfügen.</li>
+  </ul>
+  <p class="download">Noch kein CleanMusic? <a href="https://bellocccyt.github.io/cleanmusic/">Kostenlos herunterladen</a></p>
+</main>
+<script>
+(() => {
+  // The code travels in the #fragment – it is never sent to a server.
+  // Same tolerance as the app (core/sync.js parseCode): O→0, I/L→1, U→V.
+  const raw = decodeURIComponent((location.hash || '').slice(1)).trim();
+  const code = raw
+    .toUpperCase()
+    .replace(/[\s-]+/g, '')
+    .replace(/O/g, '0')
+    .replace(/[IL]/g, '1')
+    .replace(/U/g, 'V');
+  const open = document.getElementById('open');
+  const hint = document.getElementById('hint');
+  const box = document.getElementById('code');
+  const valid = /^K1-[0-9A-HJKMNP-TV-Z]{25}$/.test(code);
+  if (!valid) {
+    open.hidden = true;
+    box.hidden = true;
+    document.getElementById('title').textContent = 'Link unvollständig';
+    hint.textContent = 'Dieser Link ist unvollständig oder abgelaufen. Bitte den ganzen Link oder Code schicken lassen.';
+    return;
+  }
+  const formatted = 'K1-' + code.slice(3).match(/.{5}/g).join('-');
+  open.href = 'cleanmusic://sync?c=' + encodeURIComponent(code);
+  box.textContent = formatted;
+  box.addEventListener('click', () => {
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(formatted).then(() => {
+        hint.textContent = 'Code kopiert – in CleanMusic unter Einstellungen → System → Geräte & Abgleich einfügen.';
+      });
+    }
+  });
+  setTimeout(() => { location.href = open.href; }, 700);
+})();
+</script>
+</body>
+</html>

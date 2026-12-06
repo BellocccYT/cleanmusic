@@ -10,12 +10,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { webcrypto } = require('node:crypto');
+const { webcrypto, createHash } = require('node:crypto');
 const { TextEncoder, TextDecoder } = require('node:util');
 
 const root = path.join(__dirname, '..');
 const file = path.join(root, 'renderer', 'core', 'sync.js');
 const protocol = require('../lib/sync-protocol');
+const social = require('../lib/social-protocol');
 const sandbox = {
   window: {},
   module: { exports: {} },
@@ -243,6 +244,33 @@ const codeFor = (fill) => protocol.codeFrom(new Uint8Array(16).fill(fill));
     assert.equal(S.validKey('kurz'), false);
     assert.equal(S.validDeviceId(S.newDeviceId()), true);
     assert.equal(S.validDeviceId('ab'), false);
+  });
+
+  await check('network contract (Android/web): endpoints, server and PoW match lib', async () => {
+    assert.equal(S.SERVER, social.DEFAULT_SERVER);
+    assert.equal(
+      S.ENDPOINTS.map(([method, pathName, access]) => `${method} ${pathName} ${access}`).join('|'),
+      protocol.ENDPOINTS.map(([method, pathName, access]) => `${method} ${pathName} ${access}`).join('|')
+    );
+    assert.equal(S.LIMITS.pushBodyChars, protocol.LIMITS.pushBodyChars);
+    assert.equal(S.endpoint('GET', '/v1/sync/pull').auth, 'session');
+    assert.equal(S.endpoint('POST', '/v1/sync/create').auth, 'public');
+    assert.equal(S.endpoint('GET', '/nope'), null);
+    assert.equal(S.actionEndpoint('push').path, '/v1/sync/push');
+    assert.equal(S.actionEndpoint('pull').method, 'GET');
+    assert.equal(S.actionEndpoint('nope'), null);
+    assert.equal(S.powInput('sync:x', '2026-12-06', 42), social.powInput('sync:x', '2026-12-06', 42));
+    assert.equal(S.leadingZeroBits(new Uint8Array([0, 0, 0x0f])), 20);
+    assert.equal(S.leadingZeroBits(new Uint8Array([0x80])), 0);
+    const pow = await S.solvePow('sync:test', 8);
+    const digest = createHash('sha256').update(social.powInput('sync:test', pow.day, pow.counter)).digest();
+    assert.ok(social.leadingZeroBits(digest) >= 8, 'found counter passes the lib check');
+    assert.equal(S.powDayOk(pow.day, Date.now()), true);
+    assert.equal(S.powDayOk('1999-01-01'), false);
+    // The fast SHA-256 (proof of work) must agree with node:crypto.
+    for (const text of ['', 'Sync', 'x'.repeat(55), 'y'.repeat(64), 'CM-POW-1|sync:a|2026-12-06|123456']) {
+      assert.equal(Buffer.from(S.sha256Bytes(text)).toString('hex'), createHash('sha256').update(text, 'utf8').digest('hex'));
+    }
   });
 
   console.log(`${checks} passed, 0 failed`);

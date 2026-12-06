@@ -259,7 +259,10 @@ Quellen-Plugin – in CleanMusic.
   (AES-256-GCM) mit Zeitstempel und Größe, dazu die Gerätenamen der gekoppelten Geräte und einen
   IP-Präfix-Hash für Rate-Limits (24 h). Inhalte sieht er nie im Klartext; Sitzungstoken und
   Datenschlüssel liegen auf dem Desktop verschlüsselt im Betriebssystem-Schlüsselspeicher
-  (`safeStorage`), ohne sicheren Speicher bleibt der Abgleich aus.
+  (`safeStorage`), auf Android im **Android-Keystore** (AES-256-GCM über das `SecureStore`-Plugin);
+  ohne sicheren Speicher bleibt der Abgleich auf dem jeweiligen Gerät aus. Die Web-App hat keinen
+  Keystore und speichert beides im **lokalen Speicher des Browsers** – dort gelten die
+  Sicherheitsgrenzen der Website (gleiche Herkunft, keine fremden Skripte).
 - **Notfall-Code:** Wird beim Einschalten einmal gezeigt und ist der einzige Weg zurück, wenn alle
   Geräte verloren sind. Er kann auf einem gekoppelten Gerät neu erzeugt werden (der alte verfällt).
   Ohne Code sind die Daten auf dem Server nicht mehr lesbar.

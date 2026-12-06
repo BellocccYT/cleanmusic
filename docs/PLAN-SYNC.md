@@ -191,5 +191,18 @@ Fehlercodes: 401 `sitzung`/`code`, 409 `code-vergeben`, 410 `abgelaufen`, 429 `z
    Diff über Hashes, Pull/Merge/Push, Grabsteine, 5-s-Bündelung, 2-Minuten-Takt, beim Verstecken) und
    `SMOKE_SYNC` gegen einen lokalen Fake-Worker (zwei Geräte koppeln, Favorit/Playlist/Einstellung/Löschen,
    falscher Code, Gerät entfernen).
-4. **Android + Web:** Brücken, Intent-Filter, Link-Seite `site/k/`, `smoke:mobile`-Prüfung.
+4. ✅ **Android + Web** (06.12.2026): `renderer/core/sync.js` kennt jetzt die Endpunktliste und das
+   Proof-of-Work (`solvePow` mit eigenem, schnelllem SHA-256, gibt alle 40.000 Versuche ab – der Desktop
+   behält seine Node-Fassung), `renderer/core/sync-client.js` (`window.CMSyncClient`, vor app.js) hält
+   Token + Datenschlüssel hinter einem Speicher-Adapter und spricht nur die feste `/v1/sync/*`-Liste an.
+   Android: `mobile/src/native.js` mit `CapacitorHttp` (Host-Allowlist nur der CleanMusic-Worker),
+   `SecureStore`-Plugin (AES-256-GCM, Schlüssel im Android-Keystore, `MainActivity` registriert es),
+   Intent-Filter `cleanmusic://` + `onNewIntent` → `window.CMCleanDeepLink` (dieselben Formatregeln wie
+   `main.js`), `bridge.onDeepLink`; Web: `web/bridge.js` mit `fetch` (`redirect: 'error'`), Token im
+   Browser-Speicher (`cleanmusic.sync.device.v1`, bewusst **nicht** in persist.js/Backups). Link-Seite
+   `site/k/` (Code nur aus dem `#`-Fragment, Kopieren, Deep Link). Kein QR auf Handy/Web (kein
+   QR-Generator dort) – Link + Code. `smoke:mobile` prüft den ganzen Weg gegen einen Fake-Worker im
+   Renderer (PoW 8 Bit, zwei Geräte, Favorit/Playlist/Einstellung/Löschen, falscher Code, Entfernen,
+   Panel) – 58 Prüfungen. Test `test/sync.test.js` 14 Prüfungen (Endpunkt-/Server-/PoW-Parität,
+   SHA-256 gegen `node:crypto`).
 5. **Live:** Worker deployen (Cloudflare-Anmeldung durch den Betreiber), Datenschutzseite, Release.
