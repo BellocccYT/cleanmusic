@@ -161,6 +161,7 @@ const mustExist = [
   'core/radiolog.js',
   'core/focus.js',
   'core/export.js',
+  'core/karaoke.js',
   'core/alarm.js',
   'core/ambient.js',
   'ambient.js',

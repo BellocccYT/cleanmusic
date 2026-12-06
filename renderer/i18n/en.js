@@ -954,6 +954,23 @@
     'ambient.sound.waves': 'Waves',
     'ambient.sound.wind': 'Wind',
 
+    'karaoke.setting': 'Karaoke mode (quieter vocals)',
+    'karaoke.settingHelp':
+      'Removes what both channels share – usually the voice in the middle. The bass stays intact.',
+    'karaoke.strength': 'Karaoke strength',
+    'karaoke.strengthHelp': '0 % = original, 100 % = full centre cancellation.',
+    'karaoke.amount': 'Strength',
+    'karaoke.honest':
+      'Works only partly depending on the mix; mono recordings stay as they are. Nothing is changed or stored.',
+    'karaoke.tool': 'Karaoke {state}',
+    'karaoke.toolTitle': 'Toggle karaoke mode',
+    'karaoke.on': 'Karaoke on.',
+    'karaoke.off': 'Karaoke off.',
+    'karaoke.monoHint': 'Karaoke barely works for this title – the recording is practically mono.',
+    'karaoke.lyricHint': 'Karaoke is on – the “Karaoke” lyric effect fits nicely.',
+    'karaoke.useEffect': 'Turn the effect on',
+    'karaoke.effectOn': 'Lyric effect: karaoke.',
+
     'albums.title': 'Albums & soundtracks',
     'albums.sub': 'Whole albums with track list · Apple Music & Deezer',
     'albums.searching': 'Looking for albums & soundtracks …',

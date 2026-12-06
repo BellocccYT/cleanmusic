@@ -5065,6 +5065,50 @@ function createMainWindow() {
           console.error('SMOKE_RATE_FAIL:', cleanText(error && error.message, 200));
         }
 
+        // Karaoke (2.12): a tone equal on L and R cancels, a left-only tone
+        // stays, off restores it and mute silences everything.
+        try {
+          const sameWav = smokeStereoWav(6, 22050, 1000, 0.6, 0.6);
+          const leftWav = smokeStereoWav(6, 22050, 1000, 0.6, 0);
+          const karaokeServer = http.createServer((request, response) => {
+            const file = request.url === '/left.wav' ? leftWav : request.url === '/same.wav' ? sameWav : null;
+            if (!file) {
+              response.writeHead(404);
+              response.end();
+              return;
+            }
+            response.writeHead(200, {
+              'content-type': 'audio/wav',
+              'content-length': file.length,
+              'accept-ranges': 'none',
+              'cache-control': 'no-store',
+            });
+            response.end(file);
+          });
+          const karaokePort = await new Promise((resolve, reject) => {
+            karaokeServer.once('error', reject);
+            karaokeServer.listen(0, '127.0.0.1', () => resolve(karaokeServer.address().port));
+          });
+          try {
+            const karaoke = await mainWindow.webContents.executeJavaScript(
+              `window.CleanMusic.karaokeSmoke(${JSON.stringify({
+                same: `http://127.0.0.1:${karaokePort}/same.wav`,
+                left: `http://127.0.0.1:${karaokePort}/left.wav`,
+              })})`
+            );
+            const karaokeOk =
+              Boolean(karaoke) && !karaoke.error &&
+              karaoke.same < 0.03 && karaoke.left > 0.05 &&
+              karaoke.off > 0.05 && karaoke.muted < 0.01 && karaoke.loud > 0.05;
+            if (!karaokeOk) console.error('SMOKE_KARAOKE_FAIL:', JSON.stringify(karaoke));
+            else console.log('SMOKE_KARAOKE:', JSON.stringify(karaoke));
+          } finally {
+            await new Promise((resolve) => karaokeServer.close(resolve));
+          }
+        } catch (error) {
+          console.error('SMOKE_KARAOKE_FAIL:', cleanText(error && error.message, 200));
+        }
+
         // Focus timer (2.12): short phases, break ducks the music to 0.3,
         // back to work restores it, stop hides the chip.
         try {
@@ -9081,6 +9125,32 @@ async function smokeDiagnose() {
 }
 
 // 12 s of a 440 Hz tone as 16-bit mono WAV (audible, unlike the silence smoke).
+// Stereo test tone for the karaoke smoke: the same sample on both channels
+// (cancels) or only on the left one (stays audible).
+function smokeStereoWav(seconds = 6, rate = 22050, tone = 1000, leftGain = 0.6, rightGain = 0.6) {
+  const frames = Math.max(1, Math.floor(seconds * rate));
+  const wav = Buffer.alloc(44 + frames * 4);
+  wav.write('RIFF', 0);
+  wav.writeUInt32LE(36 + frames * 4, 4);
+  wav.write('WAVE', 8);
+  wav.write('fmt ', 12);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(2, 22);
+  wav.writeUInt32LE(rate, 24);
+  wav.writeUInt32LE(rate * 4, 28);
+  wav.writeUInt16LE(4, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(frames * 4, 40);
+  for (let index = 0; index < frames; index += 1) {
+    const sample = Math.round(Math.sin((2 * Math.PI * tone * index) / rate) * 32767);
+    wav.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(sample * leftGain))), 44 + index * 4);
+    wav.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(sample * rightGain))), 44 + index * 4 + 2);
+  }
+  return wav;
+}
+
 function smokeToneWav(seconds = 12, rate = 22050) {
   const samples = seconds * rate;
   const wav = Buffer.alloc(44 + samples * 2);

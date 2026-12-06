@@ -963,6 +963,23 @@
     'ambient.sound.waves': 'Wellen',
     'ambient.sound.wind': 'Wind',
 
+    'karaoke.setting': 'Karaoke-Modus (Gesang leiser)',
+    'karaoke.settingHelp':
+      'Entfernt, was in beiden Kanälen gleich ist – meist der Gesang in der Mitte. Die Bässe bleiben erhalten.',
+    'karaoke.strength': 'Karaoke-Stärke',
+    'karaoke.strengthHelp': '0 % = Original, 100 % = volle Mitte-Auslöschung.',
+    'karaoke.amount': 'Stärke',
+    'karaoke.honest':
+      'Klappt je nach Abmischung nur teilweise; bei Mono-Aufnahmen bleibt alles, wie es ist. Es wird nichts verändert oder gespeichert.',
+    'karaoke.tool': 'Karaoke {state}',
+    'karaoke.toolTitle': 'Karaoke-Modus umschalten',
+    'karaoke.on': 'Karaoke an.',
+    'karaoke.off': 'Karaoke aus.',
+    'karaoke.monoHint': 'Bei diesem Titel klappt Karaoke kaum – die Aufnahme ist praktisch mono.',
+    'karaoke.lyricHint': 'Karaoke ist an – dazu passt der Songtext-Effekt „Karaoke“.',
+    'karaoke.useEffect': 'Effekt einschalten',
+    'karaoke.effectOn': 'Songtext-Effekt: Karaoke.',
+
     'albums.title': 'Alben & Soundtracks',
     'albums.sub': 'Ganze Alben mit Titelliste · Apple Music & Deezer',
     'albums.searching': 'Alben & Soundtracks werden gesucht …',

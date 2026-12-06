@@ -585,6 +585,13 @@ Artist, Album und Länge abgefragt). Findet LRCLIB nichts, fragt CleanMusic die 
   Limiter gegen Übersteuern. Beides ist standardmäßig aus.
 - **Klang:** Bass und Höhen (Regler und Voreinstellungen wie *Mehr Bass*, *Stimme klar*,
   *Laptop-Lautsprecher*) unter *Einstellungen → Klang*. 0 dB = unverändert.
+- **Karaoke** (Einstellungen → Klang oder Werkzeug im Vollbild-Songtext): entfernt, was in
+  beiden Kanälen gleich ist – meist den Gesang in der Mitte – und mischt die Bässe unter
+  150 Hz aus dem Original dazu, damit es nicht dünn klingt. Die Stärke (0–100 %) blendet
+  weich zwischen Original und Karaoke. Klappt je nach Abmischung nur teilweise; bei
+  praktisch mono aufgenommenen Titeln bleibt alles, wie es ist – CleanMusic sagt das einmal
+  pro Titel. Läuft über dieselbe Audio-Kette (EQ, Boost, Angleichen) und funktioniert auch
+  im Radio; ist ein synchroner Songtext da, wird der Effekt „Karaoke“ vorgeschlagen.
 - **Kein Ton, obwohl der Titel läuft:** Der Visualizer hört mit und erkennt echte
   Stille (digitale Null, nicht „leise“ – Lautstärke oder Stummschalten lösen das
   nie aus). Liefert ein voller Titel über ein Plugin nach einigen Sekunden keinen

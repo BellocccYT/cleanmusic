@@ -373,6 +373,7 @@ Web-App (2.6.0, `web/`): Dieselbe Oberfläche aus `renderer/` läuft im Browser 
 - `renderer/core/alarm.js` – Musik-Wecker (2.12, reine Logik, `window.CMAlarm`, vor app.js, auch in `mobile/scripts/build-web.js`; Test `test/alarm.test.js`, Smoke `SMOKE_ALARM`): `normalize`, `nextAt` (Ortszeit/Wochentage, sommerzeitfest), `schedule`, `dueAt`, `ring`/`snooze`/`stop`.
 - `renderer/core/ambient.js` – Hintergrund-Geräusche, Regeln (2.12, `window.CMAmbient`; Test `test/ambient.test.js`, Smoke `SMOKE_AMBIENT`): `SOUNDS`, `PRESETS`, `normalize`, `activeSounds`, `gain`, `withPreset`/`withLevel`.
 - `renderer/ambient.js` – Hintergrund-Geräusche, Web-Audio-Engine (2.12, `window.CMAmbientEngine`): eigener AudioContext, Rausch-Buffer und Filter je Geräusch, LFOs, Kamin-Knackser, `apply`/`stop`/`status`/`signal`; wird bei „alles aus“ suspendiert.
+- `renderer/core/karaoke.js` – Karaoke-Regeln (2.12, reine Logik, `window.CMKaraoke`, **vor `visualizer.js`** geladen, auch in `mobile/scripts/build-web.js`; Test `test/karaoke.test.js`, Smoke `SMOKE_KARAOKE`): `clampAmount`, `blend` (dry/wet/Bass), `monoHint`, `available`, `LOWPASS_HZ`; die Kette selbst in `visualizer.js` (`setKaraoke`, `karaokeLevels`, `outputSignal`).
 - `renderer/core/freeaudio.js` – freie Quellen für den Cutter-Modus (Lizenzprüfung je Datei, eine Titel-Form für Openverse/Wikimedia Commons/Internet Archive/incompetech, Merge, Länge-/Lizenz-/Quelle-Filter), geladen als `window.CMFreeAudio`, von `main.js` per `require`; Test `test/freeaudio.test.js`.
 - `renderer/core/wrapped.js` – „Dein Jahr 2026“ (reine Logik, `window.CMWrapped`): Zeitfenster (`availability`/`isOpen`), Kennzahlen aus `CMStats.review` + Verlauf/Favoriten/Playlists/Taste (`metrics`), Folienplan (`plan`), Farben (`PALETTES`/`paint`/`contrast`) und Textvarianten (`textKeys`/`TEXT_KEYS`/`badges`); Test `test/wrapped.test.js`, Smoke `SMOKE_WRAPPED`. Darstellung in `renderer/wrapped-story.js` (`window.CMWrappedStory.open`, Overlay, Folien, Musik, PNG-Teilen-Karte) und `renderer/wrapped.css`; Screenshots per `tools/shoot-wrapped.js`.
 - `renderer/core/cosmetics.js` – kosmetische Extras (2.12, `window.CMCosmetics`, vor `core/supporter.js` geladen): Listen `PLAYER_SKINS`/`APP_ICONS`/`AVATAR_FRAMES`/`CARD_DESIGNS` (je `id`/`label`/`labelEn`, Standard zuerst), `DEFAULTS`, `clean`/`known`/`label`, Paletten für die Teilen-Bilder (`cardPalette` → Rückblick-PNG, `wrappedPalette` → Wrapped-Karte) und `drawDeco` (neon/paper/snow/gold auf einem Canvas). Was gesperrt ist, steht nur in `core/supporter.js`. Test `test/cosmetics.test.js`.
@@ -688,3 +689,20 @@ Player-Leiste, Einträge im Schlaf-Menü und in der Befehlspalette. i18n `alarm.
 Smoke `SMOKE_ALARM` (Terminberechnung, Karte, leiser Start + lauter, Schlummern, erneut klingeln, Aus,
 `powerSaveBlocker` danach frei; lokale WAV über http) und `SMOKE_AMBIENT` (an → Signal > 0, aus → Kontext
 suspendiert und still).
+
+Karaoke-Modus (2.12): Reine Regeln in `renderer/core/karaoke.js` (`window.CMKaraoke`, **vor visualizer.js**
+geladen, auch in `mobile/scripts/build-web.js`; Test `test/karaoke.test.js`): `DEFAULT_AMOUNT` 0,75,
+`clampAmount`, `blend(amount)` → `{ dry: 1−a, wet: a, bass: a·0,9 }`, `monoHint({ dry, wet })` (dry ≥ 0,02 und
+wet < 10 % davon), `available` (auch Radio), `LOWPASS_HZ` 150. `renderer/visualizer.js`: die Kette startet jetzt
+über eine Karaoke-Stufe – `src → karaokeDry → bass` und `src → ChannelSplitter(2) → L + (−1)·R → karaokeSum`,
+dazu `src → lowpass(150 Hz) → karaokeBass → karaokeSum → karaokeWet → bass`; Analyse-Knoten `dryAnalyser`,
+`wetAnalyser` und `outAnalyser` (nach dem Limiter, `limiter → outAnalyser → destination`). Exportiert
+`setKaraoke(on, amount)` (baut die Kette bei Bedarf wie der EQ, blendet über 0,08 s), `karaokeLevels()` und
+`outputSignal()`. `renderer/app.js`: `applyKaraoke` (setzt die Kette, `applyVolume` nach dem Aufbau, Chips,
+Wächter), `setKaraoke`/`setKaraokeAmount`, Watcher (1,5 s) mit `CMKaraoke.monoHint` → einmal pro Titel
+„klappt kaum“; `suggestKaraokeEffect` schlägt bei synchronem Songtext den Effekt `karaoke` vor (Toast mit
+Aktion, nur einmal je Titel, nie erzwungen). Einstellungen → Klang (Schalter + Stärke 0–100 % + ehrlicher
+Hinweis), Werkzeug `data-ly-tool="karaoke"` im Vollbild-Songtext, `SETTINGS_DEFAULTS` `karaoke`/`karaokeAmount`,
+`BACKUP_SETTINGS`. i18n `karaoke.*` beidsprachig. Smoke `SMOKE_KARAOKE` (zwei lokale Stereo-WAVs über http:
+gleicher Ton L+R → mit Karaoke fast still, nur links → hörbar, aus → wieder Original, stumm → 0; misst
+`outputSignal()` nach der Kette).

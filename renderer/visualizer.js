@@ -27,7 +27,7 @@ window.CMVisualizer = (function () {
   let tapped = false; // analyser hangs on the engine source instead
   let engine = null; // { source, level, makeup, gain, limiter }
   const EQ_FREQUENCIES = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
-  const output = { gain: 1, normalize: false, bass: 0, treble: 0, eqEnabled: false, eq: Array(10).fill(0) };
+  const output = { gain: 1, normalize: false, bass: 0, treble: 0, eqEnabled: false, eq: Array(10).fill(0), karaoke: false, karaokeAmount: 0.75 };
   // Fullscreen drawing is deliberately capped: 60 fps at device pixel ratio 2
   // with large blur shadows was by far the biggest GPU cost of the player.
   const performance = { maxFps: 24, maxPixelRatio: 1, detail: 0.8, shadow: 0.55 };
@@ -209,7 +209,42 @@ window.CMVisualizer = (function () {
         filter.gain.value = 0;
         return filter;
       });
-      src.connect(bass);
+      // Karaoke (2.12): channel splitter, right channel inverted, L − R removes
+      // whatever both channels share (the voice in the middle). A lowpass on
+      // the original keeps the bass below ~150 Hz, and a dry/wet crossfade
+      // blends smoothly. Off = dry at 1, wet at 0 (nothing is rewired).
+      const karaokeDry = ctx.createGain();
+      const karaokeWet = ctx.createGain();
+      karaokeWet.gain.value = 0;
+      const karaokeBass = ctx.createGain();
+      karaokeBass.gain.value = 0;
+      const splitter = ctx.createChannelSplitter(2);
+      const left = ctx.createGain();
+      const right = ctx.createGain();
+      right.gain.value = -1;
+      const karaokeSum = ctx.createGain();
+      const karaokeLow = ctx.createBiquadFilter();
+      karaokeLow.type = 'lowpass';
+      karaokeLow.frequency.value = 150;
+      karaokeLow.Q.value = 0.7;
+      const dryAnalyser = ctx.createAnalyser();
+      dryAnalyser.fftSize = 1024;
+      const wetAnalyser = ctx.createAnalyser();
+      wetAnalyser.fftSize = 1024;
+      src.connect(karaokeDry);
+      src.connect(splitter);
+      splitter.connect(left, 0);
+      splitter.connect(right, 1);
+      left.connect(karaokeSum);
+      right.connect(karaokeSum);
+      src.connect(karaokeLow);
+      karaokeLow.connect(karaokeBass);
+      karaokeBass.connect(karaokeSum);
+      karaokeSum.connect(karaokeWet);
+      karaokeDry.connect(dryAnalyser);
+      karaokeWet.connect(wetAnalyser);
+      karaokeDry.connect(bass);
+      karaokeWet.connect(bass);
       bass.connect(treble);
       let previous = treble;
       eqFilters.forEach((filter) => {
@@ -220,8 +255,24 @@ window.CMVisualizer = (function () {
       level.connect(makeup);
       makeup.connect(gain);
       gain.connect(limiter);
-      limiter.connect(ctx.destination);
-      engine = { source: src, bass, treble, eqFilters, level, makeup, gain, limiter };
+      // Output meter after the limiter (karaoke smoke + mono hint).
+      const outAnalyser = ctx.createAnalyser();
+      outAnalyser.fftSize = 1024;
+      limiter.connect(outAnalyser);
+      outAnalyser.connect(ctx.destination);
+      engine = {
+        source: src,
+        bass,
+        treble,
+        eqFilters,
+        level,
+        makeup,
+        gain,
+        limiter,
+        outAnalyser,
+        karaoke: { dry: karaokeDry, wet: karaokeWet, bass: karaokeBass, sum: karaokeSum, low: karaokeLow, dryAnalyser, wetAnalyser },
+      };
+      applyKaraoke();
     } catch {
       engine = null;
       return null;
@@ -230,6 +281,61 @@ window.CMVisualizer = (function () {
     disconnectSource();
     if (enabled || watching) connect();
     return engine;
+  }
+
+  function applyKaraoke() {
+    if (!engine || !engine.karaoke || !ctx) return;
+    const rules = typeof window !== 'undefined' ? window.CMKaraoke : null;
+    const amount = output.karaoke
+      ? rules
+        ? rules.clampAmount(output.karaokeAmount)
+        : Math.min(1, Math.max(0, Number(output.karaokeAmount) || 0.75))
+      : 0;
+    const blend = rules ? rules.blend(amount) : { dry: 1 - amount, wet: amount, bass: amount * 0.9 };
+    const now = ctx.currentTime;
+    const stage = engine.karaoke;
+    stage.dry.gain.setTargetAtTime(blend.dry, now, 0.08);
+    stage.wet.gain.setTargetAtTime(blend.wet, now, 0.08);
+    stage.bass.gain.setTargetAtTime(blend.bass, now, 0.08);
+  }
+
+  /**
+   * Karaoke mode (2.12): builds the audio chain when it does not exist yet
+   * (like the EQ), then crossfades to the L − R signal. Returns true when the
+   * engine carries the sound.
+   */
+  function setKaraoke(on, amount) {
+    output.karaoke = Boolean(on);
+    if (amount !== undefined && Number.isFinite(Number(amount))) {
+      output.karaokeAmount = Math.min(1, Math.max(0, Number(amount)));
+    }
+    if (output.karaoke && !engine) buildEngine();
+    applyKaraoke();
+    return Boolean(engine);
+  }
+
+  function rmsOf(node) {
+    if (!node) return 0;
+    const buffer = new Float32Array(node.fftSize);
+    node.getFloatTimeDomainData(buffer);
+    let sum = 0;
+    for (let index = 0; index < buffer.length; index += 1) sum += buffer[index] * buffer[index];
+    return Math.sqrt(sum / buffer.length);
+  }
+
+  // What the karaoke stage sees right now (for the mono hint and the smoke).
+  function karaokeLevels() {
+    if (!engine || !engine.karaoke) return { dry: 0, wet: 0, out: 0 };
+    return {
+      dry: Number(rmsOf(engine.karaoke.dryAnalyser).toFixed(4)),
+      wet: Number(rmsOf(engine.karaoke.wetAnalyser).toFixed(4)),
+      out: Number(rmsOf(engine.outAnalyser).toFixed(4)),
+    };
+  }
+
+  function outputSignal() {
+    if (!engine || !engine.outAnalyser) return 0;
+    return Number(rmsOf(engine.outAnalyser).toFixed(4));
   }
 
   function applyOutput() {
@@ -1134,5 +1240,9 @@ window.CMVisualizer = (function () {
       for (let i = 0; i < buffer.length; i += 1) sum += buffer[i] * buffer[i];
       return Number(Math.sqrt(sum / buffer.length).toFixed(4));
     },
+    // 2.12: karaoke mode and its meters.
+    setKaraoke,
+    karaokeLevels,
+    outputSignal,
   };
 })();

@@ -37,6 +37,8 @@
     focusBreak: 5,
     focusLong: 15,
     focusBreakMode: 'quiet', // quiet | pause – what happens to the music during a break
+    karaoke: false, // karaoke mode: cancel the centre channel (2.12)
+    karaokeAmount: 0.75, // 0–1, how far towards the cancelled signal
     queueLock: false, // lock the queue against autoplay and new additions
     markAi: true, // "KI?" badge on labelled AI songs
     background: 'none',

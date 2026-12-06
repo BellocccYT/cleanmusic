@@ -7095,6 +7095,101 @@
     positionMenu(menu, anchor);
   }
 
+  /* ---------------------------------------------------------------- *
+   * Karaoke (2.12): cancels the centre channel in the audio chain. The pure
+   * rules (amount, mono hint) live in core/karaoke.js.
+   * ---------------------------------------------------------------- */
+
+  let karaokeWatchTimer = null;
+  let karaokeWeak = 0;
+  let karaokeHintKey = '';
+  let karaokeSuggested = '';
+
+  function karaokeOn() {
+    return state.settings.karaoke === true;
+  }
+
+  function karaokeAmount() {
+    return window.CMKaraoke ? window.CMKaraoke.clampAmount(state.settings.karaokeAmount) : 0.75;
+  }
+
+  function applyKaraoke(options = {}) {
+    const viz = window.CMVisualizer;
+    if (!viz || typeof viz.setKaraoke !== 'function') return false;
+    const on = karaokeOn();
+    // Building the chain changes who carries the sound – re-apply the volume.
+    const built = viz.setKaraoke(on, karaokeAmount());
+    if (built) applyVolume();
+    document.documentElement.classList.toggle('karaoke-on', on);
+    const tool = $('#fs-lyrics-tools [data-ly-tool="karaoke"]');
+    if (tool) tool.classList.toggle('on', on);
+    if (on) startKaraokeWatch();
+    else stopKaraokeWatch();
+    if (options.suggest !== false) suggestKaraokeEffect();
+    return built;
+  }
+
+  function startKaraokeWatch() {
+    stopKaraokeWatch();
+    karaokeWeak = 0;
+    karaokeWatchTimer = setInterval(() => {
+      if (!karaokeOn() || !window.CMVisualizer || typeof CMVisualizer.karaokeLevels !== 'function') return;
+      if (audio.paused) return;
+      const levels = CMVisualizer.karaokeLevels();
+      karaokeWeak = window.CMKaraoke && window.CMKaraoke.monoHint(levels) ? karaokeWeak + 1 : 0;
+      const item = currentItem();
+      const key = item ? matchKey(item) : '';
+      if (karaokeWeak >= 3 && key && key !== karaokeHintKey) {
+        karaokeHintKey = key;
+        toast(t('karaoke.monoHint'));
+      }
+      // A synced lyric suggests the karaoke effect – once per title, never forced.
+      suggestKaraokeEffect();
+    }, 1500);
+  }
+
+  function stopKaraokeWatch() {
+    clearInterval(karaokeWatchTimer);
+    karaokeWatchTimer = null;
+    karaokeWeak = 0;
+  }
+
+  function suggestKaraokeEffect() {
+    if (!karaokeOn() || !lyricsOn() || !lyricsSynced()) return;
+    const item = currentItem();
+    const key = item ? matchKey(item) : '';
+    if (!key || key === karaokeSuggested || lyricsEffect() === 'karaoke') return;
+    karaokeSuggested = key;
+    toast(t('karaoke.lyricHint'), {
+      duration: 7000,
+      action: t('karaoke.useEffect'),
+      onAction: () => {
+        state.settings.lyricsEffect = 'karaoke';
+        saveSettings();
+        renderLyrics();
+        toast(t('karaoke.effectOn'));
+      },
+    });
+  }
+
+  function setKaraoke(on) {
+    state.settings.karaoke = Boolean(on);
+    saveSettings();
+    applyKaraoke();
+    renderLyricsTools();
+    if (state.view === 'settings') renderSettings();
+    toast(state.settings.karaoke ? t('karaoke.on') : t('karaoke.off'));
+  }
+
+  function setKaraokeAmount(value) {
+    const amount = window.CMKaraoke ? window.CMKaraoke.clampAmount(value) : 0.75;
+    state.settings.karaokeAmount = amount;
+    saveSettings();
+    applyKaraoke();
+    const output = $('#opt-karaoke-value');
+    if (output) output.textContent = `${Math.round(amount * 100)} %`;
+  }
+
   function cyclePodcastSpeed() {
     if (!POD) return;
     state.podcasts.speed = POD.nextSpeed(state.podcasts.speed);
@@ -10076,6 +10171,7 @@
       'Fokus-Timer (Pomodoro): 25 Minuten Fokus, 5 Minuten Pause, nach vier Runden eine lange Pause (eigene Längen 5–90 Minuten). Start/Stopp im Schlaf-Timer-Menü und in der Befehlspalette, die Restzeit steht im Player. In der Pause wird die Musik leiser oder pausiert, ein kurzer Ton meldet den Wechsel – der laufende Timer übersteht keinen Neustart.',
       'Musik-Wecker: Weckzeit mit Wochentagen, Ziel aus Favoriten (gemischt), „Meine Sender“, einer Playlist oder einem Mix, Schlummern 5/10 Minuten und Einblenden 30–120 Sekunden. Zur Weckzeit kommt das Fenster nach vorn, die Musik startet leise und wird lauter; eine Karte bietet „Schlummern“ und „Aus“. Optional hält CleanMusic den PC wach (Standard aus). Ehrlich: der Wecker klingelt nur, wenn die App läuft – keine Windows-Aufgabenplanung, kein Aufwecken aus dem Standby. Zu finden im Schlaf-Timer-Menü und in der Befehlspalette.',
       'Hintergrund-Geräusche: Regen, Kaminfeuer, Wellen, Wind und weißes/rosa/braunes Rauschen – komplett live erzeugt, keine Audiodateien, keine Downloads. Mehrere gleichzeitig mischbar mit eigenen Reglern, dazu Presets; Stummschalten und Schlaf-Timer wirken mit. Knopf in der Player-Leiste und Eintrag in der Befehlspalette, der eigene Audio-Kontext wird ausgeschaltet, sobald alles aus ist.',
+      'Karaoke-Modus: Entfernt, was in beiden Kanälen gleich ist – meist den Gesang in der Mitte – und behält die Bässe. Stärke 0–100 % blendet weich zwischen Original und Karaoke. Einzuschalten in Einstellungen → Klang oder direkt im Vollbild-Songtext; bei praktisch mono aufgenommenen Titeln sagt eine kurze Meldung, dass es kaum klappt, und bei synchronem Songtext wird der Effekt „Karaoke“ vorgeschlagen.',
     ],
     '2.11.0': [
       'Optionale Erfolge: 112 Meilensteine fürs Hören, Sammeln, Entdecken und Machen – vom ersten Titel über 5.000 Titel und 1.000 Stunden bis zu allen 27 Motion-Stilen und allen Extras. Jeder Erfolg gibt Punkte; alle 10 Punkte gibt es einen Schlüssel. Damit lassen sich ausschließlich **neue Profil-Abzeichen** freischalten (12 Stück, vom „Anfang“ bis „Marathon“) – alle bestehenden Funktionen, Themes, Hintergründe, Effekte und Extras bleiben unverändert frei nutzbar. Die Erfolge sind standardmäßig aktiv, lassen sich jederzeit abschalten, Fortschritt bleibt lokal und reist im Backup mit. Erreichte Erfolge erscheinen als große Einblendung mit kurzer Fanfare (Ton in der Ansicht abschaltbar). Zu finden unter Bibliothek → Erfolge und als Karte auf der Startseite.',
@@ -10439,6 +10535,7 @@
       'Focus timer (Pomodoro): 25 minutes focus, 5 minutes break, after four rounds a long break (own lengths 5–90 minutes). Start/stop in the sleep-timer menu and the command palette, the remaining time sits in the player. During a break the music gets quieter or pauses, a short tone marks the change – a running timer never survives a restart.',
       'Music alarm: alarm time with weekdays, a target from the favorites (shuffled), “My stations”, a playlist or a mix, snooze 5/10 minutes and a 30–120 second fade-in. At the alarm time the window comes forward, the music starts quietly and grows louder; a card offers “Snooze” and “Off”. Optionally CleanMusic keeps the PC awake (off by default). Honest: the alarm only rings while the app runs – no Windows task scheduler, no waking from standby. Find it in the sleep-timer menu and the command palette.',
       'Background sounds: rain, fireplace, waves, wind and white/pink/brown noise – generated live, no audio files, no downloads. Mix several at once with their own sliders, plus presets; mute and the sleep timer apply too. Button in the player bar and an entry in the command palette, and the separate audio context is suspended as soon as everything is off.',
+      'Karaoke mode: removes what both channels share – usually the voice in the middle – and keeps the bass. Strength 0–100 % crossfades smoothly between original and karaoke. Switch it in Settings → Sound or right in the fullscreen lyrics; on practically mono recordings a short note says it barely works, and with synced lyrics the “Karaoke” effect is suggested.',
     ],
     '2.11.0': [
       'Optional achievements: 112 milestones for listening, collecting, discovering and creating – from your first track and 5,000 tracks to 1,000 hours, all 27 motion styles and every extra. Every achievement gives points; every 10 points earn a key. Keys unlock **new profile badges only** (12 of them, from “The beginning” to “Marathon”) – every existing feature, theme, background, effect and extra stays freely usable and unchanged. Achievements are enabled by default, can be switched off at any time, progress stays local and travels with your backup. Reached achievements appear as a large overlay with a short fanfare (sound can be switched off in the view). Find them under Library → Achievements and as a card on the home page.',
@@ -12751,6 +12848,9 @@
         'lyrics.photos',
         { state: lyricsPhotosActive() ? t('lyrics.on') : t('lyrics.off') }
       )}</button>
+      <button data-ly-tool="karaoke" class="${karaokeOn() ? 'on' : ''}" title="${t('karaoke.toolTitle')}">${t('karaoke.tool', {
+        state: karaokeOn() ? t('lyrics.on') : t('lyrics.off'),
+      })}</button>
       ${
         lyricsState.lines.length && lyricsSynced()
           ? `<button data-ly-tool="sync" class="${lyricsState.sync.active ? 'on' : ''}" title="${t(
@@ -12805,6 +12905,9 @@
         return;
       case 'photos':
         toggleLyricsImages();
+        return;
+      case 'karaoke':
+        setKaraoke(!karaokeOn());
         return;
       case 'effect':
         openLyricPicker();
@@ -24143,6 +24246,8 @@
     'focusBreak',
     'focusLong',
     'focusBreakMode',
+    'karaoke',
+    'karaokeAmount',
   ];
 
   let autoBackup = Object.assign({ enabled: false, folder: '', lastAt: 0, status: '' }, readJSON(STORAGE.autoBackup, {}) || {});
@@ -26024,6 +26129,25 @@
             </span>
             <input type="checkbox" id="opt-boost" ${state.settings.volumeBoost ? 'checked' : ''} />
           </label>
+          <label class="toggle-row">
+            <span>
+              <strong>${t('karaoke.setting')}</strong>
+              <small>${t('karaoke.settingHelp')}</small>
+            </span>
+            <input type="checkbox" id="opt-karaoke" ${karaokeOn() ? 'checked' : ''} />
+          </label>
+          <div class="tone-row">
+            <div class="tone-head">
+              <strong>${t('karaoke.strength')}</strong>
+              <small>${t('karaoke.strengthHelp')}</small>
+            </div>
+            <label class="tone-control">
+              <span>${t('karaoke.amount')}</span>
+              <input type="range" id="opt-karaoke-amount" min="0" max="1" step="0.05" value="${karaokeAmount()}" />
+              <output id="opt-karaoke-value">${Math.round(karaokeAmount() * 100)} %</output>
+            </label>
+            <p class="muted small">${t('karaoke.honest')}</p>
+          </div>
           <div class="tone-row">
             <div class="tone-head">
               <strong>${t('settings.sound.tone')}</strong>
@@ -28175,6 +28299,7 @@ ${updatePanel()}
       }
       if (event.target.id === 'opt-bass') setTone(Number(event.target.value), undefined);
       else if (event.target.id === 'opt-treble') setTone(undefined, Number(event.target.value));
+      else if (event.target.id === 'opt-karaoke-amount') setKaraokeAmount(event.target.value);
       const band = event.target.closest('[data-eq-band]');
       if (band) {
         const index = Number(band.dataset.eqBand);
@@ -28303,6 +28428,11 @@ ${updatePanel()}
 
       if (event.target.id === 'opt-music-pitch') {
         setMusicRatePitch(event.target.checked);
+        return;
+      }
+
+      if (event.target.id === 'opt-karaoke') {
+        setKaraoke(event.target.checked);
         return;
       }
 
@@ -29074,6 +29204,7 @@ ${updatePanel()}
     applyVisualizerVisibility();
     applyVolume();
     applyPlaybackRate(currentItem());
+    applyKaraoke({ suggest: false });
     updateFocusChip();
     wireAlarmAmbient();
     startAlarmClock();
@@ -29498,6 +29629,67 @@ ${updatePanel()}
       out.silent = window.CMAmbientEngine.signal() === 0;
       state.ambient = saved;
       applyAmbient();
+      return out;
+    },
+    // Smoke only: karaoke with two local stereo test tones. A tone equal on
+    // both channels collapses, a left-only tone stays; muting silences it too.
+    karaokeSmoke: async ({ same, left }) => {
+      const viz = window.CMVisualizer;
+      if (!viz || typeof viz.setKaraoke !== 'function' || typeof viz.outputSignal !== 'function') {
+        return { error: 'Karaoke fehlt' };
+      }
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const saved = {
+        queue: state.queue,
+        karaoke: state.settings.karaoke,
+        amount: state.settings.karaokeAmount,
+        muted: vol.muted,
+      };
+      const out = {};
+      const playTone = async (url) => {
+        state.queue = queueSlice.replace(
+          [{ id: `stream:smoke-karaoke-${Date.now()}`, kind: 'stream', title: 'Karaoke', artist: 'Smoke', url, duration: 8 }],
+          0,
+          'queue',
+          { shuffleBase: null }
+        );
+        playFromQueue(0);
+        await wait(1500);
+      };
+      const level = async () => {
+        await wait(700);
+        return Number((viz.outputSignal() || 0).toFixed(4));
+      };
+      try {
+        state.settings.karaoke = true;
+        state.settings.karaokeAmount = 1;
+        applyKaraoke({ suggest: false });
+        await playTone(same);
+        out.same = await level();
+        await playTone(left);
+        out.left = await level();
+        out.levels = viz.karaokeLevels();
+        viz.setKaraoke(false, 1);
+        applyVolume();
+        await playTone(left);
+        out.off = await level();
+        setMuted(true);
+        await wait(400);
+        out.muted = Number((viz.outputSignal() || 0).toFixed(4));
+        setMuted(false);
+        await wait(700);
+        out.loud = Number((viz.outputSignal() || 0).toFixed(4));
+      } finally {
+        viz.setKaraoke(false, 1);
+        state.settings.karaoke = saved.karaoke;
+        state.settings.karaokeAmount = saved.amount;
+        if (!audio.paused) audio.pause();
+        state.queue = saved.queue;
+        vol.muted = saved.muted;
+        applyKaraoke({ suggest: false });
+        applyVolume();
+        setNowPlaying(currentItem());
+      }
       return out;
     },
     // Smoke only: put a radio entry in the player and wait for its ICY title.
