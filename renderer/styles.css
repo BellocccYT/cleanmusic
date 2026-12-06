@@ -10867,3 +10867,225 @@ html.doc-hidden .cos-avatar::before {
   font-size: 12.5px;
   background: rgba(var(--tint), 0.06);
 }
+
+/* ------------------------------------------------------------------ *
+ * 2.12: music alarm + background sounds
+ * ------------------------------------------------------------------ */
+.alarm-panel,
+.ambient-panel {
+  width: min(350px, calc(100vw - 24px));
+  max-height: min(72vh, 580px);
+  overflow: auto;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.alarm-head,
+.ambient-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid var(--border-soft);
+}
+
+.alarm-head strong,
+.ambient-head strong {
+  flex: 1;
+  font-size: 13px;
+}
+
+.alarm-head .menu-ic,
+.ambient-head .menu-ic {
+  display: inline-flex;
+  color: var(--accent);
+}
+
+.alarm-head .menu-ic .ic,
+.ambient-head .menu-ic .ic {
+  width: 16px;
+  height: 16px;
+}
+
+.alarm-close {
+  font-size: 13px;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.alarm-status {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.alarm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.alarm-row small {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.alarm-row select,
+.alarm-row input[type='time'] {
+  max-width: 150px;
+  padding: 5px 8px;
+  border: 1px solid var(--border-soft);
+  border-radius: 8px;
+  background: var(--panel-3);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.alarm-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.alarm-days .radio-tag {
+  padding: 3px 9px;
+  font-size: 11.5px;
+}
+
+.alarm-hint {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted-2);
+}
+
+.ambient-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ambient-master {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ambient-master input {
+  width: 100%;
+}
+
+.ambient-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ambient-presets .radio-tag {
+  padding: 3px 9px;
+  font-size: 11.5px;
+}
+
+.ambient-sounds {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 4px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.ambient-sound {
+  display: grid;
+  grid-template-columns: 1fr 118px;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.ambient-sound input {
+  width: 100%;
+}
+
+.alarm-card {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: grid;
+  place-items: center;
+  background: rgba(var(--bg-rgb), 0.74);
+  backdrop-filter: blur(12px);
+}
+
+.alarm-card[hidden] {
+  display: none;
+}
+
+.alarm-card-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: min(460px, 92vw);
+  padding: 30px 34px;
+  border: 1px solid var(--border);
+  border-radius: 24px;
+  background: var(--panel);
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.5);
+  text-align: center;
+}
+
+.alarm-card-icon {
+  color: var(--accent);
+  animation: alarm-ring 1.6s ease-in-out infinite;
+}
+
+.alarm-card-icon .ic {
+  width: 42px;
+  height: 42px;
+}
+
+@keyframes alarm-ring {
+  0%, 100% { transform: rotate(-8deg); }
+  50% { transform: rotate(8deg); }
+}
+
+.alarm-card-time {
+  font-size: 34px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.alarm-card h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.alarm-card p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.alarm-card-actions {
+  margin-top: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .alarm-card-icon { animation: none; }
+}

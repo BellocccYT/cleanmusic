@@ -57,6 +57,8 @@
     wrapped: 'cleanmusic.wrapped.v1', // { seen, hidden, sound } – "Dein Jahr 2026" story, see core/wrapped.js
     follow: 'cleanmusic.follow.v1', // { artists, seen, lastCheck, cursor } – followed artists, see core/follow.js
     radioLog: 'cleanmusic.radiolog.v1', // { stations: [{ key, name, at, entries }] } – "Gerade im Radio gelaufen", see core/radiolog.js
+    alarm: 'cleanmusic.alarm.v1', // { enabled, time, days, target, snooze, fade, keepAwake, nextAt … } – see core/alarm.js
+    ambient: 'cleanmusic.ambient.v1', // { on, master, levels } – background sounds, see core/ambient.js
   };
 
   window.CMPersist = {

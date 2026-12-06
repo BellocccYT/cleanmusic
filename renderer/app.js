@@ -364,6 +364,27 @@
     writeJSON(STORAGE.radioLog, state.radioHistory);
   }
 
+  // Music alarm (core/alarm.js): repaired on load, nextAt recalculated there.
+  function loadAlarm() {
+    if (!window.CMAlarm) return { enabled: false, time: '07:00', days: [], target: { kind: 'favorites', id: '' } };
+    const conf = window.CMAlarm.normalize(readJSON(STORAGE.alarm, null));
+    return conf.enabled && !conf.nextAt ? window.CMAlarm.schedule(conf, Date.now()) : conf;
+  }
+
+  function saveAlarm() {
+    writeJSON(STORAGE.alarm, state.alarm);
+  }
+
+  // Background sounds (core/ambient.js): levels and master, nothing else.
+  function loadAmbient() {
+    if (!window.CMAmbient) return { on: false, master: 0.7, levels: {} };
+    return window.CMAmbient.normalize(readJSON(STORAGE.ambient, null));
+  }
+
+  function saveAmbient() {
+    writeJSON(STORAGE.ambient, state.ambient);
+  }
+
   function saveAchievements() {
     writeJSON(STORAGE.achievements, state.achievements);
   }
@@ -455,6 +476,8 @@
     follow: loadFollow(), // followed artists + new releases cache (see core/follow.js)
     radioHistory: loadRadioLog(), // "Gerade im Radio gelaufen" – core/radiolog.js
     radioLogQuery: '', // search inside the radio history (view only)
+    alarm: loadAlarm(), // music alarm – core/alarm.js
+    ambient: loadAmbient(), // background sounds – core/ambient.js + ambient.js
     achievementFilter: 'all', // view only
   };
 
@@ -483,6 +506,12 @@
   let followTimer = null;
   let radioLogView = []; // rows currently drawn in "Gerade im Radio gelaufen"
   let exportTarget = null; // { entries, name } for the open export menu (2.12)
+  // Music alarm (2.12): clock, ringing state and its own fade factor.
+  let alarmClock = null; // smoke/screenshot hook: fixed "now" for the alarm
+  let alarmTicker = null;
+  let alarmRinging = false;
+  let alarmFade = 1;
+  let alarmFadeTimer = null;
   let radioMetaTimer = null; // polls the ICY title while a radio station plays
   let radioMetaToken = 0; // ignores late answers after a station change
   let playToken = 0;
@@ -3132,6 +3161,10 @@
     const ctx = $('#ctx-menu');
     if (service) service.hidden = true;
     if (ctx) ctx.hidden = true;
+    const alarm = $('#alarm-panel');
+    if (alarm) alarm.hidden = true;
+    const ambient = $('#ambient-panel');
+    if (ambient) ambient.hidden = true;
   }
 
   /* ---------------------------------------------------------------- *
@@ -10041,6 +10074,8 @@
       'Tempo für Musik: 0,8× bis 1,25× (Slowed/Sped up) über den neuen Knopf in der Player-Leiste, die Befehlspalette oder Einstellungen → Wiedergabe – mit „Tonhöhe mitziehen“ klingt es wie Slowed/Nightcore, ohne bleibt die Stimme gleich hoch. Radio und Podcasts bleiben unberührt, der Vollbild-Player zeigt das Tempo als Plakette.',
       'Playlist-Export: Jede Playlist und die Favoriten lassen sich als M3U8 (für VLC & Co.), CSV (für Excel) oder JSON exportieren – lokale Dateien mit Pfad, sonst die Web-Links; ablaufende Vorschau-Adressen werden nie geschrieben.',
       'Fokus-Timer (Pomodoro): 25 Minuten Fokus, 5 Minuten Pause, nach vier Runden eine lange Pause (eigene Längen 5–90 Minuten). Start/Stopp im Schlaf-Timer-Menü und in der Befehlspalette, die Restzeit steht im Player. In der Pause wird die Musik leiser oder pausiert, ein kurzer Ton meldet den Wechsel – der laufende Timer übersteht keinen Neustart.',
+      'Musik-Wecker: Weckzeit mit Wochentagen, Ziel aus Favoriten (gemischt), „Meine Sender“, einer Playlist oder einem Mix, Schlummern 5/10 Minuten und Einblenden 30–120 Sekunden. Zur Weckzeit kommt das Fenster nach vorn, die Musik startet leise und wird lauter; eine Karte bietet „Schlummern“ und „Aus“. Optional hält CleanMusic den PC wach (Standard aus). Ehrlich: der Wecker klingelt nur, wenn die App läuft – keine Windows-Aufgabenplanung, kein Aufwecken aus dem Standby. Zu finden im Schlaf-Timer-Menü und in der Befehlspalette.',
+      'Hintergrund-Geräusche: Regen, Kaminfeuer, Wellen, Wind und weißes/rosa/braunes Rauschen – komplett live erzeugt, keine Audiodateien, keine Downloads. Mehrere gleichzeitig mischbar mit eigenen Reglern, dazu Presets; Stummschalten und Schlaf-Timer wirken mit. Knopf in der Player-Leiste und Eintrag in der Befehlspalette, der eigene Audio-Kontext wird ausgeschaltet, sobald alles aus ist.',
     ],
     '2.11.0': [
       'Optionale Erfolge: 112 Meilensteine fürs Hören, Sammeln, Entdecken und Machen – vom ersten Titel über 5.000 Titel und 1.000 Stunden bis zu allen 27 Motion-Stilen und allen Extras. Jeder Erfolg gibt Punkte; alle 10 Punkte gibt es einen Schlüssel. Damit lassen sich ausschließlich **neue Profil-Abzeichen** freischalten (12 Stück, vom „Anfang“ bis „Marathon“) – alle bestehenden Funktionen, Themes, Hintergründe, Effekte und Extras bleiben unverändert frei nutzbar. Die Erfolge sind standardmäßig aktiv, lassen sich jederzeit abschalten, Fortschritt bleibt lokal und reist im Backup mit. Erreichte Erfolge erscheinen als große Einblendung mit kurzer Fanfare (Ton in der Ansicht abschaltbar). Zu finden unter Bibliothek → Erfolge und als Karte auf der Startseite.',
@@ -10402,6 +10437,8 @@
       'Tempo for music: 0.8× to 1.25× (slowed/sped up) via the new button in the player bar, the command palette or Settings → Playback – with “pitch follows the tempo” it sounds like slowed/nightcore, without it the voice keeps its pitch. Radio and podcasts stay untouched, the fullscreen player shows the tempo as a small pill.',
       'Playlist export: every playlist and the favorites can be exported as M3U8 (for VLC and friends), CSV (for Excel) or JSON – local files with their path, everything else with its web link; expiring preview addresses are never written.',
       'Focus timer (Pomodoro): 25 minutes focus, 5 minutes break, after four rounds a long break (own lengths 5–90 minutes). Start/stop in the sleep-timer menu and the command palette, the remaining time sits in the player. During a break the music gets quieter or pauses, a short tone marks the change – a running timer never survives a restart.',
+      'Music alarm: alarm time with weekdays, a target from the favorites (shuffled), “My stations”, a playlist or a mix, snooze 5/10 minutes and a 30–120 second fade-in. At the alarm time the window comes forward, the music starts quietly and grows louder; a card offers “Snooze” and “Off”. Optionally CleanMusic keeps the PC awake (off by default). Honest: the alarm only rings while the app runs – no Windows task scheduler, no waking from standby. Find it in the sleep-timer menu and the command palette.',
+      'Background sounds: rain, fireplace, waves, wind and white/pink/brown noise – generated live, no audio files, no downloads. Mix several at once with their own sliders, plus presets; mute and the sleep timer apply too. Button in the player bar and an entry in the command palette, and the separate audio context is suspended as soon as everything is off.',
     ],
     '2.11.0': [
       'Optional achievements: 112 milestones for listening, collecting, discovering and creating – from your first track and 5,000 tracks to 1,000 hours, all 27 motion styles and every extra. Every achievement gives points; every 10 points earn a key. Keys unlock **new profile badges only** (12 of them, from “The beginning” to “Marathon”) – every existing feature, theme, background, effect and extra stays freely usable and unchanged. Achievements are enabled by default, can be switched off at any time, progress stays local and travels with your backup. Reached achievements appear as a large overlay with a short fanfare (sound can be switched off in the view). Find them under Library → Achievements and as a card on the home page.',
@@ -21048,7 +21085,17 @@
                <span class="menu-ic">${ICONS.clock}</span>
                <span class="menu-text">${t('focus.startMenu', { work: focusConfig().work, break: focusConfig().break })}</span>
              </button>`
-      }`;
+      }
+      <button class="service-menu-item" data-alarm="panel">
+        <span class="menu-ic">${ICONS.bell}</span>
+        <span class="menu-text">${t('alarm.menuEntry')}</span>
+        ${nextAlarmAt() ? `<span class="menu-count">${esc(alarmTimeLabel(nextAlarmAt()))}</span>` : ''}
+      </button>
+      <button class="service-menu-item" data-ambient="panel">
+        <span class="menu-ic">${ICONS.wave}</span>
+        <span class="menu-text">${t('ambient.panelTitle')}</span>
+        ${state.ambient.on ? '<span class="menu-count">●</span>' : ''}
+      </button>`;
     positionMenu(menu, anchor);
   }
 
@@ -21224,6 +21271,501 @@
     }
     updateFocusChip();
     if (!silent) toast(t('focus.stopped'));
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Music alarm (2.12): core/alarm.js decides when; this block brings the
+   * window forward, starts the chosen target quietly and fades it in. The
+   * alarm only rings while CleanMusic runs – no Windows task, no wake timer.
+   * ---------------------------------------------------------------- */
+
+  function alarmNow() {
+    return alarmClock == null ? Date.now() : alarmClock;
+  }
+
+  function nextAlarmAt() {
+    return window.CMAlarm ? window.CMAlarm.nextAt(state.alarm, alarmNow()) : 0;
+  }
+
+  function updateAlarmUi() {
+    const button = $('#btn-alarm');
+    if (button) {
+      const at = nextAlarmAt();
+      button.classList.toggle('active', Boolean(at));
+      button.title = at
+        ? t('alarm.titleWith', { time: alarmTimeLabel(at) })
+        : t('alarm.title');
+    }
+    const panel = $('#alarm-panel');
+    if (panel && !panel.hidden) {
+      const status = $('#alarm-status');
+      if (status) status.textContent = alarmStatusText();
+    }
+  }
+
+  function alarmTimeLabel(at) {
+    if (!at) return '';
+    const date = new Date(at);
+    const locale = CMI18n.locale() === 'en' ? 'en-GB' : 'de-DE';
+    return `${date.toLocaleDateString(locale, { weekday: 'short' })} ${date.toLocaleTimeString(locale, {
+      hour: '2-digit',
+      minute: '2-digit',
+    })}`;
+  }
+
+  function alarmStatusText() {
+    if (!state.alarm.enabled) return t('alarm.statusOff');
+    const at = nextAlarmAt();
+    return at ? t('alarm.statusNext', { time: alarmTimeLabel(at) }) : t('alarm.statusNoTime');
+  }
+
+  function startAlarmClock() {
+    if (!window.CMAlarm) return;
+    clearInterval(alarmTicker);
+    alarmTicker = setInterval(alarmTick, 15 * 1000);
+    alarmTick();
+    updateAlarmUi();
+  }
+
+  function alarmTick() {
+    if (!window.CMAlarm || alarmRinging) return;
+    const due = window.CMAlarm.dueAt(state.alarm, alarmNow());
+    if (!due) return;
+    // A missed alarm (app was closed) does not ring hours later.
+    if (alarmNow() - due > 5 * 60 * 1000) {
+      state.alarm = window.CMAlarm.stop(state.alarm, alarmNow());
+      saveAlarm();
+      updateAlarmUi();
+      return;
+    }
+    fireAlarm();
+  }
+
+  // What the alarm plays: a station, a playlist, a mix or shuffled favourites.
+  function alarmTargetEntries() {
+    const target = state.alarm.target || { kind: 'favorites', id: '' };
+    if (target.kind === 'radio') {
+      const stations = radioFavorites();
+      const chosen = target.id ? stations.filter((entry) => entry.id === target.id) : stations;
+      return chosen.slice(0, 1).concat(shuffled(songFavorites()).slice(0, 20));
+    }
+    if (target.kind === 'playlist') {
+      const playlist = playlistById(target.id);
+      return playlist ? shuffled(playlist.items.slice()) : [];
+    }
+    if (target.kind === 'mix') {
+      return mixById(target.id).slice();
+    }
+    return shuffled(songFavorites());
+  }
+
+  function fireAlarm() {
+    if (alarmRinging || !window.CMAlarm) return false;
+    state.alarm = window.CMAlarm.ring(state.alarm, alarmNow());
+    saveAlarm();
+    updateAlarmUi();
+    if (bridge.alarmWake) bridge.alarmWake().catch(() => {});
+    if (state.alarm.keepAwake && bridge.alarmKeepAwake) bridge.alarmKeepAwake(true).catch(() => {});
+    const entries = alarmTargetEntries();
+    if (!entries.length) {
+      toast(t('alarm.noTarget'));
+      dismissAlarm({ silent: true });
+      return false;
+    }
+    alarmRinging = true;
+    alarmFade = 0;
+    applyVolume();
+    renderAlarmCard(entries[0]);
+    audio.pause();
+    state.queue = queueSlice.replace(entries.slice(0, 30), 0, 'alarm', { shuffleBase: null });
+    playFromQueue(0);
+    startAlarmRamp();
+    return true;
+  }
+
+  function startAlarmRamp() {
+    clearInterval(alarmFadeTimer);
+    const seconds = Math.max(1, Number(state.alarm.fade) || 60);
+    const started = Date.now();
+    alarmFadeTimer = setInterval(() => {
+      alarmFade = Math.min(1, (Date.now() - started) / (seconds * 1000));
+      applyVolume();
+      if (alarmFade >= 1) {
+        clearInterval(alarmFadeTimer);
+        alarmFadeTimer = null;
+      }
+    }, 250);
+  }
+
+  function stopAlarmSound() {
+    clearInterval(alarmFadeTimer);
+    alarmFadeTimer = null;
+    alarmFade = 1;
+    if (!audio.paused) audio.pause();
+    applyVolume();
+    const card = $('#alarm-card');
+    if (card) card.hidden = true;
+    alarmRinging = false;
+    if (bridge.alarmKeepAwake) bridge.alarmKeepAwake(false).catch(() => {});
+  }
+
+  function snoozeAlarm() {
+    if (!window.CMAlarm) return;
+    state.alarm = window.CMAlarm.snooze(state.alarm, alarmNow());
+    saveAlarm();
+    stopAlarmSound();
+    updateAlarmUi();
+    toast(t('alarm.snoozed', { count: state.alarm.snooze }));
+  }
+
+  function dismissAlarm(options = {}) {
+    if (window.CMAlarm) {
+      state.alarm = window.CMAlarm.stop(state.alarm, alarmNow());
+      saveAlarm();
+    }
+    stopAlarmSound();
+    updateAlarmUi();
+    if (!options.silent) toast(t('alarm.dismissed'));
+  }
+
+  function setAlarmEnabled(on) {
+    state.alarm.enabled = Boolean(on);
+    state.alarm = window.CMAlarm.schedule(state.alarm, alarmNow());
+    saveAlarm();
+    updateAlarmUi();
+    renderAlarmPanelBody();
+    toast(state.alarm.enabled ? alarmStatusText() : t('alarm.statusOff'));
+  }
+
+  function toggleAlarmDay(day) {
+    const value = Number(day);
+    const days = new Set(state.alarm.days);
+    if (days.has(value)) days.delete(value);
+    else days.add(value);
+    state.alarm.days = Array.from(days).sort((a, b) => a - b);
+    state.alarm = window.CMAlarm.schedule(state.alarm, alarmNow());
+    saveAlarm();
+    updateAlarmUi();
+    renderAlarmPanelBody();
+  }
+
+  // Panels, sliders and the player-bar button for alarm and background sounds.
+  function wireAlarmAmbient() {
+    const ambientButton = $('#btn-ambient');
+    if (ambientButton) {
+      ambientButton.addEventListener('click', (event) => {
+        event.stopPropagation();
+        const panel = $('#ambient-panel');
+        if (panel && !panel.hidden) closeAmbientPanel();
+        else openAmbientPanel(ambientButton);
+      });
+    }
+
+    const alarmPanel = $('#alarm-panel');
+    if (alarmPanel) {
+      alarmPanel.addEventListener('change', (event) => {
+        const id = event.target.id;
+        if (id === 'alarm-enabled') {
+          setAlarmEnabled(event.target.checked);
+          return;
+        }
+        if (id === 'alarm-time') {
+          const parsed = window.CMAlarm.parseTime(event.target.value);
+          if (!parsed) {
+            event.target.value = state.alarm.time;
+            return;
+          }
+          state.alarm.time = window.CMAlarm.formatTime(parsed.hours, parsed.minutes);
+          state.alarm = window.CMAlarm.schedule(state.alarm, alarmNow());
+          saveAlarm();
+          updateAlarmUi();
+          const status = $('#alarm-status');
+          if (status) status.textContent = alarmStatusText();
+          return;
+        }
+        if (id === 'alarm-kind') {
+          const kind = window.CMAlarm.TARGETS.includes(event.target.value) ? event.target.value : 'favorites';
+          const targetId =
+            kind === 'playlist'
+              ? (state.collection.playlists[0] && state.collection.playlists[0].id) || ''
+              : kind === 'mix'
+                ? (MIX_DEFS[0] && MIX_DEFS[0].id) || ''
+                : kind === 'radio'
+                  ? (radioFavorites()[0] && radioFavorites()[0].id) || ''
+                  : '';
+          state.alarm.target = { kind, id: targetId };
+          saveAlarm();
+          renderAlarmPanelBody();
+          return;
+        }
+        if (id === 'alarm-target') {
+          state.alarm.target.id = event.target.value;
+          saveAlarm();
+          return;
+        }
+        if (id === 'alarm-snooze') {
+          state.alarm.snooze = Number(event.target.value) === 5 ? 5 : 10;
+          saveAlarm();
+          return;
+        }
+        if (id === 'alarm-fade') {
+          state.alarm.fade = Number(event.target.value) || 60;
+          saveAlarm();
+          return;
+        }
+        if (id === 'alarm-keepawake') {
+          state.alarm.keepAwake = event.target.checked;
+          saveAlarm();
+        }
+      });
+    }
+
+    const ambientPanel = $('#ambient-panel');
+    if (ambientPanel) {
+      ambientPanel.addEventListener('change', (event) => {
+        if (event.target.id === 'ambient-enabled') setAmbientOn(event.target.checked);
+      });
+      ambientPanel.addEventListener('input', (event) => {
+        if (event.target.id === 'ambient-master') {
+          setAmbientMaster(Number(event.target.value));
+          return;
+        }
+        const sound = event.target.dataset.ambientSound;
+        if (sound) setAmbientLevel(sound, Number(event.target.value));
+      });
+    }
+  }
+
+  function renderAlarmCard(entry) {
+    const card = $('#alarm-card');
+    if (!card) return;
+    const time = new Date(alarmNow()).toLocaleTimeString(CMI18n.locale() === 'en' ? 'en-GB' : 'de-DE', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    card.innerHTML = `
+      <div class="alarm-card-inner">
+        <div class="alarm-card-icon">${ICONS.bell}</div>
+        <div class="alarm-card-time">${esc(time)}</div>
+        <h2>${t('alarm.ringingTitle')}</h2>
+        <p>${esc(entry ? entry.title : '')}${entry && entry.artist ? ` · ${esc(entry.artist)}` : ''}</p>
+        <div class="row alarm-card-actions">
+          <button class="btn ghost" data-alarm="snooze">${t('alarm.snoozeButton', { count: state.alarm.snooze })}</button>
+          <button class="btn primary" data-alarm="off">${t('alarm.offButton')}</button>
+        </div>
+      </div>`;
+    card.hidden = false;
+  }
+
+  function alarmPanelHtml() {
+    const conf = state.alarm;
+    const dayLabels = [
+      ['1', 'alarm.dayMo'],
+      ['2', 'alarm.dayTu'],
+      ['3', 'alarm.dayWe'],
+      ['4', 'alarm.dayTh'],
+      ['5', 'alarm.dayFr'],
+      ['6', 'alarm.daySa'],
+      ['7', 'alarm.daySu'],
+    ];
+    const kind = conf.target.kind;
+    const options = (list, selected) =>
+      list
+        .map(
+          ([value, label]) =>
+            `<option value="${esc(value)}" ${String(selected) === String(value) ? 'selected' : ''}>${esc(label)}</option>`
+        )
+        .join('');
+    const playlists = state.collection.playlists.map((playlist) => [playlist.id, playlist.name]);
+    const mixes = MIX_DEFS.map((def) => [def.id, mixText(def, 'title')]);
+    const stations = radioFavorites().map((entry) => [entry.id, entry.title]);
+    const targetList = kind === 'playlist' ? playlists : kind === 'mix' ? mixes : kind === 'radio' ? stations : [];
+    return `
+      <div class="alarm-head">
+        <span class="menu-ic">${ICONS.bell}</span>
+        <strong>${t('alarm.panelTitle')}</strong>
+        <button class="link-btn alarm-close" data-alarm="close" aria-label="${esc(t('common.close'))}">✕</button>
+      </div>
+      <p class="alarm-status" id="alarm-status">${esc(alarmStatusText())}</p>
+      <label class="alarm-row alarm-toggle">
+        <span>${t('alarm.enable')}</span>
+        <input type="checkbox" id="alarm-enabled" ${conf.enabled ? 'checked' : ''} />
+      </label>
+      <div class="alarm-row">
+        <span>${t('alarm.time')}</span>
+        <input type="time" id="alarm-time" value="${esc(conf.time)}" />
+      </div>
+      <div class="alarm-days" role="group" aria-label="${esc(t('alarm.days'))}">
+        ${dayLabels
+          .map(
+            ([value, key]) =>
+              `<button type="button" class="radio-tag ${conf.days.includes(Number(value)) ? 'active' : ''}" data-alarm-day="${value}">${t(key)}</button>`
+          )
+          .join('')}
+      </div>
+      <p class="alarm-hint">${t('alarm.daysHint')}</p>
+      <div class="alarm-row">
+        <span>${t('alarm.target')}</span>
+        <select id="alarm-kind" class="select-input">
+          ${options(
+            [
+              ['favorites', t('alarm.kindFavorites')],
+              ['radio', t('alarm.kindRadio')],
+              ['playlist', t('alarm.kindPlaylist')],
+              ['mix', t('alarm.kindMix')],
+            ],
+            kind
+          )}
+        </select>
+      </div>
+      ${
+        kind === 'favorites' || (targetList.length === 0)
+          ? ''
+          : `<div class="alarm-row"><span>${t('alarm.targetPick')}</span>
+               <select id="alarm-target" class="select-input">${options(targetList, conf.target.id)}</select>
+             </div>`
+      }
+      <div class="alarm-row">
+        <span>${t('alarm.snooze')}</span>
+        <select id="alarm-snooze" class="select-input">
+          ${options(
+            window.CMAlarm.SNOOZE_OPTIONS.map((value) => [value, t('alarm.minutes', { count: value })]),
+            conf.snooze
+          )}
+        </select>
+      </div>
+      <div class="alarm-row">
+        <span>${t('alarm.fade')}</span>
+        <select id="alarm-fade" class="select-input">
+          ${options(
+            window.CMAlarm.FADE_OPTIONS.map((value) => [value, t('alarm.seconds', { count: value })]),
+            conf.fade
+          )}
+        </select>
+      </div>
+      <label class="alarm-row alarm-toggle">
+        <span>${t('alarm.keepAwake')}<small>${t('alarm.keepAwakeHelp')}</small></span>
+        <input type="checkbox" id="alarm-keepawake" ${conf.keepAwake ? 'checked' : ''} />
+      </label>
+      <p class="alarm-hint">${t('alarm.honest')}</p>`;
+  }
+
+  function renderAlarmPanelBody() {
+    const panel = $('#alarm-panel');
+    if (!panel || panel.hidden) return;
+    panel.innerHTML = alarmPanelHtml();
+    positionMenu(panel, panel.dataset.anchor ? $(panel.dataset.anchor) || panel : panel);
+  }
+
+  function openAlarmPanel(anchor) {
+    hideMenus();
+    const panel = $('#alarm-panel');
+    if (!panel) return;
+    panel.dataset.anchor = anchor && anchor.id ? `#${anchor.id}` : '';
+    panel.innerHTML = alarmPanelHtml();
+    positionMenu(panel, anchor || $('#btn-sleep') || panel);
+    updateAlarmUi();
+  }
+
+  function closeAlarmPanel() {
+    const panel = $('#alarm-panel');
+    if (panel) panel.hidden = true;
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Ambient background sounds (2.12): core/ambient.js decides levels, the
+   * engine in ambient.js generates the sound with its own AudioContext.
+   * ---------------------------------------------------------------- */
+
+  function applyAmbient() {
+    const engine = window.CMAmbientEngine;
+    if (!engine) return;
+    engine.apply(state.ambient, { muted: vol.muted, fade: sleepFade });
+    const button = $('#btn-ambient');
+    if (button) {
+      const on = Boolean(state.ambient.on) && window.CMAmbient && window.CMAmbient.activeSounds(state.ambient).length > 0;
+      button.classList.toggle('active', on);
+      button.title = on ? t('ambient.titleOn') : t('ambient.title');
+    }
+  }
+
+  function setAmbientOn(on) {
+    state.ambient.on = Boolean(on);
+    if (state.ambient.on && window.CMAmbient && !window.CMAmbient.activeSounds(state.ambient).length) {
+      state.ambient = window.CMAmbient.withPreset(state.ambient, 'rain');
+    }
+    saveAmbient();
+    applyAmbient();
+    const panel = $('#ambient-panel');
+    if (panel && !panel.hidden) renderAmbientPanelBody();
+  }
+
+  function setAmbientMaster(value) {
+    state.ambient = { on: state.ambient.on, master: window.CMAmbient.clamp(value, state.ambient.master), levels: state.ambient.levels };
+    saveAmbient();
+    applyAmbient();
+  }
+
+  function setAmbientLevel(id, value) {
+    state.ambient = window.CMAmbient.withLevel(state.ambient, id, value);
+    if (window.CMAmbient.activeSounds(state.ambient).length && !state.ambient.on) state.ambient.on = true;
+    saveAmbient();
+    applyAmbient();
+  }
+
+  function ambientPanelHtml() {
+    const rules = window.CMAmbient;
+    if (!rules) return '';
+    const conf = state.ambient;
+    return `
+      <div class="ambient-head">
+        <span class="menu-ic">${ICONS.wave}</span>
+        <strong>${t('ambient.panelTitle')}</strong>
+        <label class="ambient-switch">
+          <input type="checkbox" id="ambient-enabled" ${conf.on ? 'checked' : ''} />
+          <span>${conf.on ? t('ambient.on') : t('ambient.off')}</span>
+        </label>
+      </div>
+      <label class="ambient-master">
+        <span>${t('ambient.master')}</span>
+        <input type="range" id="ambient-master" min="0" max="1" step="0.01" value="${conf.master}" />
+      </label>
+      <div class="ambient-presets">
+        ${rules.PRESETS.map(
+          (preset) => `<button class="radio-tag" data-ambient-preset="${preset.id}">${t(`ambient.preset.${preset.id}`)}</button>`
+        ).join('')}
+      </div>
+      <div class="ambient-sounds">
+        ${rules.SOUNDS.map(
+          (id) => `
+          <label class="ambient-sound">
+            <span>${esc(t(`ambient.sound.${id}`))}</span>
+            <input type="range" data-ambient-sound="${id}" min="0" max="1" step="0.01" value="${conf.levels[id] || 0}" />
+          </label>`
+        ).join('')}
+      </div>
+      <p class="alarm-hint">${t('ambient.hint')}</p>`;
+  }
+
+  function renderAmbientPanelBody() {
+    const panel = $('#ambient-panel');
+    if (!panel || panel.hidden) return;
+    panel.innerHTML = ambientPanelHtml();
+    positionMenu(panel, panel.dataset.anchor ? $(panel.dataset.anchor) || panel : panel);
+  }
+
+  function openAmbientPanel(anchor) {
+    hideMenus();
+    const panel = $('#ambient-panel');
+    if (!panel) return;
+    panel.dataset.anchor = anchor && anchor.id ? `#${anchor.id}` : '';
+    panel.innerHTML = ambientPanelHtml();
+    positionMenu(panel, anchor || $('#btn-ambient') || panel);
+  }
+
+  function closeAmbientPanel() {
+    const panel = $('#ambient-panel');
+    if (panel) panel.hidden = true;
   }
 
   /* ---------------------------------------------------------------- *
@@ -21440,7 +21982,7 @@
 
   function applyVolume() {
     const level = volumeLevel();
-    const fade = fadeFactor * sleepFade * focusFade;
+    const fade = fadeFactor * sleepFade * focusFade * alarmFade;
     const gain = CMVolume.gain(level, vol.muted, fade);
     const viz = window.CMVisualizer;
     const engine =
@@ -21471,6 +22013,8 @@
     }
     // The crossfade ghost is a second element; Mute must silence it too.
     if (transition) transition.ghost.muted = vol.muted;
+    // Background sounds follow mute and the sleep timer (own AudioContext).
+    applyAmbient();
     updateVolumeUi();
     pushPlayerState();
   }
@@ -25877,6 +26421,30 @@ ${updatePanel()}
 
     items.push(
       {
+        group: t('cmd.groupSleep'),
+        icon: '⏰',
+        label: t('alarm.menuEntry'),
+        hint: nextAlarmAt() ? alarmTimeLabel(nextAlarmAt()) : t('cmd.go'),
+        run: () => openAlarmPanel($('#btn-sleep')),
+      },
+      {
+        group: t('cmd.groupSleep'),
+        icon: '≈',
+        label: state.ambient.on ? t('ambient.turnOff') : t('ambient.turnOn'),
+        hint: t('cmd.run'),
+        run: () => setAmbientOn(!state.ambient.on),
+      },
+      {
+        group: t('cmd.groupSleep'),
+        icon: '≈',
+        label: t('ambient.panelTitle'),
+        hint: t('cmd.go'),
+        run: () => openAmbientPanel($('#btn-ambient')),
+      }
+    );
+
+    items.push(
+      {
         group: t('cmd.groupCreate'),
         icon: '＋',
         label: t('nav.newPlaylist'),
@@ -26521,6 +27089,44 @@ ${updatePanel()}
       if (exportFormat) {
         hideMenus();
         exportEntries(exportFormat.dataset.exportFormat);
+        return;
+      }
+
+      const alarmAction = event.target.closest('[data-alarm]');
+      if (alarmAction) {
+        const action = alarmAction.dataset.alarm;
+        if (action === 'panel') {
+          hideMenus();
+          openAlarmPanel($('#btn-sleep'));
+        } else if (action === 'close') {
+          closeAlarmPanel();
+        } else if (action === 'snooze') {
+          snoozeAlarm();
+        } else if (action === 'off') {
+          dismissAlarm();
+        }
+        return;
+      }
+
+      const alarmDay = event.target.closest('[data-alarm-day]');
+      if (alarmDay) {
+        toggleAlarmDay(alarmDay.dataset.alarmDay);
+        return;
+      }
+
+      if (event.target.closest('[data-ambient="panel"]')) {
+        hideMenus();
+        openAmbientPanel($('#btn-ambient'));
+        return;
+      }
+
+      const ambientPreset = event.target.closest('[data-ambient-preset]');
+      if (ambientPreset) {
+        state.ambient = window.CMAmbient.withPreset(state.ambient, ambientPreset.dataset.ambientPreset);
+        state.ambient.on = true;
+        saveAmbient();
+        applyAmbient();
+        renderAmbientPanelBody();
         return;
       }
 
@@ -28469,6 +29075,10 @@ ${updatePanel()}
     applyVolume();
     applyPlaybackRate(currentItem());
     updateFocusChip();
+    wireAlarmAmbient();
+    startAlarmClock();
+    applyAmbient();
+    updateAlarmUi();
     syncDiagnosticState();
     setTimeout(reportMigrations, 1500);
     setTimeout(refreshDailyRecipes, 5000);
@@ -28770,6 +29380,124 @@ ${updatePanel()}
           error: (result && result.error) || '',
         };
       }
+      return out;
+    },
+    // Smoke only: music alarm with a short fade – due check, card, quiet
+    // start, snooze, ring again, off, powerSaveBlocker released.
+    alarmSmoke: async (url) => {
+      if (!window.CMAlarm) return { error: 'CMAlarm fehlt' };
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const saved = {
+        alarm: state.alarm,
+        clock: alarmClock,
+        queue: state.queue,
+        favorites: state.collection.favorites,
+      };
+      const out = {};
+      const monday = new Date(2026, 11, 7, 6, 0, 0, 0); // local time
+      const plan = window.CMAlarm.schedule({ enabled: true, time: '07:00', days: [1] }, monday.getTime());
+      out.nextAt = plan.nextAt === new Date(2026, 11, 7, 7, 0, 0, 0).getTime();
+      try {
+        stopAlarmSound();
+      } catch {
+        /* nothing ringing */
+      }
+      alarmRinging = false;
+      state.collection.favorites = [
+        {
+          id: 'stream:smoke-alarm',
+          kind: 'stream',
+          source: 'smoke',
+          sourceLabel: 'Smoke',
+          title: 'Wecker-Ton',
+          artist: 'Smoke',
+          url,
+          duration: 10,
+        },
+      ];
+      alarmClock = monday.getTime();
+      const now = alarmClock;
+      state.alarm = window.CMAlarm.schedule(
+        {
+          enabled: true,
+          time: '06:01',
+          days: [],
+          target: { kind: 'favorites', id: '' },
+          snooze: 5,
+          fade: 30,
+          keepAwake: true,
+        },
+        now
+      );
+      saveAlarm();
+      out.before = window.CMAlarm.dueAt(state.alarm, now);
+      alarmClock = now + 2 * 60 * 1000;
+      alarmTick();
+      await wait(900);
+      out.ringing = alarmRinging;
+      out.card = Boolean($('#alarm-card') && !$('#alarm-card').hidden);
+      const cardText = $('#alarm-card') ? $('#alarm-card').textContent : '';
+      out.cardText = cardText.includes('Wecker-Ton');
+      out.playing = Boolean(audio.currentSrc) && !audio.paused;
+      out.fadeStart = Number(alarmFade.toFixed(3));
+      out.blockerOn = Boolean((await bridge.alarmKeepAwake('status')).active);
+      await wait(1200);
+      out.fadeGrew = alarmFade > out.fadeStart;
+      const snoozeButton = document.querySelector('#alarm-card [data-alarm="snooze"]');
+      if (snoozeButton) snoozeButton.click();
+      await wait(150);
+      out.snoozeCardHidden = Boolean($('#alarm-card') && $('#alarm-card').hidden);
+      out.snoozed = state.alarm.snoozeUntil > 0;
+      out.blockerOff = !(await bridge.alarmKeepAwake('status')).active;
+      out.paused = audio.paused;
+      state.alarm.snoozeUntil = alarmNow() - 1000;
+      alarmTick();
+      await wait(600);
+      out.rangAgain = alarmRinging;
+      const offButton = document.querySelector('#alarm-card [data-alarm="off"]');
+      if (offButton) offButton.click();
+      await wait(150);
+      out.stopped = !alarmRinging && Boolean($('#alarm-card') && $('#alarm-card').hidden);
+      out.nextFuture = state.alarm.nextAt > alarmNow();
+      // Restore everything.
+      clearInterval(alarmFadeTimer);
+      alarmFadeTimer = null;
+      alarmFade = 1;
+      alarmRinging = false;
+      if (!audio.paused) audio.pause();
+      if ($('#alarm-card')) $('#alarm-card').hidden = true;
+      alarmClock = saved.clock;
+      state.alarm = saved.alarm;
+      state.collection.favorites = saved.favorites;
+      state.queue = saved.queue;
+      saveAlarm();
+      applyVolume();
+      updateAlarmUi();
+      return out;
+    },
+    // Smoke only: background sounds – signal while on, context suspended off.
+    ambientSmoke: async () => {
+      if (!window.CMAmbientEngine || !window.CMAmbient) return { error: 'Ambient fehlt' };
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const saved = state.ambient;
+      const out = {};
+      state.ambient = window.CMAmbient.normalize({ on: true, master: 0.7, levels: { rain: 0.8 } });
+      applyAmbient();
+      await wait(700);
+      const status = window.CMAmbientEngine.status();
+      out.running = status.running;
+      out.context = status.context;
+      out.sounds = status.sounds;
+      out.signal = Number(window.CMAmbientEngine.signal().toFixed(4));
+      state.ambient = window.CMAmbient.normalize({ on: false, master: 0.7, levels: {} });
+      applyAmbient();
+      await wait(350);
+      const after = window.CMAmbientEngine.status();
+      out.stopped = !after.running;
+      out.contextAfter = after.context;
+      out.silent = window.CMAmbientEngine.signal() === 0;
+      state.ambient = saved;
+      applyAmbient();
       return out;
     },
     // Smoke only: put a radio entry in the player and wait for its ICY title.

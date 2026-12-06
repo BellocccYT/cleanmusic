@@ -370,6 +370,9 @@ Web-App (2.6.0, `web/`): Dieselbe Oberfläche aus `renderer/` läuft im Browser 
 - `renderer/core/radiolog.js` – Radio-Verlauf (2.12, reine Logik, `window.CMRadioLog`, vor app.js, auch in `mobile/scripts/build-web.js`; Test `test/radiolog.test.js`, Smoke `SMOKE_RADIO_META`): `add` (gleicher Titel direkt hintereinander einmal, max. 50 je Sender/30 Sender/7 Tage), `recent`, `forStation`, `search`, `clear`, `stationKey`, `normalize`.
 - `renderer/core/focus.js` – Fokus-Timer (2.12, reine Logik, `window.CMFocus`, vor app.js, auch in `mobile/scripts/build-web.js`; Test `test/focus.test.js`, Smoke `SMOKE_FOCUS`): `config` (5–90 Min.), `start`, `advance` (Phasenwechsel inkl. langer Pause nach Runde 4, `endsAt` verkettet), `remaining`, `info`, `nextPhase`, `stop`; `LIMITS.duck` 0,3.
 - `renderer/core/export.js` – Playlist-Export (2.12, reine Logik, `window.CMExport`, vor app.js, auch in `mobile/scripts/build-web.js`; Test `test/export.test.js`, Smoke `SMOKE_EXPORT`): `m3u8`/`csv`/`json`/`render`, `FORMATS`, `clean` (nur `CMEntries.FIELDS`, Vorschau-`url` raus), `localFile`, `webLink`, `clock`.
+- `renderer/core/alarm.js` – Musik-Wecker (2.12, reine Logik, `window.CMAlarm`, vor app.js, auch in `mobile/scripts/build-web.js`; Test `test/alarm.test.js`, Smoke `SMOKE_ALARM`): `normalize`, `nextAt` (Ortszeit/Wochentage, sommerzeitfest), `schedule`, `dueAt`, `ring`/`snooze`/`stop`.
+- `renderer/core/ambient.js` – Hintergrund-Geräusche, Regeln (2.12, `window.CMAmbient`; Test `test/ambient.test.js`, Smoke `SMOKE_AMBIENT`): `SOUNDS`, `PRESETS`, `normalize`, `activeSounds`, `gain`, `withPreset`/`withLevel`.
+- `renderer/ambient.js` – Hintergrund-Geräusche, Web-Audio-Engine (2.12, `window.CMAmbientEngine`): eigener AudioContext, Rausch-Buffer und Filter je Geräusch, LFOs, Kamin-Knackser, `apply`/`stop`/`status`/`signal`; wird bei „alles aus“ suspendiert.
 - `renderer/core/freeaudio.js` – freie Quellen für den Cutter-Modus (Lizenzprüfung je Datei, eine Titel-Form für Openverse/Wikimedia Commons/Internet Archive/incompetech, Merge, Länge-/Lizenz-/Quelle-Filter), geladen als `window.CMFreeAudio`, von `main.js` per `require`; Test `test/freeaudio.test.js`.
 - `renderer/core/wrapped.js` – „Dein Jahr 2026“ (reine Logik, `window.CMWrapped`): Zeitfenster (`availability`/`isOpen`), Kennzahlen aus `CMStats.review` + Verlauf/Favoriten/Playlists/Taste (`metrics`), Folienplan (`plan`), Farben (`PALETTES`/`paint`/`contrast`) und Textvarianten (`textKeys`/`TEXT_KEYS`/`badges`); Test `test/wrapped.test.js`, Smoke `SMOKE_WRAPPED`. Darstellung in `renderer/wrapped-story.js` (`window.CMWrappedStory.open`, Overlay, Folien, Musik, PNG-Teilen-Karte) und `renderer/wrapped.css`; Screenshots per `tools/shoot-wrapped.js`.
 - `renderer/core/cosmetics.js` – kosmetische Extras (2.12, `window.CMCosmetics`, vor `core/supporter.js` geladen): Listen `PLAYER_SKINS`/`APP_ICONS`/`AVATAR_FRAMES`/`CARD_DESIGNS` (je `id`/`label`/`labelEn`, Standard zuerst), `DEFAULTS`, `clean`/`known`/`label`, Paletten für die Teilen-Bilder (`cardPalette` → Rückblick-PNG, `wrappedPalette` → Wrapped-Karte) und `drawDeco` (neon/paper/snow/gold auf einem Canvas). Was gesperrt ist, steht nur in `core/supporter.js`. Test `test/cosmetics.test.js`.
@@ -657,3 +660,31 @@ der Befehlspalette (`cmd.groupFocus`), Einstellungen `focusWork`/`focusBreak`/`f
 `SMOKE_RATE` (Musik 0,8×/Pitch, Radio+Podcast 1× und Knopf aus, 1,25×), `SMOKE_FOCUS` (verkürzte Phasen,
 Duck 0,3, zurück auf 1, Stopp) und `SMOKE_EXPORT` (echter IPC in einen Wegwerfordner, M3U8/CSV/JSON-Inhalt,
 keine Vorschau-URL).
+
+Musik-Wecker + Hintergrund-Geräusche (2.12): Wecker-Logik rein in `renderer/core/alarm.js` (`window.CMAlarm`):
+`parseTime`/`formatTime`, `isoDay`, `normalize` (Zeit `HH:MM`, Tage 1–7, Ziel `favorites|radio|playlist|mix`,
+Schlummern 5/10, Einblenden 30/60/90/120, `keepAwake`), `nextAt(config, now)` (nächster Termin in Ortszeit über
+den `Date`-Konstruktor, also sommerzeitfest; leere Tage = jeden Tag), `schedule` (setzt `nextAt`), `dueAt`
+(Schlummern zuerst, sonst fälliger `nextAt`, nie doppelt), `ring`/`snooze`/`stop` (+ `lastRungAt`/`snoozeUntil`);
+Test `test/alarm.test.js`. Persist `cleanmusic.alarm.v1` (+ `SHAPES`/`LABELS`), kein Backup. `main.js` IPC
+`alarm-wake` (Fenster nach vorn, nie im Smoke) und `alarm-keep-awake` (`powerSaveBlocker`
+`prevent-app-suspension`, Status via `'status'`; **Achtung: die ID kann 0 sein**, deshalb `!== null` statt
+truthy), `preload.js` `alarmWake`/`alarmKeepAwake`. `renderer/app.js` Abschnitt „Music alarm“: `alarmClock`
+(Smoke-Haken), `alarmTick` (15-s-Takt, verpasste Termine > 5 min werden nur neu geplant), `fireAlarm`
+(Ziel über `alarmTargetEntries`: Sender aus „Meine Sender“ + Favoriten, Playlist, Mix oder gemischte Favoriten;
+Queue `alarm`, `alarmFade` 0 → 1 über `state.alarm.fade`/`applyVolume`), `stopAlarmSound`, `snoozeAlarm`,
+`dismissAlarm`, Panel `#alarm-panel` (Zeit, Tage-Chips, Ziel-Auswahl, Schlummern, Einblenden, „PC wach halten“,
+ehrlicher Hinweis), Karte `#alarm-card` (Schlummern/Aus), Einträge im Schlaf-Menü (`[data-alarm]`) und in der
+Befehlspalette. Geräusche: Regeln rein in `renderer/core/ambient.js` (`window.CMAmbient`: `SOUNDS` white/pink/
+brown/rain/fire/waves/wind, `PRESETS`, `normalize`, `levelOf`, `activeSounds`, `gain` (level², Mute gewinnt,
+Schlaf-Fade), `withPreset`/`withLevel`; Test `test/ambient.test.js`), Engine in `renderer/ambient.js`
+(`window.CMAmbientEngine`: eigener `AudioContext` getrennt von `visualizer.js`, Rausch-Buffer (Paul-Kellet-Pink,
+Integrator-Braun), Filter je Geräusch, LFOs für Wellen/Wind, zufällige Kamin-Knackser, Master + Analyser,
+`apply(state, { muted, fade })` baut nur aktive Geräusche und suspendiert den Kontext, sobald alles aus ist,
+`status()`/`signal()` für den Smoke). Persist `cleanmusic.ambient.v1` (+ `SHAPES`/`LABELS`). `renderer/app.js`
+Abschnitt „Ambient background sounds“: `applyAmbient` (auch aus `applyVolume`, damit Mute/Schlaf-Timer wirken),
+Panel `#ambient-panel` (An/Aus, Gesamtlautstärke, Presets, Regler je Geräusch), Knopf `#btn-ambient` in der
+Player-Leiste, Einträge im Schlaf-Menü und in der Befehlspalette. i18n `alarm.*`/`ambient.*` beidsprachig.
+Smoke `SMOKE_ALARM` (Terminberechnung, Karte, leiser Start + lauter, Schlummern, erneut klingeln, Aus,
+`powerSaveBlocker` danach frei; lokale WAV über http) und `SMOKE_AMBIENT` (an → Signal > 0, aus → Kontext
+suspendiert und still).

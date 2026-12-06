@@ -346,6 +346,9 @@
         <button class="icon-btn" id="btn-mini" title="Mini-Player öffnen" data-i18n-title="player.miniPlayer" aria-label="Mini-Player öffnen" data-i18n-aria-label="player.miniPlayer">▣</button>
         <button class="pod-speed" id="btn-pod-speed" title="Tempo der Folge" data-i18n-title="podcasts.speed" hidden>1×</button>
         <button class="pod-speed rate-btn" id="btn-rate" title="Tempo" data-i18n-title="rate.titleShort">1×</button>
+        <button class="icon-btn" id="btn-ambient" title="Hintergrund-Geräusche" data-i18n-title="ambient.title">
+          <svg class="ic" viewBox="0 0 24 24"><path d="M3 11c2-4 4-4 6 0s4 4 6 0 4-4 6 0"></path><path d="M3 16.5c2-3 4-3 6 0s4 3 6 0 4-3 6 0"></path></svg>
+        </button>
         <button class="icon-btn" id="btn-sleep" title="Schlaf-Timer" data-i18n-title="player.sleepTimer">
           <svg class="ic" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"></path></svg>
         </button>
@@ -478,6 +481,8 @@
 
   <div id="service-menu" class="service-menu" hidden></div>
   <div id="ctx-menu" class="service-menu" hidden></div>
+  <div id="alarm-panel" class="service-menu alarm-panel" hidden></div>
+  <div id="ambient-panel" class="service-menu ambient-panel" hidden></div>
   <div id="ly-picker" class="ly-picker" hidden></div>
 
   <div id="update-notice" class="update-notice" hidden>
@@ -556,6 +561,7 @@
   <div id="toast" class="toast"></div>
 
   <div id="achievement-pop" class="ach-pop" role="status" aria-live="polite" hidden></div>
+  <div id="alarm-card" class="alarm-card" role="alertdialog" aria-live="assertive" hidden></div>
   <audio id="achievement-sound" preload="auto" src="assets/achievements/achievement.ogg"></audio>
 
   <script src="services.js"></script>
@@ -589,6 +595,9 @@
   <script src="core/radiolog.js"></script>
   <script src="core/focus.js"></script>
   <script src="core/export.js"></script>
+  <script src="core/alarm.js"></script>
+  <script src="core/ambient.js"></script>
+  <script src="ambient.js"></script>
   <script src="core/cosmetics.js"></script>
   <script src="core/gift-codes.js"></script>
   <script src="core/supporter.js"></script>

@@ -5118,6 +5118,65 @@ function createMainWindow() {
           console.error('SMOKE_EXPORT_FAIL:', cleanText(error && error.message, 200));
         }
 
+        // Music alarm (2.12): next appointment, card, quiet start, fade grows,
+        // snooze, ring again, off and the powerSaveBlocker released afterwards.
+        try {
+          const alarmWav = smokeToneWav(6, 8000);
+          const alarmServer = http.createServer((request, response) => {
+            response.writeHead(200, {
+              'content-type': 'audio/wav',
+              'content-length': alarmWav.length,
+              'accept-ranges': 'none',
+              'cache-control': 'no-store',
+            });
+            response.end(alarmWav);
+          });
+          const alarmUrl = await new Promise((resolve, reject) => {
+            alarmServer.once('error', reject);
+            alarmServer.listen(0, '127.0.0.1', () =>
+              resolve(`http://127.0.0.1:${alarmServer.address().port}/alarm.wav`)
+            );
+          });
+          try {
+            const alarm = await mainWindow.webContents.executeJavaScript(
+              `window.CleanMusic.alarmSmoke(${JSON.stringify(alarmUrl)})`
+            );
+            const alarmOk =
+              Boolean(alarm) && !alarm.error &&
+              alarm.nextAt === true && alarm.before === 0 &&
+              alarm.ringing === true && alarm.card === true && alarm.cardText === true &&
+              alarm.playing === true && alarm.fadeStart >= 0 && alarm.fadeStart < 0.2 &&
+              alarm.blockerOn === true && alarm.fadeGrew === true &&
+              alarm.snoozeCardHidden === true && alarm.snoozed === true &&
+              alarm.blockerOff === true && alarm.paused === true &&
+              alarm.rangAgain === true && alarm.stopped === true && alarm.nextFuture === true;
+            if (!alarmOk) console.error('SMOKE_ALARM_FAIL:', JSON.stringify(alarm));
+            else console.log('SMOKE_ALARM:', JSON.stringify(alarm));
+          } finally {
+            await new Promise((resolve) => alarmServer.close(resolve));
+          }
+          const blocker = await mainWindow.webContents.executeJavaScript('window.cm.alarmKeepAwake("status")');
+          if (blocker && blocker.active) console.error('SMOKE_ALARM_FAIL: powerSaveBlocker still active');
+        } catch (error) {
+          console.error('SMOKE_ALARM_FAIL:', cleanText(error && error.message, 200));
+        }
+
+        // Background sounds (2.12): generated signal while on, context
+        // suspended (and silent) when everything is off.
+        try {
+          const ambient = await mainWindow.webContents.executeJavaScript('window.CleanMusic.ambientSmoke()');
+          const ambientOk =
+            Boolean(ambient) && !ambient.error &&
+            ambient.running === true && ambient.context === 'running' &&
+            ambient.signal > 0.001 &&
+            Array.isArray(ambient.sounds) && ambient.sounds.includes('rain') &&
+            ambient.stopped === true && ambient.contextAfter === 'suspended' && ambient.silent === true;
+          if (!ambientOk) console.error('SMOKE_AMBIENT_FAIL:', JSON.stringify(ambient));
+          else console.log('SMOKE_AMBIENT:', JSON.stringify(ambient));
+        } catch (error) {
+          console.error('SMOKE_AMBIENT_FAIL:', cleanText(error && error.message, 200));
+        }
+
         // "Dein Jahr 2026": home card + review button, story slides, keys,
         // tap, pause, sound button, preview on the top song vs generated music,
         // PNG share card, short version and the entry points gone after
@@ -11213,6 +11272,44 @@ ipcMain.handle('follow-notify', async (_event, input) => {
   } catch {
     return { shown: false };
   }
+});
+
+/* Music alarm (2.12): bring the window forward and keep the PC awake only
+ * while the alarm is armed/ringing. No task scheduler, no wake timers. */
+let alarmBlocker = null;
+
+function alarmBlockerActive() {
+  const { powerSaveBlocker } = require('electron');
+  return alarmBlocker !== null && powerSaveBlocker.isStarted(alarmBlocker);
+}
+
+function alarmBlockerStatus() {
+  return { ok: true, active: alarmBlockerActive() };
+}
+
+ipcMain.handle('alarm-wake', async () => {
+  if (!isSmoke) showMainWindow();
+  return { ok: true };
+});
+
+ipcMain.handle('alarm-keep-awake', async (_event, action) => {
+  const { powerSaveBlocker } = require('electron');
+  if (action === 'status') return alarmBlockerStatus();
+  if (action) {
+    if (!alarmBlockerActive()) {
+      alarmBlocker = powerSaveBlocker.start('prevent-app-suspension');
+    }
+    return alarmBlockerStatus();
+  }
+  if (alarmBlocker !== null) {
+    try {
+      powerSaveBlocker.stop(alarmBlocker);
+    } catch {
+      /* already gone */
+    }
+    alarmBlocker = null;
+  }
+  return alarmBlockerStatus();
 });
 
 // Deezer (a number from the artist page, or 'deezer:<id>') and Apple

@@ -724,6 +724,24 @@ Unter **Radio** findest du tausende öffentliche Sender über die
   die Musik leiser (Faktor 0,3) oder pausiert, ein kurzer, leiser Ton meldet den Wechsel.
   Der laufende Timer übersteht keinen Neustart.
 
+### Musik-Wecker & Hintergrund-Geräusche
+
+- **Musik-Wecker** (Schlaf-Timer-Menü → „Musik-Wecker …“ oder Befehlspalette):
+  Uhrzeit mit Wochentagen (kein Tag = jeden Tag), Ziel aus **Favoriten (gemischt)**,
+  **„Meine Sender“**, einer **Playlist** oder einem **Mix**, Schlummern 5/10 Minuten,
+  Einblenden 30–120 Sekunden. Zur Weckzeit kommt das Fenster nach vorn, die Musik startet
+  leise und wird lauter; eine Karte bietet „Schlummern“ und „Aus“. Optional „PC bis zum
+  Wecker wach halten“ (`powerSaveBlocker`), sonst nichts. **Ehrlich:** Der Wecker klingelt
+  nur, solange CleanMusic läuft (auch minimiert im Infobereich) – es gibt keine
+  Windows-Aufgabenplanung und kein Aufwecken aus dem Standby.
+- **Hintergrund-Geräusche** (Knopf in der Player-Leiste, Befehlspalette oder Schlaf-Menü):
+  Regen, Kaminfeuer, Wellen, Wind sowie weißes, rosa und braunes Rauschen – **komplett
+  live per Web Audio erzeugt**, keine Audiodateien. Mehrere gleichzeitig mischbar, jede
+  mit eigenem Regler und Gesamtlautstärke, dazu Presets (Regen, Kamin, Wellen, Nacht,
+  Gewitter). Stummschalten, Schlaf-Timer und der Wecker wirken mit; der eigene
+  Audio-Kontext wird ausgesetzt, sobald alles aus ist. Läuft auch in Web-App und auf
+  Android, nicht im TV Lite.
+
 ### Einstellungen
 
 Die Einstellungen sind in sechs Kategorien gegliedert: **Wiedergabe**, **Klang**,

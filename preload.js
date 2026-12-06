@@ -160,6 +160,8 @@ contextBridge.exposeInMainWorld('cm', {
   artistPage: (query) => ipcRenderer.invoke('artist-page', query),
   artistReleases: (query) => ipcRenderer.invoke('artist-releases', query),
   notifyFollowReleases: (payload) => ipcRenderer.invoke('follow-notify', payload),
+  alarmWake: () => ipcRenderer.invoke('alarm-wake'),
+  alarmKeepAwake: (action) => ipcRenderer.invoke('alarm-keep-awake', action),
   albumTracks: (id) => ipcRenderer.invoke('album-tracks', id),
   audioBytes: (url, options) => ipcRenderer.invoke('audio-bytes', url, options || null),
   cutSave: (item) => ipcRenderer.invoke('cut-save', item),

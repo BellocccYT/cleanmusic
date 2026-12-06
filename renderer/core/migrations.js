@@ -78,6 +78,8 @@
     wrapped: 'object',
     follow: 'object',
     radioLog: 'object',
+    alarm: 'object',
+    ambient: 'object',
   };
 
   // Human-readable names for messages in the UI.
@@ -104,6 +106,8 @@
     achievements: 'Erfolge',
     follow: 'Gefolgte Artists',
     radioLog: 'Radio-Verlauf',
+    alarm: 'Musik-Wecker',
+    ambient: 'Hintergrund-Geräusche',
   };
 
   /**
