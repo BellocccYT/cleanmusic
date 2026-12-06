@@ -45,9 +45,9 @@
 <body>
   <header><div class="wrap nav"><a href="../../"><img src="../../icon.png" alt="" />CleanMusic</a></div></header>
   <main class="wrap">
-    <div class="eyebrow">Datenschutz · Social</div>
+    <div class="eyebrow">Datenschutz · Social &amp; Abgleich</div>
     <h1>Was der Social-Server speichert</h1>
-    <p class="lead">Social ist in CleanMusic freiwillig und standardmäßig aus. Ohne Social schickt CleanMusic nichts an diesen Server. Hier steht, was passiert, wenn du Social einschaltest.</p>
+    <p class="lead">Social und „Geräte &amp; Abgleich“ sind in CleanMusic freiwillig und standardmäßig aus. Solange beides aus ist, schickt CleanMusic nichts an diesen Server. Hier steht, was passiert, wenn du Social oder den <a href="#abgleich">Abgleich</a> einschaltest.</p>
 
     <h2>Verantwortlicher</h2>
     <p>
@@ -94,13 +94,34 @@
         <tr><td>Sperrliste: Konto-IDs gesperrter Schlüssel</td><td>Missbrauchsschutz</td><td>bis die Sperre aufgehoben wird</td></tr>
       </tbody>
     </table></div>
-    <p><strong>Nicht gespeichert:</strong> E-Mail, Passwort, Klarname, Profilbild, IP-Adressen im Klartext, Hör-Verlauf, lokale Dateien, Radiosender, Nachrichten (es gibt keinen Chat), Telemetrie. Request-Logs des Workers sind abgeschaltet (<code>observability.enabled = false</code>).</p>
+    <p><strong>Nicht gespeichert:</strong> E-Mail, Passwort, Klarname, Profilbild, IP-Adressen im Klartext, Hör-Verlauf, lokale Dateien, Radiosender, Nachrichten (es gibt keinen Chat), Telemetrie. Request-Logs des Workers sind abgeschaltet (<code>observability.enabled = false</code>). Für den Abgleich gilt der folgende Abschnitt.</p>
+
+    <h2 id="abgleich">Geräte &amp; Abgleich (ab Version 2.12)</h2>
+    <p>Mit „Geräte &amp; Abgleich“ (<em>Einstellungen → System</em>) hältst du Favoriten, Playlists, Ordner, „Später hören“, Einstellungen, „Mehr/Weniger davon“, Hörzeit und die letzten Titel auf deinen eigenen Geräten gleich – PC, Handy und Web-App. Der Abgleich ist unabhängig von Social: Du brauchst dafür kein Social-Konto, und deine Freunde sehen davon nichts.</p>
+    <ul>
+      <li>Kein Konto mit E-Mail, Passwort oder Namen. Geräte werden per QR-Code, Link oder 25-stelligem Code gekoppelt.</li>
+      <li><strong>Ende-zu-Ende verschlüsselt:</strong> Deine Geräte verschlüsseln jeden Datensatz selbst (AES-256-GCM). Den Schlüssel kennen nur deine Geräte; der Server sieht nur Prüfwerte und verschlüsselte Datensätze und kann deren Inhalt nicht lesen.</li>
+      <li>Der Notfall-Code wird nur einmal auf deinem Gerät angezeigt. Der Server speichert ihn nicht, sondern nur einen daraus abgeleiteten Prüfwert. Gehen alle Geräte und der Notfall-Code verloren, kann niemand die Daten wiederherstellen – auch der Betreiber nicht.</li>
+      <li>„Alles auf dem Server löschen“ entfernt die Gruppe, alle Kopplungen, alle Geräte-Anmeldungen und alle Datensätze sofort. Deine lokalen Daten bleiben auf den Geräten.</li>
+    </ul>
+    <div class="table"><table>
+      <thead><tr><th>Daten</th><th>Wozu</th><th>Wie lange</th></tr></thead>
+      <tbody>
+        <tr><td>Abgleich-Gruppe: zufällige ID, Prüfwert des Notfall-Codes (SHA-256 eines daraus abgeleiteten Werts), der mit dem Notfall-Code verschlüsselte Datenschlüssel, Zeitpunkt der Erstellung und der letzten Nutzung</td><td>Gruppe deiner Geräte, Wiederherstellen per Notfall-Code</td><td>bis du „Alles auf dem Server löschen“ wählst; nach 12 Monaten ohne Nutzung automatisch gelöscht. „Notfall-Code erneuern“ ersetzt Prüfwert und Verpackung sofort</td></tr>
+        <tr><td>Geräte-Anmeldungen: Zugangsschlüssel nur als SHA-256-Hash, zufällige Geräte-ID (kein Gerätename), Zeitpunkt der Anmeldung und der letzten Nutzung (auf die Stunde genau)</td><td>Anmeldung deiner Geräte, Geräteliste</td><td>bis du das Gerät entfernst oder dich abmeldest; nach 180 Tagen ohne Nutzung automatisch gelöscht; höchstens 10 Geräte</td></tr>
+        <tr><td>Kopplungen: Prüfwert des Kopplungscodes (SHA-256 eines daraus abgeleiteten Werts) und der mit diesem Code verschlüsselte Datenschlüssel</td><td>„Gerät hinzufügen“</td><td>10 Minuten; beim Einlösen sofort gelöscht; höchstens 3 offen</td></tr>
+        <tr><td>Verschlüsselte Datensätze: Inhalt nur verschlüsselt, dazu ein nicht lesbarer Schlüssel je Datensatz (HMAC), Zeitpunkt der Änderung, Geräte-ID, laufende Nummer und Größe</td><td>der Abgleich selbst</td><td>bis der Datensatz geändert oder gelöscht wird; Gelöschtes bleibt 90 Tage als leerer Grabstein (ohne Inhalt), damit andere Geräte es auch löschen. Höchstens 8 MB und 5.000 Datensätze je Gruppe</td></tr>
+        <tr><td>Zähler für Anfrage-Grenzen je Netz (für alle Abgleich-Anfragen, strenger beim Einschalten, Koppeln und Wiederherstellen): das IP-Präfix (IPv4 /24, IPv6 /48) nur als Hash mit täglich wechselndem Zufallswert</td><td>Schutz vor Überlastung, Massen-Gruppen und dem Durchprobieren von Codes</td><td>höchstens 24 Stunden</td></tr>
+      </tbody>
+    </table></div>
+    <p>Beim Einschalten löst dein Gerät eine kleine Rechenaufgabe (Proof-of-Work) – wie beim Social-Konto, gegen Massen-Anmeldungen. Die verschlüsselten Datensätze liegen wie die Social-Daten in einem Cloudflare Durable Object mit Speicherort in der EU.</p>
 
     <h2>Auf deinem Gerät</h2>
     <ul>
       <li>Der private Schlüssel liegt verschlüsselt (Electron <code>safeStorage</code>, unter Windows die Datenschutz-API des Systems) in <code>%APPDATA%\CleanMusic\social-key.json</code> und verlässt das Gerät nie. Ohne sicheren Schlüsselspeicher bleibt Social aus.</li>
       <li>Cover zu den Songs deiner Freunde lädt die App selbst – wie bei jeder Suche bei Deezer, Apple bzw. als YouTube-Vorschaubild –, nicht über den Social-Server; sie bleiben nur im Arbeitsspeicher.</li>
       <li>Die Schalter („Social an“, „Meine Aktivität zeigen“, „Mir online zeigen“, „Melden, wenn Freunde online kommen“) liegen im lokalen Speicher der App, die Server-Adresse in <code>cleanmusic-config.json</code>. „Mir online zeigen“ steht zusätzlich auf dem Server (nur ob er an ist).</li>
+      <li>Abgleich: Geräte-Anmeldung und Datenschlüssel liegen am PC verschlüsselt (<code>safeStorage</code>) in <code>%APPDATA%\CleanMusic\sync.json</code>, in der Android-App verschlüsselt mit einem Schlüssel aus dem Android-Keystore und in der Web-App im lokalen Speicher deines Browsers für diese Seite. Am PC bleibt der Abgleich ohne sicheren Schlüsselspeicher aus. Kopplungscodes in Links stehen nur im Teil hinter dem <code>#</code> und werden von der Kopplungsseite nie an einen Server geschickt.</li>
     </ul>
 
     <h2>Hosting</h2>
@@ -114,10 +135,10 @@
     </ul>
 
     <h2>Mindestalter</h2>
-    <p>Social ist ab 16 Jahren gedacht.</p>
+    <p>Social und der Abgleich sind ab 16 Jahren gedacht.</p>
 
     <h2>Deine Rechte</h2>
-    <p>Du hast das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung, Widerspruch und Datenübertragbarkeit (Art. 15–21 DSGVO) sowie auf Beschwerde bei einer Datenschutz-Aufsichtsbehörde (Art. 77 DSGVO). Löschen kannst du jederzeit selbst: <em>Freunde → Konto → Konto löschen</em>. Weil es keine E-Mail und keinen Namen gibt, kann der Betreiber dich nur über die Konto-ID zuordnen, die du in der App siehst.</p>
+    <p>Du hast das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung, Widerspruch und Datenübertragbarkeit (Art. 15–21 DSGVO) sowie auf Beschwerde bei einer Datenschutz-Aufsichtsbehörde (Art. 77 DSGVO). Löschen kannst du jederzeit selbst: <em>Freunde → Konto → Konto löschen</em> bzw. <em>Einstellungen → System → Geräte &amp; Abgleich → Alles auf dem Server löschen</em>. Weil es keine E-Mail und keinen Namen gibt, kann der Betreiber dich nur über die Konto-ID zuordnen, die du in der App siehst. Die Inhalte des Abgleichs kann der Betreiber nicht lesen, weil nur deine Geräte den Schlüssel haben.</p>
 
     <h2>Impressum</h2>
     <p>
@@ -128,7 +149,7 @@
       E-Mail: <a href="mailto:business@belloccc.de">business@belloccc.de</a>
     </p>
 
-    <p class="muted">Stand: 02.12.2026 (ergänzt um Freundschaftsanfragen und Online-Status ab Version 2.1 und Freundescodes für mehrere ab Version 2.8) · Technische Details: <code>server/social/</code> im Repository.</p>
+    <p class="muted">Stand: 06.12.2026 (ergänzt um Freundschaftsanfragen und Online-Status ab Version 2.1, Freundescodes für mehrere ab Version 2.8 und Geräte &amp; Abgleich ab Version 2.12) · Technische Details: <code>server/social/</code> im Repository.</p>
   </main>
 </body>
 </html>
