@@ -159,6 +159,8 @@ const mustExist = [
   'core/podcasts.js',
   'core/follow.js',
   'core/radiolog.js',
+  'core/focus.js',
+  'core/export.js',
   'core/cosmetics.js',
   'core/gift-codes.js',
   'core/supporter.js',

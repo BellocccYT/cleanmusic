@@ -157,6 +157,29 @@
     return Math.round(target * 1000) / 1000;
   }
 
+  /* Slowed / sped up (2.12): one rate for music, never for live radio or a
+   * podcast (its own tempo) and never for a guest in a listening room. */
+  const RATES = [0.8, 0.9, 1, 1.1, 1.25];
+
+  function playbackRate(value) {
+    const rate = Number(value);
+    return RATES.includes(rate) ? rate : 1;
+  }
+
+  function rateFor(item, settings, context) {
+    const config = settings && typeof settings === 'object' ? settings : {};
+    const ctx = context && typeof context === 'object' ? context : {};
+    const kind = item && item.kind;
+    if (kind === 'radio' || kind === 'podcast') return 1;
+    if (ctx.guest) return 1;
+    return playbackRate(config.musicRate);
+  }
+
+  function rateLabel(value) {
+    const rate = playbackRate(value);
+    return `${String(rate).replace('.', ',')}×`;
+  }
+
   window.CMPlayback = {
     REPEAT,
     normalize,
@@ -175,5 +198,9 @@
     mediaOrigin,
     redirectDecision,
     lyricSeekTime,
+    RATES,
+    playbackRate,
+    rateFor,
+    rateLabel,
   };
 })();

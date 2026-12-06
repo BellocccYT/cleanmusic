@@ -264,6 +264,13 @@ hinter dem `#` – der geht nie an einen Server. Antippen zeigt die Titelliste u
 CleanMusic, das vor dem Übernehmen nachfragt und die Titel bei Deezer, Apple Music oder über
 dein Quellen-Plugin wiederfindet. Lokale Dateien und Radio bleiben bei dir; bis zu 100 Titel.
 
+**Playlists exportieren:** Im Kopf jeder Playlist (und bei den Favoriten) gibt es
+**Exportieren** mit drei Formaten: **M3U8** (Playern wie VLC: lokale Dateien mit Pfad,
+Titel mit Web-Link als Adresse, alles andere als Kommentar), **CSV** (UTF-8 mit BOM,
+Titel/Artist/Album/Dauer/Quelle/Link – öffnet sauber in Excel) und **JSON** (nur die
+speicherbaren Felder). Ablaufende Vorschau-URLs landen nie in der Datei. Die App fragt nach
+dem Speicherort (Web-App: Download), die Datei bleibt höchstens 5 MB groß.
+
 ### Chrome-Erweiterung für YouTube (2.0)
 
 Unter `extras/browser-extension/cleanmusic-youtube/` liegt eine Manifest-V3-Erweiterung,
@@ -706,6 +713,16 @@ Unter **Radio** findest du tausende öffentliche Sender über die
 - Cover, Artist und Quellen-Badge im „Now Playing" (z. B. *30 s Vorschau*,
   *Voll · Quelle des Plugins*, *Radio · LIVE*)
 - ♥ und + für den laufenden Titel direkt im Player
+- **Tempo** (Slowed / Sped up): 0,8×, 0,9×, 1×, 1,1× oder 1,25× über den Knopf in der
+  Player-Leiste, die Befehlspalette oder Einstellungen → Wiedergabe. Mit
+  **„Tonhöhe mitziehen"** (Standard) klingt es wie Slowed/Nightcore, aus bleibt die Stimme
+  gleich hoch. Radio und Podcasts behalten ihr Tempo, ein Gast im Raum hört immer 1×; im
+  Vollbild steht das Tempo als kleine Plakette. Nichts wird verändert oder exportiert.
+- **Fokus-Timer (Pomodoro)**: 25 Minuten Fokus, 5 Minuten Pause, nach vier Runden 15 Minuten
+  (eigene Längen 5–90 Minuten in den Einstellungen). Start/Stopp im Schlaf-Timer-Menü und in
+  der Befehlspalette, die Restzeit steht neben dem Schlaf-Timer im Player. In der Pause wird
+  die Musik leiser (Faktor 0,3) oder pausiert, ein kurzer, leiser Ton meldet den Wechsel.
+  Der laufende Timer übersteht keinen Neustart.
 
 ### Einstellungen
 

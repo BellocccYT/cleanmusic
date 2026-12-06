@@ -49,6 +49,7 @@ contextBridge.exposeInMainWorld('cm', {
   pluginPickFolder: () => ipcRenderer.invoke('plugin-pick-folder'),
   newReleases: () => ipcRenderer.invoke('new-releases'),
   backupSave: (text) => ipcRenderer.invoke('backup-save', text),
+  playlistExport: (payload) => ipcRenderer.invoke('playlist-export', payload),
   trayGet: () => ipcRenderer.invoke('tray-get'),
   setAppIcon: (id) => ipcRenderer.invoke('app-icon-set', String(id || 'default')),
   updateGet: () => ipcRenderer.invoke('update-get'),

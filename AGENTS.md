@@ -368,6 +368,8 @@ Web-App (2.6.0, `web/`): Dieselbe Oberfläche aus `renderer/` läuft im Browser 
 - `renderer/core/podcasts.js` – Podcasts (2.9, reine Logik, `window.CMPodcasts`, von `main.js` per `require`, auch in `mobile/scripts/build-web.js`; Test `test/podcasts.test.js`, Smoke `SMOKE_PODCASTS`): toleranter XML-Reader ohne DTD/Entity-Expansion (`parseXml`), RSS 2.0/RDF/Atom → Podcast + Folgen mit Audio-`enclosure` (`parseFeed`), `htmlToText`, `parseDuration`/`parseDate`, iTunes-Suche (`searchUrl`/`fromItunes`), Folgen als Einträge `kind: 'podcast'` (`episodeEntry`), Abos/Postfach/`checkDue`/`applyCheck`, Fortschritt (`remember`/`resumePoint`/`isPlayed`/`reachedEnd`/`nextEpisode`), Tempo 0,75–2×, Backup-`merge`, Hosts (`feedUrlOk`/`isPrivateHost`, nur http(s), keine privaten Ziele).
 - `renderer/core/follow.js` – Artists folgen (2.12, reine Logik, `window.CMFollow`, vor app.js, auch in `mobile/scripts/build-web.js`; Test `test/follow.test.js`, Smoke `SMOKE_FOLLOW`): `normalize`/`toggle`/`unfollow`/`isFollowing`, `newReleases` (nach `followedAt`, ≤ 90 Tage, Duplikate raus), `notifyCandidates`/`markSeen`, `checkPlan` (12 h, 20 Artists reihum), `merge` fürs Backup.
 - `renderer/core/radiolog.js` – Radio-Verlauf (2.12, reine Logik, `window.CMRadioLog`, vor app.js, auch in `mobile/scripts/build-web.js`; Test `test/radiolog.test.js`, Smoke `SMOKE_RADIO_META`): `add` (gleicher Titel direkt hintereinander einmal, max. 50 je Sender/30 Sender/7 Tage), `recent`, `forStation`, `search`, `clear`, `stationKey`, `normalize`.
+- `renderer/core/focus.js` – Fokus-Timer (2.12, reine Logik, `window.CMFocus`, vor app.js, auch in `mobile/scripts/build-web.js`; Test `test/focus.test.js`, Smoke `SMOKE_FOCUS`): `config` (5–90 Min.), `start`, `advance` (Phasenwechsel inkl. langer Pause nach Runde 4, `endsAt` verkettet), `remaining`, `info`, `nextPhase`, `stop`; `LIMITS.duck` 0,3.
+- `renderer/core/export.js` – Playlist-Export (2.12, reine Logik, `window.CMExport`, vor app.js, auch in `mobile/scripts/build-web.js`; Test `test/export.test.js`, Smoke `SMOKE_EXPORT`): `m3u8`/`csv`/`json`/`render`, `FORMATS`, `clean` (nur `CMEntries.FIELDS`, Vorschau-`url` raus), `localFile`, `webLink`, `clock`.
 - `renderer/core/freeaudio.js` – freie Quellen für den Cutter-Modus (Lizenzprüfung je Datei, eine Titel-Form für Openverse/Wikimedia Commons/Internet Archive/incompetech, Merge, Länge-/Lizenz-/Quelle-Filter), geladen als `window.CMFreeAudio`, von `main.js` per `require`; Test `test/freeaudio.test.js`.
 - `renderer/core/wrapped.js` – „Dein Jahr 2026“ (reine Logik, `window.CMWrapped`): Zeitfenster (`availability`/`isOpen`), Kennzahlen aus `CMStats.review` + Verlauf/Favoriten/Playlists/Taste (`metrics`), Folienplan (`plan`), Farben (`PALETTES`/`paint`/`contrast`) und Textvarianten (`textKeys`/`TEXT_KEYS`/`badges`); Test `test/wrapped.test.js`, Smoke `SMOKE_WRAPPED`. Darstellung in `renderer/wrapped-story.js` (`window.CMWrappedStory.open`, Overlay, Folien, Musik, PNG-Teilen-Karte) und `renderer/wrapped.css`; Screenshots per `tools/shoot-wrapped.js`.
 - `renderer/core/cosmetics.js` – kosmetische Extras (2.12, `window.CMCosmetics`, vor `core/supporter.js` geladen): Listen `PLAYER_SKINS`/`APP_ICONS`/`AVATAR_FRAMES`/`CARD_DESIGNS` (je `id`/`label`/`labelEn`, Standard zuerst), `DEFAULTS`, `clean`/`known`/`label`, Paletten für die Teilen-Bilder (`cardPalette` → Rückblick-PNG, `wrappedPalette` → Wrapped-Karte) und `drawDeco` (neon/paper/snow/gold auf einem Canvas). Was gesperrt ist, steht nur in `core/supporter.js`. Test `test/cosmetics.test.js`.
@@ -627,3 +629,31 @@ Kopfzeile, `data-radio-log="add"` → `findRequestTrack` + `openAddMenu`, `"play
 Web-App ohne ICY: Abschnitt bleibt leer/ausgeblendet. i18n `radio.log*` beidsprachig. Smoke: `radioMetaDemo` prüft
 zusätzlich zwei Songs (Doppelter zählt einmal), Reihenfolge, Suche, Leeren über den echten Knopf samt Dialog und stellt
 den Stand danach wieder her (`SMOKE_RADIO_META`).
+
+Kleines Paket 2.12 – Tempo, Playlist-Export, Fokus-Timer: Reine Regeln in `renderer/audio/playback.js`
+(`RATES` 0,8/0,9/1/1,1/1,25, `playbackRate` normalisiert, `rateFor(item, settings, context)` – Radio und
+Podcasts immer 1, `context.guest` (Gast im Raum) immer 1, sonst `settings.musicRate`, `rateLabel` „0,8×“;
+Test in `test/playback.test.js`). `renderer/app.js`: `applyPlaybackRate` (Rate + `preservesPitch`; Musik
+„Tonhöhe mitziehen“ Standard an = `musicRatePitch: true` → preservesPitch false wie Slowed/Nightcore,
+Podcasts immer natürliche Stimme), aufgerufen aus `applyPodcastMode` bei jedem Start, der Crossfade-Geist
+übernimmt Rate/Pitch; `#btn-rate` in der Player-Leiste (Menü `openRateMenu`, `[data-rate]`,
+`[data-rate-pitch]`), `#fs-rate` im Vollbild, Einstellungen → Wiedergabe (Auswahl + Schalter), Befehlspalette
+(`cmd.groupRate`). Export: `renderer/core/export.js` (`window.CMExport`: `FORMATS` m3u8/csv/json, `m3u8`,
+`csv` mit BOM und Quoting, `json` nur `CMEntries.FIELDS` ohne Vorschau-`url`, `localFile` inkl. `file://` →
+Windows-Pfad, `webLink` nur `link`, `render`; Test `test/export.test.js`). `main.js` IPC `playlist-export`
+(Speichern-Dialog, nur passende Endung, max. 5 MB, im Smoke `payload.target` in einen Wegwerfordner),
+`preload.js` `playlistExport`, `web/bridge.js` Download, Mobile ohne Funktion (Knopf erscheint nicht).
+UI: „Exportieren“ im Playlist-Kopf (`data-pl-action="export"`) und bei den Favoriten (`data-fav-action="export"`)
+→ `openExportMenu`/`exportEntries` über `#ctx-menu`. Fokus: `renderer/core/focus.js` (`window.CMFocus`:
+`LIMITS` 5–90 Min./4 Runden/duck 0,3, `config`, `start`, `nextPhase`, `advance` (phasenweise, `endsAt`
+verkettet), `remaining` (Sekunden), `info`, `stop`; Test `test/focus.test.js`). `renderer/app.js`: `focus`,
+`focusTicker`, `focusFade` (fließt in `applyVolume`: `fadeFactor * sleepFade * focusFade`), `focusDuckTo`
+(1,2 s), `focusTone` (eigener AudioContext, relativ zur Lautstärke, stumm bei Mute, nie im Smoke),
+`focusPhaseChange` (Pause: leiser oder `focusBreakMode: 'pause'` pausiert und merkt sich das), `startFocus`/
+`stopFocus`/`focusTick`, Chip `#focus-chip`/`#fs-focus`, Einträge im Schlaf-Timer-Menü (`[data-focus]`) und in
+der Befehlspalette (`cmd.groupFocus`), Einstellungen `focusWork`/`focusBreak`/`focusLong`/`focusBreakMode`
+(alle in `SETTINGS_DEFAULTS` und `BACKUP_SETTINGS`). Der laufende Timer wird nirgends gespeichert. i18n
+`rate.*`/`focus.*`/`export.*`/`cmd.groupRate`/`cmd.groupFocus`/`cmd.current` beidsprachig. Smokes
+`SMOKE_RATE` (Musik 0,8×/Pitch, Radio+Podcast 1× und Knopf aus, 1,25×), `SMOKE_FOCUS` (verkürzte Phasen,
+Duck 0,3, zurück auf 1, Stopp) und `SMOKE_EXPORT` (echter IPC in einen Wegwerfordner, M3U8/CSV/JSON-Inhalt,
+keine Vorschau-URL).

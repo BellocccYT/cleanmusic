@@ -31,6 +31,12 @@
     autoplay: true, // suggestions after single titles (search)
     followNotify: false, // Windows notification for new releases of followed artists (2.12)
     radioLog: true, // remember what the radio played ("Gerade im Radio gelaufen", 2.12)
+    musicRate: 1, // slowed / sped up: 0.8 | 0.9 | 1 | 1.1 | 1.25 (2.12)
+    musicRatePitch: true, // true = pitch follows the speed (slowed/nightcore), false = pitch stays
+    focusWork: 25, // focus timer lengths in minutes (5–90), 2.12
+    focusBreak: 5,
+    focusLong: 15,
+    focusBreakMode: 'quiet', // quiet | pause – what happens to the music during a break
     queueLock: false, // lock the queue against autoplay and new additions
     markAi: true, // "KI?" badge on labelled AI songs
     background: 'none',

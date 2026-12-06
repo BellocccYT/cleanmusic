@@ -188,4 +188,27 @@ check('lyrics: no seek past the end or without a time', () => {
   assert.equal(P.lyricSeekTime(10, 'x', 200), 10);
 });
 
+check('tempo: five rates, music only, radio/podcast/guest stay at 1', () => {
+  assert.deepEqual(Array.from(P.RATES), [0.8, 0.9, 1, 1.1, 1.25]);
+  assert.equal(P.playbackRate(0.8), 0.8);
+  assert.equal(P.playbackRate('1.25'), 1.25);
+  assert.equal(P.playbackRate(2), 1, 'unknown rate falls back to 1');
+  assert.equal(P.playbackRate('x'), 1);
+
+  const music = { kind: 'preview' };
+  const local = { kind: 'local' };
+  assert.equal(P.rateFor(music, { musicRate: 0.8 }), 0.8);
+  assert.equal(P.rateFor(local, { musicRate: 1.25 }), 1.25);
+  assert.equal(P.rateFor(music, { musicRate: 0.9 }, { guest: true }), 1, 'guest follows the host');
+  assert.equal(P.rateFor({ kind: 'radio' }, { musicRate: 0.8 }), 1, 'radio is live');
+  assert.equal(P.rateFor({ kind: 'podcast' }, { musicRate: 0.8 }), 1, 'podcast keeps its own tempo');
+  assert.equal(P.rateFor(music, { musicRate: 7 }), 1, 'invalid setting = normal speed');
+  assert.equal(P.rateFor(music, null), 1);
+  assert.equal(P.rateFor(null, { musicRate: 1.1 }), 1.1, 'unknown item still uses the setting');
+
+  assert.equal(P.rateLabel(0.8), '0,8×');
+  assert.equal(P.rateLabel(1), '1×');
+  assert.equal(P.rateLabel(1.25), '1,25×');
+});
+
 console.log(`\n${checks} passed, 0 failed`);

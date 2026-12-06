@@ -1603,6 +1603,23 @@
       const ok = downloadFile(`CleanMusic-Backup-${stamp}.json`, String(text || ''), 'application/json');
       return ok ? { ok: true, path: `CleanMusic-Backup-${stamp}.json` } : { error: 'Download nicht möglich.' };
     },
+    // Playlist-Export (2.12): die Web-App lädt die Datei herunter.
+    playlistExport: async (payload) => {
+      const formats = {
+        m3u8: ['audio/x-mpegurl', 'm3u8'],
+        csv: ['text/csv;charset=utf-8', 'csv'],
+        json: ['application/json;charset=utf-8', 'json'],
+      };
+      const spec = formats[String((payload && payload.format) || '').toLowerCase()];
+      if (!spec) return { error: 'Unbekanntes Export-Format.' };
+      const name =
+        String((payload && payload.name) || 'Playlist')
+          .replace(/[\\/:*?"<>|]/g, '')
+          .trim()
+          .slice(0, 80) || 'Playlist';
+      const ok = downloadFile(`${name}.${spec[1]}`, String((payload && payload.content) || ''), spec[0]);
+      return ok ? { ok: true, path: `${name}.${spec[1]}` } : { error: 'Download nicht möglich.' };
+    },
     backupOpen: () => pickFileText(),
     backupFolderPick: async () => null,
     backupAutoSave: notDesktop('Automatische Backups'),

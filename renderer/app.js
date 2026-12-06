@@ -482,6 +482,7 @@
   let followCache = { releases: [], at: 0, loading: false, errors: [] };
   let followTimer = null;
   let radioLogView = []; // rows currently drawn in "Gerade im Radio gelaufen"
+  let exportTarget = null; // { entries, name } for the open export menu (2.12)
   let radioMetaTimer = null; // polls the ICY title while a radio station plays
   let radioMetaToken = 0; // ignores late answers after a station change
   let playToken = 0;
@@ -5169,6 +5170,11 @@
               list.length
                 ? `<button class="btn ghost small" data-fav-action="add-all">${ICONS.plus} ${t('fav.toPlaylist')}</button>
                    <button class="btn ghost small" data-fav-action="shuffle">${ICONS.shuffle} ${t('player.shuffle')}</button>
+                   ${
+                     exportAvailable()
+                       ? `<button class="btn ghost small" data-fav-action="export">${ICONS.download} ${t('export.button')}</button>`
+                       : ''
+                   }
                    <button class="btn primary small" data-fav-action="play">${ICONS.play} ${t('row.play')}</button>`
                 : ''
             }
@@ -5468,6 +5474,11 @@
                 : ''
             }
             ${items.length ? `<button class="btn ghost small" data-pl-action="share" title="${t('playlist.shareTitle')}">${ICONS.copy} ${t('playlist.share')}</button>` : ''}
+            ${
+              items.length && exportAvailable()
+                ? `<button class="btn ghost small" data-pl-action="export">${ICONS.download} ${t('export.button')}</button>`
+                : ''
+            }
             <button class="btn ghost small" data-pl-action="rename">${ICONS.edit} ${t('playlist.rename')}</button>
             <button class="btn ghost small" data-pl-action="folder">${ICONS.folder} ${t('folder.button')}</button>
             ${smart ? '' : `<button class="btn ghost small" data-pl-action="duplicate">${ICONS.copy} ${t('playlist.duplicate')}</button>`}
@@ -6072,6 +6083,57 @@
     saveRadioLog();
     renderRadioLog();
     toast(t('radio.logCleared'));
+  }
+
+  /* --- Playlist export (2.12) ------------------------------------------ *
+   * core/export.js formats M3U8/CSV/JSON; main.js opens the save dialog (the
+   * web app downloads the file instead). Preview URLs never leave the app. */
+
+  function exportAvailable() {
+    return Boolean(window.CMExport && bridge.playlistExport);
+  }
+
+  function openExportMenu(anchor, entries, name) {
+    if (!exportAvailable()) return;
+    const list = (Array.isArray(entries) ? entries : []).filter(Boolean);
+    if (!list.length) {
+      toast(t('export.empty'));
+      return;
+    }
+    exportTarget = { entries: list.slice(), name: String(name || 'Playlist') };
+    hideMenus();
+    const menu = $('#ctx-menu');
+    menu.innerHTML = `
+      <div class="service-menu-label">${esc(
+        t('export.menuTitle', { name: exportTarget.name, count: list.length })
+      )}</div>
+      ${window.CMExport.FORMATS.map(
+        (format) => `<button class="service-menu-item" data-export-format="${format.id}">
+            <span class="menu-ic">${ICONS.download}</span>
+            <span class="menu-text">${format.label}</span>
+          </button>`
+      ).join('')}`;
+    positionMenu(menu, anchor);
+  }
+
+  async function exportEntries(format) {
+    const target = exportTarget;
+    exportTarget = null;
+    if (!target || !exportAvailable()) return;
+    const content = window.CMExport.render(format, target.entries, { name: target.name });
+    if (!content || !content.trim()) {
+      toast(t('export.empty'));
+      return;
+    }
+    let result;
+    try {
+      result = await bridge.playlistExport({ format, name: target.name, content });
+    } catch (error) {
+      result = { error: error.message };
+    }
+    if (result && result.ok) toast(t('export.saved', { path: result.path || '' }));
+    else if (result && result.canceled) return;
+    else toast(t('export.failed', { error: (result && result.error) || '' }));
   }
 
   /* ---------------------------------------------------------------- *
@@ -6923,14 +6985,81 @@
     });
     const speedButton = $('#btn-pod-speed');
     if (speedButton && POD) speedButton.textContent = POD.speedLabel(podcastSpeed());
-    const rate = on ? podcastSpeed() : 1;
+    applyPlaybackRate(item);
+  }
+
+  // Slowed / sped up for music (2.12). Radio and podcasts stay at 1×, a guest
+  // in a listening room follows the host. "Tonhöhe mitziehen" (default) makes
+  // preservesPitch false – the chipmunk/deep effect of slowed/nightcore.
+  function roomGuestMode() {
+    if (!roomRt || !roomRt.room) return false;
+    return !roomRt.room.isHost;
+  }
+
+  function applyPlaybackRate(item = currentItem()) {
+    const rate = isPodcast(item) ? podcastSpeed() : CMPlayback.rateFor(item, state.settings, { guest: roomGuestMode() });
+    const pitchFollows = !isPodcast(item) && state.settings.musicRatePitch !== false;
     try {
       audio.defaultPlaybackRate = rate;
       if (audio.playbackRate !== rate) audio.playbackRate = rate;
-      audio.preservesPitch = true;
+      audio.preservesPitch = isPodcast(item) ? true : !pitchFollows;
     } catch {
       /* rate not supported */
     }
+    updateRateUi(item);
+  }
+
+  function updateRateUi(item = currentItem()) {
+    const radio = item && (item.kind === 'radio' || item.kind === 'podcast');
+    const rate = radio ? 1 : CMPlayback.rateFor(item, state.settings, { guest: roomGuestMode() });
+    const button = $('#btn-rate');
+    if (button) {
+      button.hidden = Boolean(radio);
+      button.textContent = CMPlayback.rateLabel(rate);
+      button.classList.toggle('active', rate !== 1);
+      button.title = t('rate.title', { rate: CMPlayback.rateLabel(rate) });
+    }
+    const fsChip = $('#fs-rate');
+    if (fsChip) {
+      const show = Boolean(item) && !radio && rate !== 1;
+      fsChip.hidden = !show;
+      if (show) fsChip.textContent = CMPlayback.rateLabel(rate);
+    }
+  }
+
+  function setMusicRate(value) {
+    state.settings.musicRate = CMPlayback.playbackRate(value);
+    saveSettings();
+    applyPlaybackRate();
+    toast(t('rate.toast', { rate: CMPlayback.rateLabel(state.settings.musicRate) }));
+  }
+
+  function setMusicRatePitch(on) {
+    state.settings.musicRatePitch = Boolean(on);
+    saveSettings();
+    applyPlaybackRate();
+  }
+
+  function openRateMenu(anchor) {
+    hideMenus();
+    const menu = $('#ctx-menu');
+    const current = CMPlayback.playbackRate(state.settings.musicRate);
+    menu.innerHTML = `
+      <div class="service-menu-label">${t('rate.menuTitle')}</div>
+      ${CMPlayback.RATES.map(
+        (rate) => `<button class="service-menu-item" data-rate="${rate}">
+            <span class="menu-text">${CMPlayback.rateLabel(rate)}</span>
+            ${rate === current ? '<span class="menu-count">✓</span>' : ''}
+          </button>`
+      ).join('')}
+      <div class="menu-sep"></div>
+      <button class="service-menu-item" data-rate-pitch>
+        <span class="menu-ic">${ICONS.note}</span>
+        <span class="menu-text">${t('rate.pitch')}</span>
+        ${state.settings.musicRatePitch !== false ? '<span class="menu-count">✓</span>' : ''}
+      </button>
+      <p class="menu-note">${t('rate.pitchHelp')}</p>`;
+    positionMenu(menu, anchor);
   }
 
   function cyclePodcastSpeed() {
@@ -9873,6 +10002,20 @@
         openSleepMenu(sleepChip);
       });
     }
+    const rateButton = $('#btn-rate');
+    if (rateButton) {
+      rateButton.addEventListener('click', (event) => {
+        event.stopPropagation();
+        openRateMenu(rateButton);
+      });
+    }
+    const focusChip = $('#focus-chip');
+    if (focusChip) {
+      focusChip.addEventListener('click', (event) => {
+        event.stopPropagation();
+        openSleepMenu(focusChip);
+      });
+    }
     [volume, $('#btn-mute'), $('#volume-pct')].forEach((el) => {
       if (el) el.addEventListener('wheel', onVolumeWheel, { passive: false });
     });
@@ -9895,6 +10038,9 @@
       'Radiosender haben jetzt ihre eigene Favoriten-Liste: Ein ♥ an einem Sender landet unter Radio → „Meine Sender“ (ganz oben, mit einem Klick live), die Favoriten in der Bibliothek zeigen nur noch Songs. Bereits favorisierte Sender ziehen automatisch mit um – es geht nichts verloren, und Backups bleiben gleich.',
       'Artists folgen: Auf der Künstlerseite und im Titel-Menü („Artist folgen“) kannst du Künstlern folgen. Die Startseite zeigt dann „Neu von deinen Artists“ mit den Alben und Singles, die nach dem Folgen erschienen sind (bis 90 Tage alt) – ein Klick öffnet die Titelliste über den bekannten Album-Weg, Entfolgen geht direkt an der Künstler-Kachel. Ein optionaler Windows-Hinweis meldet Neues (Einstellungen → Wiedergabe, Standard aus).',
       'Radio-Verlauf: CleanMusic merkt sich, welche Songs auf deinen Sendern liefen (aus den Titel-Infos des Streams, 7 Tage, nur lokal). Unter Radio → „Gerade im Radio gelaufen“ stehen die letzten 20 mit Sender und Uhrzeit – mit Suche, ▶ zum Abspielen und ＋ für die Playlist, „Verlauf leeren“ räumt mit Rückfrage auf. Einschaltbar in Einstellungen → Wiedergabe (Standard an).',
+      'Tempo für Musik: 0,8× bis 1,25× (Slowed/Sped up) über den neuen Knopf in der Player-Leiste, die Befehlspalette oder Einstellungen → Wiedergabe – mit „Tonhöhe mitziehen“ klingt es wie Slowed/Nightcore, ohne bleibt die Stimme gleich hoch. Radio und Podcasts bleiben unberührt, der Vollbild-Player zeigt das Tempo als Plakette.',
+      'Playlist-Export: Jede Playlist und die Favoriten lassen sich als M3U8 (für VLC & Co.), CSV (für Excel) oder JSON exportieren – lokale Dateien mit Pfad, sonst die Web-Links; ablaufende Vorschau-Adressen werden nie geschrieben.',
+      'Fokus-Timer (Pomodoro): 25 Minuten Fokus, 5 Minuten Pause, nach vier Runden eine lange Pause (eigene Längen 5–90 Minuten). Start/Stopp im Schlaf-Timer-Menü und in der Befehlspalette, die Restzeit steht im Player. In der Pause wird die Musik leiser oder pausiert, ein kurzer Ton meldet den Wechsel – der laufende Timer übersteht keinen Neustart.',
     ],
     '2.11.0': [
       'Optionale Erfolge: 112 Meilensteine fürs Hören, Sammeln, Entdecken und Machen – vom ersten Titel über 5.000 Titel und 1.000 Stunden bis zu allen 27 Motion-Stilen und allen Extras. Jeder Erfolg gibt Punkte; alle 10 Punkte gibt es einen Schlüssel. Damit lassen sich ausschließlich **neue Profil-Abzeichen** freischalten (12 Stück, vom „Anfang“ bis „Marathon“) – alle bestehenden Funktionen, Themes, Hintergründe, Effekte und Extras bleiben unverändert frei nutzbar. Die Erfolge sind standardmäßig aktiv, lassen sich jederzeit abschalten, Fortschritt bleibt lokal und reist im Backup mit. Erreichte Erfolge erscheinen als große Einblendung mit kurzer Fanfare (Ton in der Ansicht abschaltbar). Zu finden unter Bibliothek → Erfolge und als Karte auf der Startseite.',
@@ -10253,6 +10399,9 @@
       'Radio stations now have their own favorites list: a ♥ on a station lands under Radio → “My stations” (right at the top, live with one click), while the favorites in your library show songs only. Stations you already liked move over automatically – nothing gets lost, and backups stay the same.',
       'Follow artists: on the artist page and in a track’s menu (“Follow artist”) you can follow artists. The home page then shows “New from your artists” with the albums and singles released after you followed them (up to 90 days old) – one click opens the track list through the familiar album view, and you can unfollow right on the artist chip. An optional Windows notification announces new releases (Settings → Playback, off by default).',
       'Radio history: CleanMusic remembers which songs played on your stations (from the stream’s title info, 7 days, local only). Under Radio → “Just played on the radio” the last 20 are listed with station and time – with search, ▶ to play and ＋ for a playlist, while “Clear history” tidies up after a confirmation. Switch it in Settings → Playback (on by default).',
+      'Tempo for music: 0.8× to 1.25× (slowed/sped up) via the new button in the player bar, the command palette or Settings → Playback – with “pitch follows the tempo” it sounds like slowed/nightcore, without it the voice keeps its pitch. Radio and podcasts stay untouched, the fullscreen player shows the tempo as a small pill.',
+      'Playlist export: every playlist and the favorites can be exported as M3U8 (for VLC and friends), CSV (for Excel) or JSON – local files with their path, everything else with its web link; expiring preview addresses are never written.',
+      'Focus timer (Pomodoro): 25 minutes focus, 5 minutes break, after four rounds a long break (own lengths 5–90 minutes). Start/stop in the sleep-timer menu and the command palette, the remaining time sits in the player. During a break the music gets quieter or pauses, a short tone marks the change – a running timer never survives a restart.',
     ],
     '2.11.0': [
       'Optional achievements: 112 milestones for listening, collecting, discovering and creating – from your first track and 5,000 tracks to 1,000 hours, all 27 motion styles and every extra. Every achievement gives points; every 10 points earn a key. Keys unlock **new profile badges only** (12 of them, from “The beginning” to “Marathon”) – every existing feature, theme, background, effect and extra stays freely usable and unchanged. Achievements are enabled by default, can be switched off at any time, progress stays local and travels with your backup. Reached achievements appear as a large overlay with a short fanfare (sound can be switched off in the view). Find them under Library → Achievements and as a card on the home page.',
@@ -18198,6 +18347,12 @@
     if (!src) return;
     const ghost = new Audio();
     ghost.preload = 'auto';
+    try {
+      ghost.playbackRate = audio.playbackRate;
+      ghost.preservesPitch = audio.preservesPitch;
+    } catch {
+      /* rate not supported */
+    }
     transition = { ghost, timer: null, mainBegin: 0, index: state.queue.index };
     const level = volumeLevel();
     ghost.volume = vol.muted ? 0 : Math.min(1, level * level);
@@ -20881,8 +21036,194 @@
             </button>`
         )
         .join('')}
-      ${label ? `<div class="menu-sep"></div><button class="service-menu-item" data-sleep="more"><span class="menu-text">${t('sleep.more')}</span></button><button class="service-menu-item" data-sleep="off"><span class="menu-text">${t('sleep.offMenu')}</span></button>` : ''}`;
+      ${label ? `<div class="menu-sep"></div><button class="service-menu-item" data-sleep="more"><span class="menu-text">${t('sleep.more')}</span></button><button class="service-menu-item" data-sleep="off"><span class="menu-text">${t('sleep.offMenu')}</span></button>` : ''}
+      <div class="menu-sep"></div>
+      ${
+        focusActive()
+          ? `<button class="service-menu-item" data-focus="stop">
+               <span class="menu-ic">${ICONS.clock}</span>
+               <span class="menu-text">${t('focus.stopMenu')}</span>
+             </button>`
+          : `<button class="service-menu-item" data-focus="start">
+               <span class="menu-ic">${ICONS.clock}</span>
+               <span class="menu-text">${t('focus.startMenu', { work: focusConfig().work, break: focusConfig().break })}</span>
+             </button>`
+      }`;
     positionMenu(menu, anchor);
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Focus timer (Pomodoro, 2.12): core/focus.js keeps the state machine,
+   * this block runs the clock, the gentle volume duck and the short tone.
+   * The timer itself is never stored – a restart ends it.
+   * ---------------------------------------------------------------- */
+
+  let focus = null;
+  let focusTicker = null;
+  let focusFade = 1; // 1 = full level, 0.3 during a break when music keeps playing
+  let focusFadeTimer = null;
+  let focusPausedByBreak = false;
+  let focusToneCtx = null;
+
+  function focusConfig() {
+    return CMFocus.config({
+      focusWork: state.settings.focusWork,
+      focusBreak: state.settings.focusBreak,
+      focusLong: state.settings.focusLong,
+    });
+  }
+
+  function focusActive() {
+    return Boolean(focus && focus.running);
+  }
+
+  function focusPhaseLabel(info) {
+    if (!info) return '';
+    return info.phase === 'work' ? t('focus.phaseWork') : info.phase === 'long' ? t('focus.phaseLong') : t('focus.phaseBreak');
+  }
+
+  function updateFocusChip() {
+    const info = focus ? CMFocus.info(focus, Date.now()) : null;
+    const chip = $('#focus-chip');
+    if (chip) {
+      chip.hidden = !info;
+      chip.classList.toggle('is-break', Boolean(info && info.break));
+      if (info) {
+        chip.textContent = `${focusPhaseLabel(info)} ${fmtTime(info.remaining)}`;
+        chip.title = t('focus.chipTitle', {
+          phase: focusPhaseLabel(info),
+          round: info.round,
+          total: CMFocus.LIMITS.rounds,
+        });
+      }
+    }
+    const fsChip = $('#fs-focus');
+    if (fsChip) {
+      fsChip.hidden = !info;
+      if (info) {
+        fsChip.textContent = `${focusPhaseLabel(info)} ${fmtTime(info.remaining)}`;
+        fsChip.classList.toggle('is-break', info.break);
+      }
+    }
+  }
+
+  // Duck/restore over ~1.2 s (like the sleep fade, only quicker).
+  function focusDuckTo(target, duration = 1200) {
+    if (focusFadeTimer) {
+      clearInterval(focusFadeTimer);
+      focusFadeTimer = null;
+    }
+    const from = focusFade;
+    if (Math.abs(from - target) < 0.01) {
+      focusFade = target;
+      applyVolume();
+      return;
+    }
+    const began = performance.now();
+    focusFadeTimer = setInterval(() => {
+      const ratio = Math.min(1, (performance.now() - began) / duration);
+      focusFade = from + (target - from) * ratio;
+      applyVolume();
+      if (ratio >= 1) {
+        clearInterval(focusFadeTimer);
+        focusFadeTimer = null;
+        focusFade = target;
+        applyVolume();
+      }
+    }, 60);
+  }
+
+  // A short, quiet beep for the phase change – relative to the music level,
+  // silent when muted. The smoke profile never plays it.
+  function focusTone(rising) {
+    if (vol.muted || (state.info && state.info.smoke)) return;
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      if (!focusToneCtx) focusToneCtx = new Ctx();
+      const ctx = focusToneCtx;
+      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      const at = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(rising ? 660 : 440, at);
+      if (rising) osc.frequency.linearRampToValueAtTime(880, at + 0.18);
+      const level = Math.min(0.4, Math.max(0.05, volumeLevel() * 0.3));
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.linearRampToValueAtTime(level, at + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.35);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(at);
+      osc.stop(at + 0.36);
+    } catch {
+      /* a beep must never break playback */
+    }
+  }
+
+  function focusPhaseChange(nextState) {
+    const info = CMFocus.info(nextState, Date.now());
+    if (!info) return;
+    if (!info.break) {
+      focusTone(true);
+      focusDuckTo(1);
+      if (focusPausedByBreak) {
+        focusPausedByBreak = false;
+        if (audio.paused) $('#btn-play').click();
+      }
+      toast(t('focus.workAgain'));
+      return;
+    }
+    focusTone(false);
+    if (state.settings.focusBreakMode === 'pause') {
+      if (!audio.paused) {
+        focusPausedByBreak = true;
+        $('#btn-play').click();
+      }
+      toast(t('focus.breakPause'));
+    } else {
+      focusDuckTo(CMFocus.LIMITS.duck);
+      toast(t('focus.breakQuiet'));
+    }
+  }
+
+  function focusTick() {
+    if (!focus) return;
+    const result = CMFocus.advance(focus, Date.now());
+    if (result.changed) {
+      focus = result.state;
+      focusPhaseChange(focus);
+    }
+    updateFocusChip();
+  }
+
+  function startFocus() {
+    if (!window.CMFocus) return;
+    focus = CMFocus.start(focusConfig(), Date.now());
+    focusPausedByBreak = false;
+    if (focusFadeTimer) {
+      clearInterval(focusFadeTimer);
+      focusFadeTimer = null;
+    }
+    focusFade = 1;
+    applyVolume();
+    clearInterval(focusTicker);
+    focusTicker = setInterval(focusTick, 1000);
+    updateFocusChip();
+    toast(t('focus.started', { work: focus.work, break: focus.break }));
+  }
+
+  function stopFocus(silent = false) {
+    clearInterval(focusTicker);
+    focusTicker = null;
+    focus = null;
+    focusDuckTo(1, 400);
+    if (focusPausedByBreak) {
+      focusPausedByBreak = false;
+      if (audio.paused) $('#btn-play').click();
+    }
+    updateFocusChip();
+    if (!silent) toast(t('focus.stopped'));
   }
 
   /* ---------------------------------------------------------------- *
@@ -21099,7 +21440,7 @@
 
   function applyVolume() {
     const level = volumeLevel();
-    const fade = fadeFactor * sleepFade;
+    const fade = fadeFactor * sleepFade * focusFade;
     const gain = CMVolume.gain(level, vol.muted, fade);
     const viz = window.CMVisualizer;
     const engine =
@@ -23252,6 +23593,12 @@
     'avatarFrame',
     'cardDesign',
     'followNotify',
+    'musicRate',
+    'musicRatePitch',
+    'focusWork',
+    'focusBreak',
+    'focusLong',
+    'focusBreakMode',
   ];
 
   let autoBackup = Object.assign({ enabled: false, folder: '', lastAt: 0, status: '' }, readJSON(STORAGE.autoBackup, {}) || {});
@@ -25046,6 +25393,50 @@
             </span>
             <input type="checkbox" id="opt-radio-log" ${state.settings.radioLog !== false ? 'checked' : ''} />
           </label>
+          <label class="toggle-row">
+            <span>
+              <strong>${t('rate.setting')}</strong>
+              <small>${t('rate.settingHelp')}</small>
+            </span>
+            <select id="opt-music-rate" class="select-input">
+              ${CMPlayback.RATES.map(
+                (rate) =>
+                  `<option value="${rate}" ${CMPlayback.playbackRate(state.settings.musicRate) === rate ? 'selected' : ''}>${CMPlayback.rateLabel(
+                    rate
+                  )}${rate === 1 ? ` (${t('rate.normal')})` : ''}</option>`
+              ).join('')}
+            </select>
+          </label>
+          <label class="toggle-row">
+            <span>
+              <strong>${t('rate.pitch')}</strong>
+              <small>${t('rate.pitchHelp')}</small>
+            </span>
+            <input type="checkbox" id="opt-music-pitch" ${state.settings.musicRatePitch !== false ? 'checked' : ''} />
+          </label>
+          <div class="focus-settings">
+            <div class="tone-head">
+              <strong>${t('focus.settingsTitle')}</strong>
+              <small>${t('focus.settingsHelp')}</small>
+            </div>
+            <div class="focus-lengths">
+              <label>${t('focus.work')}
+                <input type="number" id="opt-focus-work" min="5" max="90" step="5" value="${focusConfig().work}" />
+              </label>
+              <label>${t('focus.break')}
+                <input type="number" id="opt-focus-break" min="5" max="90" step="1" value="${focusConfig().break}" />
+              </label>
+              <label>${t('focus.long')}
+                <input type="number" id="opt-focus-long" min="5" max="90" step="5" value="${focusConfig().long}" />
+              </label>
+              <label>${t('focus.breakMode')}
+                <select id="opt-focus-break-mode" class="select-input">
+                  <option value="quiet" ${state.settings.focusBreakMode !== 'pause' ? 'selected' : ''}>${t('focus.modeQuiet')}</option>
+                  <option value="pause" ${state.settings.focusBreakMode === 'pause' ? 'selected' : ''}>${t('focus.modePause')}</option>
+                </select>
+              </label>
+            </div>
+          </div>
           <label class="toggle-row advanced-only">
             <span>
               <strong>${t('settings.playback.markAi')}</strong>
@@ -25459,6 +25850,30 @@ ${updatePanel()}
       sleep(t('cmd.sleepTrack'), 'track')
     );
     if (sleepLabel()) items.push(sleep(t('cmd.sleepOff'), 'off'));
+
+    const focusGroup = t('cmd.groupFocus');
+    if (focusActive()) {
+      items.push({ group: focusGroup, icon: '⏱', label: t('focus.stopMenu'), hint: t('cmd.run'), run: () => stopFocus() });
+    } else {
+      items.push({ group: focusGroup, icon: '⏱', label: t('focus.startMenu', { work: focusConfig().work, break: focusConfig().break }), hint: t('cmd.run'), run: () => startFocus() });
+    }
+
+    CMPlayback.RATES.forEach((rate) => {
+      items.push({
+        group: t('cmd.groupRate'),
+        icon: '♪',
+        label: t('rate.palette', { rate: CMPlayback.rateLabel(rate) }),
+        hint: CMPlayback.playbackRate(state.settings.musicRate) === rate ? t('cmd.current') : t('cmd.run'),
+        run: () => setMusicRate(rate),
+      });
+    });
+    items.push({
+      group: t('cmd.groupRate'),
+      icon: '♪',
+      label: t('rate.pitch'),
+      hint: state.settings.musicRatePitch !== false ? t('cmd.current') : t('cmd.run'),
+      run: () => setMusicRatePitch(!(state.settings.musicRatePitch !== false)),
+    });
 
     items.push(
       {
@@ -26081,6 +26496,34 @@ ${updatePanel()}
         return;
       }
 
+      const focusItem = event.target.closest('[data-focus]');
+      if (focusItem) {
+        hideMenus();
+        if (focusItem.dataset.focus === 'stop') stopFocus();
+        else startFocus();
+        return;
+      }
+
+      const rateItem = event.target.closest('[data-rate]');
+      if (rateItem) {
+        hideMenus();
+        setMusicRate(rateItem.dataset.rate);
+        return;
+      }
+
+      if (event.target.closest('[data-rate-pitch]')) {
+        hideMenus();
+        setMusicRatePitch(!(state.settings.musicRatePitch !== false));
+        return;
+      }
+
+      const exportFormat = event.target.closest('[data-export-format]');
+      if (exportFormat) {
+        hideMenus();
+        exportEntries(exportFormat.dataset.exportFormat);
+        return;
+      }
+
       const qSort = event.target.closest('[data-q-sort]');
       if (qSort) {
         hideMenus();
@@ -26429,6 +26872,9 @@ ${updatePanel()}
         case 'spotify-import':
           openPlaylistImportDialog();
           return;
+        case 'export':
+          openExportMenu(action, songFavorites(), t('nav.favorites'));
+          return;
         case 'radio-favs':
           showView('radio');
           requestAnimationFrame(() => {
@@ -26550,6 +26996,11 @@ ${updatePanel()}
         case 'share':
           sharePlaylist(state.currentPlaylist);
           return;
+        case 'export': {
+          const source = playlistById(state.currentPlaylist);
+          if (source) openExportMenu(action, source.items, source.name);
+          return;
+        }
         case 'smart-refresh':
           refreshSmartPlaylist(state.currentPlaylist);
           return;
@@ -27244,6 +27695,11 @@ ${updatePanel()}
         return;
       }
 
+      if (event.target.id === 'opt-music-pitch') {
+        setMusicRatePitch(event.target.checked);
+        return;
+      }
+
       if (event.target.id === 'opt-markai') {
         state.settings.markAi = event.target.checked;
         saveSettings();
@@ -27385,6 +27841,29 @@ ${updatePanel()}
         saveSettings();
         const label = $('#crossfade-value');
         if (label) label.textContent = `${crossfadeSecs()} s`;
+        return;
+      }
+
+      if (event.target.id === 'opt-music-rate') {
+        setMusicRate(event.target.value);
+        return;
+      }
+
+      if (event.target.id === 'opt-focus-break-mode') {
+        state.settings.focusBreakMode = event.target.value === 'pause' ? 'pause' : 'quiet';
+        saveSettings();
+        return;
+      }
+
+      if (event.target.id.startsWith('opt-focus-')) {
+        const keys = { 'opt-focus-work': 'focusWork', 'opt-focus-break': 'focusBreak', 'opt-focus-long': 'focusLong' };
+        const fields = { focusWork: 'work', focusBreak: 'break', focusLong: 'long' };
+        const key = keys[event.target.id];
+        if (!key) return;
+        const conf = CMFocus.config(Object.assign({}, state.settings, { [key]: event.target.value }));
+        state.settings[key] = conf[fields[key]];
+        event.target.value = String(state.settings[key]);
+        saveSettings();
         return;
       }
 
@@ -27988,6 +28467,8 @@ ${updatePanel()}
     document.addEventListener('visibilitychange', syncVisualizerEngine);
     applyVisualizerVisibility();
     applyVolume();
+    applyPlaybackRate(currentItem());
+    updateFocusChip();
     syncDiagnosticState();
     setTimeout(reportMigrations, 1500);
     setTimeout(refreshDailyRecipes, 5000);
@@ -28176,6 +28657,119 @@ ${updatePanel()}
       followCache = keep.cache;
       saveFollow();
       buildHome();
+      return out;
+    },
+    // Smoke only: tempo on the audio element – music follows the setting,
+    // radio and podcasts stay at 1×; the chip shows the rate.
+    rateSmoke: async () => {
+      const saved = { rate: state.settings.musicRate, pitch: state.settings.musicRatePitch, queue: state.queue };
+      const out = {};
+      const check = (entry) => {
+        applyPodcastMode(entry);
+        return {
+          rate: Number((audio.playbackRate || 1).toFixed(2)),
+          preservesPitch: audio.preservesPitch,
+          label: $('#btn-rate').textContent,
+          hidden: $('#btn-rate').hidden,
+        };
+      };
+      try {
+        state.settings.musicRate = 0.8;
+        state.settings.musicRatePitch = true;
+        out.music = check({ id: 'preview:smoke-rate', kind: 'preview', title: 'Rate', artist: 'Smoke', url: '', duration: 30 });
+        out.radio = check({ id: 'radio:smoke-rate', kind: 'radio', title: 'Station', url: 'http://127.0.0.1/live', duration: 0 });
+        out.podcast = check({ id: 'podcast:smoke-rate', kind: 'podcast', title: 'Episode', url: '', duration: 60 });
+        state.settings.musicRate = 1.25;
+        state.settings.musicRatePitch = false;
+        out.sped = check({ id: 'preview:smoke-rate2', kind: 'preview', title: 'Rate 2', artist: 'Smoke', url: '', duration: 30 });
+      } finally {
+        state.settings.musicRate = saved.rate;
+        state.settings.musicRatePitch = saved.pitch;
+        state.queue = saved.queue;
+        applyPodcastMode(currentItem());
+      }
+      return out;
+    },
+    // Smoke only: focus timer with short phases – phase change, quiet factor,
+    // back to work, stop. The tone stays silent in the smoke profile.
+    focusSmoke: async () => {
+      if (!window.CMFocus) return { error: 'CMFocus fehlt' };
+      const saved = {
+        focus,
+        fade: focusFade,
+        mode: state.settings.focusBreakMode,
+        work: state.settings.focusWork,
+        rest: state.settings.focusBreak,
+        long: state.settings.focusLong,
+      };
+      const out = {};
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      stopFocus(true);
+      state.settings.focusWork = 5;
+      state.settings.focusBreak = 5;
+      state.settings.focusLong = 5;
+      state.settings.focusBreakMode = 'quiet';
+      startFocus();
+      out.started = Boolean(focus && focus.phase === 'work');
+      out.chip = !$('#focus-chip').hidden && /5:0/.test($('#focus-chip').textContent);
+      focus.endsAt = Date.now() - 1000;
+      focusTick();
+      await wait(1500);
+      out.breakPhase = focus ? focus.phase : '';
+      out.duck = Number(focusFade.toFixed(2));
+      out.breakChip = /Pause/.test($('#focus-chip').textContent);
+      focus.endsAt = Date.now() - 1000;
+      focusTick();
+      await wait(1500);
+      out.backToWork = Boolean(focus && focus.phase === 'work');
+      out.restored = Number(focusFade.toFixed(2));
+      stopFocus(true);
+      out.stopped = focus === null;
+      out.hidden = Boolean($('#focus-chip') && $('#focus-chip').hidden);
+      focus = saved.focus;
+      focusFade = saved.fade;
+      state.settings.focusBreakMode = saved.mode;
+      state.settings.focusWork = saved.work;
+      state.settings.focusBreak = saved.rest;
+      state.settings.focusLong = saved.long;
+      applyVolume();
+      updateFocusChip();
+      return out;
+    },
+    // Smoke only: write all three formats through the real IPC into a
+    // throwaway folder (main.js checks the files).
+    exportSmoke: async (folder) => {
+      if (!window.CMExport || !bridge.playlistExport) return { error: 'Export fehlt' };
+      const entries = [
+        {
+          id: 'deezer:1',
+          kind: 'preview',
+          source: 'deezer',
+          sourceLabel: 'Deezer',
+          title: 'Export Song',
+          artist: 'Export Artist',
+          album: 'Album',
+          duration: 125,
+          url: 'https://cdnt-preview.dzcdn.net/expiring.mp3',
+          link: 'https://www.deezer.com/track/1',
+        },
+        { id: 'local:1', kind: 'local', title: 'Lokal', artist: 'Ich', duration: 61, path: 'C:\\Musik\\lokal.mp3' },
+      ];
+      const out = {};
+      for (const format of ['m3u8', 'csv', 'json']) {
+        const content = window.CMExport.render(format, entries, { name: 'Smoke Export' });
+        let result = null;
+        try {
+          result = await bridge.playlistExport({ format, name: 'Smoke Export', content, target: folder });
+        } catch (error) {
+          result = { error: error.message };
+        }
+        out[format] = {
+          ok: Boolean(result && result.ok),
+          path: (result && result.path) || '',
+          error: (result && result.error) || '',
+        };
+      }
       return out;
     },
     // Smoke only: put a radio entry in the player and wait for its ICY title.

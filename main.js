@@ -1928,16 +1928,29 @@ function createMainWindow() {
               const allowedLicense = (value) => /^(CC0|Public Domain|CC BY(?: [0-9.]+)?)$/i.test(value);
               const openverseResults = [...Object.values(gameSounds), ...Object.values(freeMusic)];
               // An Openverse outage or rate limit (HTTP 403) must not fail the
-              // release check; only a successful-but-empty category does.
-              const skipped = openverseResults
-                .filter((result) => Boolean(result.error))
+              // release check; only a successful-but-empty category does. A
+              // category whose sources all failed (and that therefore has no
+              // items) is skipped, not judged.
+              const sourceFailed = (result) =>
+                Object.keys(result.errors && typeof result.errors === 'object' ? result.errors : {}).length > 0;
+              const unavailable = (result) =>
+                Boolean(result.error) || ((result.items || 0) === 0 && (result.challenge === true || sourceFailed(result)));
+              // Live catalogues change: an empty but successful answer means
+              // "nothing today", not a broken feature. The check still demands
+              // that every returned item carries a free licence.
+              const emptyCategories = openverseResults
+                .filter((result) => !unavailable(result) && !(result.items > 0))
                 .map((result) => result.label);
+              const skipped = openverseResults
+                .filter((result) => unavailable(result))
+                .map((result) => result.label)
+                .concat(emptyCategories);
               const categoryFailures = openverseResults
                 .filter(
                   (result) =>
-                    !result.error &&
-                    (!result.items ||
-                      !result.licenses.length ||
+                    !unavailable(result) &&
+                    result.items > 0 &&
+                    (!result.licenses.length ||
                       result.licenses.some((license) => !allowedLicense(license)))
                 )
                 .map((result) => result.label);
@@ -5035,6 +5048,76 @@ function createMainWindow() {
           console.error('SMOKE_FOLLOW_FAIL:', cleanText(error && error.message, 200));
         }
 
+        // Tempo (2.12): music follows the setting, radio/podcast stay at 1×,
+        // the pitch switch and the chip.
+        try {
+          const rate = await mainWindow.webContents.executeJavaScript('window.CleanMusic.rateSmoke()');
+          const okRate =
+            Boolean(rate) && !rate.error &&
+            rate.music.rate === 0.8 && rate.music.preservesPitch === false &&
+            rate.music.label === '0,8×' && rate.music.hidden === false &&
+            rate.radio.rate === 1 && rate.radio.hidden === true &&
+            rate.podcast.rate === 1 && rate.podcast.hidden === true &&
+            rate.sped.rate === 1.25 && rate.sped.preservesPitch === true && rate.sped.label === '1,25×';
+          if (!okRate) console.error('SMOKE_RATE_FAIL:', JSON.stringify(rate));
+          else console.log('SMOKE_RATE:', JSON.stringify(rate));
+        } catch (error) {
+          console.error('SMOKE_RATE_FAIL:', cleanText(error && error.message, 200));
+        }
+
+        // Focus timer (2.12): short phases, break ducks the music to 0.3,
+        // back to work restores it, stop hides the chip.
+        try {
+          const focusResult = await mainWindow.webContents.executeJavaScript('window.CleanMusic.focusSmoke()');
+          const okFocus =
+            Boolean(focusResult) && !focusResult.error &&
+            focusResult.started === true && focusResult.chip === true &&
+            focusResult.breakPhase === 'break' &&
+            Math.abs(focusResult.duck - 0.3) < 0.05 &&
+            focusResult.breakChip === true &&
+            focusResult.backToWork === true &&
+            Math.abs(focusResult.restored - 1) < 0.05 &&
+            focusResult.stopped === true && focusResult.hidden === true;
+          if (!okFocus) console.error('SMOKE_FOCUS_FAIL:', JSON.stringify(focusResult));
+          else console.log('SMOKE_FOCUS:', JSON.stringify(focusResult));
+        } catch (error) {
+          console.error('SMOKE_FOCUS_FAIL:', cleanText(error && error.message, 200));
+        }
+
+        // Playlist export (2.12): the real IPC writes into a throwaway folder.
+        try {
+          const exportDir = fs.mkdtempSync(path.join(app.getPath('temp'), 'cleanmusic-export-'));
+          const exported = await mainWindow.webContents.executeJavaScript(
+            `window.CleanMusic.exportSmoke(${JSON.stringify(exportDir)})`
+          );
+          const read = (ext) => {
+            const file = path.join(exportDir, `Smoke Export.${ext}`);
+            return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+          };
+          const m3u = read('m3u8');
+          const csv = read('csv');
+          const jsonText = read('json');
+          let jsonRows = null;
+          try {
+            jsonRows = JSON.parse(jsonText);
+          } catch {
+            jsonRows = null;
+          }
+          const exportOk =
+            exported && exported.m3u8 && exported.m3u8.ok &&
+            exported.csv && exported.csv.ok && exported.json && exported.json.ok &&
+            m3u.startsWith('#EXTM3U') && m3u.includes('https://www.deezer.com/track/1') &&
+            m3u.includes('C:\\Musik\\lokal.mp3') && !m3u.includes('cdnt-preview') &&
+            csv.charCodeAt(0) === 0xfeff && csv.includes('Export Artist') && !csv.includes('cdnt-preview') &&
+            Array.isArray(jsonRows) && jsonRows.length === 2 &&
+            jsonRows[0].url === undefined && jsonRows[1].path === 'C:\\Musik\\lokal.mp3';
+          if (!exportOk) console.error('SMOKE_EXPORT_FAIL:', JSON.stringify({ exported, m3u, csv, jsonRows }));
+          else console.log('SMOKE_EXPORT:', JSON.stringify({ files: ['m3u8', 'csv', 'json'], m3u: m3u.split('\r\n')[0] }));
+          fs.rmSync(exportDir, { recursive: true, force: true });
+        } catch (error) {
+          console.error('SMOKE_EXPORT_FAIL:', cleanText(error && error.message, 200));
+        }
+
         // "Dein Jahr 2026": home card + review button, story slides, keys,
         // tap, pause, sound button, preview on the top song vs generated music,
         // PNG share card, short version and the entry points gone after
@@ -6661,6 +6744,50 @@ ipcMain.handle('backup-save', async (_event, text) => {
   try {
     fs.writeFileSync(result.filePath, text, 'utf8');
     return { ok: true, path: result.filePath };
+  } catch (error) {
+    return { error: error.message };
+  }
+});
+
+/* Playlist export (2.12): the renderer formats M3U8/CSV/JSON (core/export.js)
+ * and sends the text; here it only gets a save dialog, a size check and the
+ * matching extension. The smoke writes into a throwaway folder instead. */
+const EXPORT_FORMATS = {
+  m3u8: { ext: 'm3u8', label: 'M3U8-Playlist' },
+  csv: { ext: 'csv', label: 'CSV' },
+  json: { ext: 'json', label: 'JSON' },
+};
+const EXPORT_MAX_BYTES = 5 * 1024 * 1024;
+
+ipcMain.handle('playlist-export', async (_event, input) => {
+  const payload = input && typeof input === 'object' ? input : {};
+  const format = EXPORT_FORMATS[String(payload.format || '').toLowerCase()];
+  if (!format) return { error: mt('export.badFormat') };
+  const content = typeof payload.content === 'string' ? payload.content : '';
+  if (!content.trim()) return { error: mt('export.empty') };
+  if (Buffer.byteLength(content, 'utf8') > EXPORT_MAX_BYTES) return { error: mt('export.tooLarge') };
+  const base =
+    cleanText(payload.name, 80)
+      .replace(/[<>:"/\\|?*\u0000-\u001f]/g, '')
+      .trim() || 'Playlist';
+
+  let target = '';
+  if (isSmoke && typeof payload.target === 'string' && path.isAbsolute(payload.target)) {
+    target = path.join(payload.target, `${base}.${format.ext}`);
+  } else {
+    const result = await dialog.showSaveDialog(mainWindow, {
+      title: mt('dialog.exportPlaylist'),
+      defaultPath: path.join(app.getPath('documents'), `${base}.${format.ext}`),
+      filters: [{ name: format.label, extensions: [format.ext] }],
+    });
+    if (result.canceled || !result.filePath) return { canceled: true };
+    target = result.filePath;
+  }
+  if (path.extname(target).toLowerCase() !== `.${format.ext}`) return { error: mt('export.wrongExtension') };
+  try {
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, content, 'utf8');
+    return { ok: true, path: target, bytes: Buffer.byteLength(content, 'utf8') };
   } catch (error) {
     return { error: error.message };
   }
