@@ -385,6 +385,41 @@
     writeJSON(STORAGE.ambient, state.ambient);
   }
 
+  // Device sync (2.12): only bookkeeping here – token and data key live in the
+  // main process (safeStorage). `known` remembers the last synced hashes.
+  function loadSyncState() {
+    const raw = readJSON(STORAGE.sync, null);
+    const source = raw && typeof raw === 'object' ? raw : {};
+    const known = {};
+    Object.entries(source.known && typeof source.known === 'object' ? source.known : {}).forEach(([key, row]) => {
+      if (!row || typeof row !== 'object') return;
+      const hash = String(row.hash || '');
+      if (!hash) return;
+      known[key] = { hash, at: Number(row.at) || 0 };
+    });
+    return {
+      enabled: Boolean(source.enabled),
+      device: String(source.device || ''),
+      account: String(source.account || ''),
+      seq: Math.max(0, Math.round(Number(source.seq) || 0)),
+      known,
+      lastSyncAt: Number(source.lastSyncAt) || 0,
+      lastError: String(source.lastError || ''),
+    };
+  }
+
+  function saveSyncState() {
+    writeJSON(STORAGE.sync, {
+      enabled: Boolean(state.sync.enabled),
+      device: state.sync.device || '',
+      account: state.sync.account || '',
+      seq: state.sync.seq || 0,
+      known: state.sync.known || {},
+      lastSyncAt: state.sync.lastSyncAt || 0,
+      lastError: state.sync.lastError || '',
+    });
+  }
+
   function saveAchievements() {
     writeJSON(STORAGE.achievements, state.achievements);
   }
@@ -480,6 +515,7 @@
     ambient: loadAmbient(), // background sounds – core/ambient.js + ambient.js
     party: { open: false, url: '', qr: '', ip: '', port: 0, guests: 0, wishes: [], recent: [], autoAccept: false, error: null },
     scrobble: { available: true, hasToken: false, user: '', enabled: false, loading: false }, // ListenBrainz (2.12)
+    sync: loadSyncState(), // device sync bookkeeping – see renderer/core/sync.js
     achievementFilter: 'all', // view only
   };
 
@@ -589,6 +625,7 @@
     writeJSON(STORAGE.settings, state.settings);
     syncDiagnosticState();
     store.notify();
+    scheduleSync();
   }
 
   function syncDiagnosticState() {
@@ -874,6 +911,7 @@
     updateStatusChips();
     if (what.favorites) scheduleRecsRefresh();
     syncAchievements();
+    scheduleSync();
   }
 
   function toggleFavorite(entry) {
@@ -7113,6 +7151,17 @@
   let scrobbleFailures = 0;
   let scrobbleTimer = null;
   let scrobbleLastKey = '';
+  // Device sync (2.12): UI/document state only; keys live in the main process.
+  let syncRunning = null;
+  let syncTimer = null;
+  let syncRecoveryCode = '';
+  let syncLink = null; // { code, url, qr, expires }
+  let syncSessions = [];
+  let syncPeerStats = {};
+  let syncServerSync = true;
+  let syncStatusInfo = { available: true, enabled: false, hasSession: false, account: '', device: '', lastSyncAt: 0 };
+  let syncSmokeSaved = null;
+  let syncLastError = '';
 
   function karaokeOn() {
     return state.settings.karaoke === true;
@@ -7372,6 +7421,698 @@
                  </div>`
         }
         <p class="muted small">${t('settings.connections.lbPrivacy')}</p>
+      </div>`;
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Device sync (2.12, Phase 3): pairing, records, diff and merge are in
+   * renderer/core/sync.js; the token/data key live in the main process.
+   * ---------------------------------------------------------------- */
+
+  function syncAvailable() {
+    return Boolean(bridge && bridge.syncRequest && bridge.syncStatus);
+  }
+
+  function syncStatusText() {
+    if (!syncServerSync) return t('sync.serverOld');
+    if (state.sync.lastError) return t('sync.lastError', { error: state.sync.lastError });
+    if (!state.sync.lastSyncAt) return t('sync.never');
+    const minutes = Math.max(0, Math.round((Date.now() - state.sync.lastSyncAt) / 60000));
+    return minutes < 1 ? t('sync.justNow') : t('sync.minutesAgo', { count: minutes });
+  }
+
+  function updateSyncStatusText() {
+    const element = $('#sync-status');
+    if (element) element.textContent = syncStatusText();
+    const devices = $('#sync-devices');
+    if (devices && syncSessions.length) renderSyncDevices();
+  }
+
+  async function refreshSyncStatus() {
+    if (!syncAvailable()) return;
+    try {
+      const status = await bridge.syncStatus();
+      if (status) syncStatusInfo = Object.assign({}, syncStatusInfo, status);
+    } catch {
+      /* keep the last state */
+    }
+    state.sync.enabled = Boolean(syncStatusInfo.enabled);
+    state.sync.account = syncStatusInfo.account || state.sync.account;
+    state.sync.device = syncStatusInfo.device || state.sync.device;
+    state.sync.lastSyncAt = syncStatusInfo.lastSyncAt || state.sync.lastSyncAt;
+    saveSyncState();
+  }
+
+  async function refreshSyncSessions() {
+    if (!syncAvailable() || !syncStatusInfo.hasSession) return;
+    try {
+      const result = await bridge.syncRequest('sessions', {});
+      if (result && result.ok && result.data && Array.isArray(result.data.sessions)) {
+        syncSessions = result.data.sessions.map((session) => ({
+          id: String(session.id || ''),
+          device: String(session.device || ''),
+          current: Boolean(session.current),
+          created: Number(session.created) || 0,
+          seen: Number(session.seen) || 0,
+        }));
+        syncServerSync = true;
+      } else if (result && result.data && result.data.error === 'unbekannt') {
+        syncServerSync = false;
+      }
+    } catch {
+      /* the panel shows the last known list */
+    }
+  }
+
+  async function refreshSync() {
+    await refreshSyncStatus();
+    if (syncStatusInfo.enabled) {
+      await refreshSyncSessions();
+      if (state.sync.enabled && state.sync.device && !syncRunning) scheduleSync(1200);
+    }
+    if (state.view === 'settings' && settingsTab === 'system') renderSettings();
+  }
+
+  async function syncSecrets() {
+    if (!syncAvailable() || !bridge.syncSecrets) return null;
+    try {
+      return await bridge.syncSecrets();
+    } catch {
+      return null;
+    }
+  }
+
+  async function enableSync() {
+    if (!syncAvailable() || !window.CMSync) return null;
+    const status = await bridge.syncStatus().catch(() => null);
+    if (!status || status.available === false) {
+      syncLastError = 'unavailable';
+      toast(t('sync.unavailable'));
+      return null;
+    }
+    if (status.hasSession) {
+      syncLastError = 'session';
+      return null;
+    }
+    const dataKey = CMSync.newDataKey();
+    const device = CMSync.newDeviceId();
+    const code = CMSync.codeFrom(crypto.getRandomValues(new Uint8Array(16)));
+    const keys = await CMSync.recoveryKeys(code);
+    const wrapped = await CMSync.wrapDataKey(code, 'recovery', dataKey);
+    if (!wrapped) {
+      syncLastError = 'wrap';
+      toast(t('sync.failed', { error: 'wrap' }));
+      return null;
+    }
+    const response = await bridge
+      .syncRequest('create', {
+        data: {
+          recoveryAuth: CMSync.b64encode(keys.auth),
+          recoveryWrapped: wrapped,
+          device,
+        },
+      })
+      .catch((error) => ({ ok: false, error: error.message }));
+    if (!response || !response.ok) {
+      syncServerSync = !(response && response.data && response.data.error === 'unbekannt');
+      syncLastError = `create:${(response && response.data && response.data.error) || (response && response.error) || 'netz'}`;
+      toast(t('sync.failed', { error: (response && response.data && response.data.error) || (response && response.error) || 'netz' }));
+      renderSettings();
+      return null;
+    }
+    const adopted = await bridge
+      .syncAdopt({
+        dataKey: CMSync.b64encode(dataKey),
+        device,
+        account: (response.data && response.data.account) || '',
+      })
+      .catch(() => null);
+    if (!adopted || !adopted.ok) {
+      toast(t('sync.failed', { error: 'adopt' }));
+      return null;
+    }
+    syncStatusInfo = Object.assign({}, syncStatusInfo, adopted);
+    syncRecoveryCode = code;
+    state.sync = Object.assign(loadSyncState(), {
+      enabled: true,
+      device,
+      account: syncStatusInfo.account || '',
+      seq: 0,
+      known: {},
+      lastSyncAt: 0,
+      lastError: '',
+    });
+    syncPeerStats = {};
+    saveSyncState();
+    renderSettings();
+    runSync('enable');
+    return { code, device };
+  }
+
+  async function addSyncDevice() {
+    if (!syncAvailable() || !window.CMSync || !state.sync.enabled) return null;
+    const secrets = await syncSecrets();
+    const dataKey = secrets && secrets.dataKey ? CMSync.b64decode(secrets.dataKey) : null;
+    if (!dataKey) return null;
+    const code = CMSync.codeFrom(crypto.getRandomValues(new Uint8Array(16)));
+    const keys = await CMSync.linkKeys(code);
+    const wrapped = await CMSync.wrapDataKey(code, 'link', dataKey);
+    const response = await bridge
+      .syncRequest('link', { data: { linkAuth: CMSync.b64encode(keys.auth), wrapped } })
+      .catch((error) => ({ ok: false, error: error.message }));
+    if (!response || !response.ok) {
+      toast(t('sync.failed', { error: (response && response.data && response.data.error) || 'link' }));
+      return null;
+    }
+    const url = CMSync.linkUrl(code);
+    const qr = bridge.syncQr ? await bridge.syncQr(url).catch(() => null) : null;
+    syncLink = {
+      code,
+      formatted: CMSync.formatCode(code),
+      url,
+      qr: (qr && qr.qr) || '',
+      expires: Number(response.data && response.data.expires) || Date.now() + 10 * 60 * 1000,
+    };
+    renderSettings();
+    return syncLink;
+  }
+
+  async function joinSyncCode(text) {
+    if (!syncAvailable() || !window.CMSync) return null;
+    const code = CMSync.linkFromText(String(text || ''));
+    if (!code) {
+      toast(t('sync.badCode'));
+      return null;
+    }
+    const status = await bridge.syncStatus().catch(() => null);
+    if (!status || status.available === false) {
+      toast(t('sync.unavailable'));
+      return null;
+    }
+    const device = CMSync.newDeviceId();
+    const keys = await CMSync.linkKeys(code);
+    const response = await bridge
+      .syncRequest('link/redeem', { data: { linkAuth: CMSync.b64encode(keys.auth), device } })
+      .catch((error) => ({ ok: false, error: error.message }));
+    if (!response || !response.ok) {
+      syncServerSync = !(response && response.data && response.data.error === 'unbekannt');
+      toast(t('sync.badCode'));
+      renderSettings();
+      return null;
+    }
+    const wrapped = response.data && response.data.wrapped ? String(response.data.wrapped) : '';
+    const dataKey = wrapped ? await CMSync.unwrapDataKey(code, 'link', wrapped) : null;
+    if (!dataKey) {
+      toast(t('sync.badCode'));
+      return null;
+    }
+    const adopted = await bridge
+      .syncAdopt({ dataKey: CMSync.b64encode(dataKey), device, account: (response.data && response.data.account) || '' })
+      .catch(() => null);
+    if (!adopted || !adopted.ok) {
+      toast(t('sync.failed', { error: 'adopt' }));
+      return null;
+    }
+    syncStatusInfo = Object.assign({}, syncStatusInfo, adopted);
+    state.sync = Object.assign(loadSyncState(), {
+      enabled: true,
+      device,
+      account: syncStatusInfo.account || '',
+      seq: 0,
+      known: {},
+      lastSyncAt: 0,
+      lastError: '',
+    });
+    syncPeerStats = {};
+    saveSyncState();
+    renderSettings();
+    runSync('join');
+    toast(t('sync.joined'));
+    return { device };
+  }
+
+  async function renewSyncRecovery() {
+    if (!syncAvailable() || !window.CMSync || !state.sync.enabled) return null;
+    const secrets = await syncSecrets();
+    const dataKey = secrets && secrets.dataKey ? CMSync.b64decode(secrets.dataKey) : null;
+    if (!dataKey) return null;
+    const code = CMSync.codeFrom(crypto.getRandomValues(new Uint8Array(16)));
+    const keys = await CMSync.recoveryKeys(code);
+    const wrapped = await CMSync.wrapDataKey(code, 'recovery', dataKey);
+    const response = await bridge
+      .syncRequest('recovery', { data: { recoveryAuth: CMSync.b64encode(keys.auth), recoveryWrapped: wrapped } })
+      .catch((error) => ({ ok: false, error: error.message }));
+    if (!response || !response.ok) {
+      toast(t('sync.failed', { error: (response && response.data && response.data.error) || 'recovery' }));
+      return null;
+    }
+    syncRecoveryCode = code;
+    renderSettings();
+    return code;
+  }
+
+  async function disableSync() {
+    if (!syncAvailable()) return;
+    await bridge.syncDisable().catch(() => null);
+    state.sync.enabled = false;
+    syncStatusInfo.enabled = false;
+    saveSyncState();
+    if (state.view === 'settings' && settingsTab === 'system') renderSettings();
+    toast(t('sync.disabled'));
+  }
+
+  async function logoutSync() {
+    if (!syncAvailable()) return;
+    await bridge.syncRequest('logout', {}).catch(() => null);
+    await bridge.syncForget().catch(() => null);
+    state.sync = Object.assign(loadSyncState(), { enabled: false, known: {}, seq: 0, lastSyncAt: 0, lastError: '' });
+    syncStatusInfo = Object.assign({}, syncStatusInfo, { enabled: false, hasSession: false, account: '', device: '', lastSyncAt: 0 });
+    syncRecoveryCode = '';
+    syncLink = null;
+    syncSessions = [];
+    syncPeerStats = {};
+    saveSyncState();
+    if (state.view === 'settings' && settingsTab === 'system') renderSettings();
+    toast(t('sync.loggedOut'));
+  }
+
+  async function wipeSync() {
+    if (!syncAvailable()) return;
+    const ok = await askConfirm({
+      title: t('sync.wipeTitle'),
+      text: t('sync.wipeText'),
+      confirm: t('sync.wipeConfirm'),
+      danger: true,
+    });
+    if (!ok) return;
+    await bridge.syncRequest('delete', { data: { confirm: 'loeschen' } }).catch(() => null);
+    await bridge.syncForget().catch(() => null);
+    state.sync = Object.assign(loadSyncState(), { enabled: false, known: {}, seq: 0, lastSyncAt: 0, lastError: '' });
+    syncStatusInfo = Object.assign({}, syncStatusInfo, { enabled: false, hasSession: false, account: '', device: '', lastSyncAt: 0 });
+    syncRecoveryCode = '';
+    syncLink = null;
+    syncSessions = [];
+    syncPeerStats = {};
+    saveSyncState();
+    if (state.view === 'settings' && settingsTab === 'system') renderSettings();
+    toast(t('sync.wiped'));
+  }
+
+  function applySyncItems(items) {
+    const list = Array.isArray(items) ? items : [];
+    let settingsChanged = false;
+    let collectionChanged = false;
+    let tasteChanged = false;
+    // Folders first: playlists may point at them.
+    const ordered = list.slice().sort((a, b) => (a.type === 'folder' ? -1 : b.type === 'folder' ? 1 : 0));
+    ordered.forEach((item) => {
+      if (!item || !item.type || !item.id) return;
+      if (item.type === 'fav') {
+        const index = state.collection.favorites.findIndex((entry) => entry.id === item.id);
+        if (item.deleted) {
+          if (index >= 0) state.collection.favorites.splice(index, 1);
+        } else if (validEntry(item.data)) {
+          const entry = storable(item.data);
+          if (index >= 0) state.collection.favorites[index] = entry;
+          else state.collection.favorites.push(entry);
+        }
+        collectionChanged = true;
+        return;
+      }
+      if (item.type === 'playlist') {
+        const index = state.collection.playlists.findIndex((playlist) => playlist.id === item.id);
+        if (item.deleted) {
+          if (index >= 0) state.collection.playlists.splice(index, 1);
+        } else if (item.data && typeof item.data === 'object') {
+          const rows = (Array.isArray(item.data.items) ? item.data.items : [])
+            .map(migrateEntry)
+            .filter(validEntry)
+            .map(storable);
+          const smart =
+            item.data.smart && typeof item.data.smart === 'object' ? normalizeSmartRules(item.data.smart) : null;
+          const folderId =
+            item.data.folderId && state.collection.folders.some((folder) => folder.id === item.data.folderId)
+              ? item.data.folderId
+              : '';
+          const playlist = {
+            id: item.id,
+            name: String(item.data.name || 'Playlist').slice(0, 80),
+            createdAt: Number(item.data.createdAt) || item.at || Date.now(),
+            updatedAt: Number(item.at) || Date.now(),
+            preset: typeof item.data.preset === 'string' ? item.data.preset.slice(0, 80) : '',
+            ...(folderId ? { folderId } : {}),
+            ...(smart ? { smart } : {}),
+            items: rows,
+          };
+          if (index >= 0) state.collection.playlists[index] = playlist;
+          else state.collection.playlists.push(playlist);
+        }
+        collectionChanged = true;
+        return;
+      }
+      if (item.type === 'folder') {
+        const index = state.collection.folders.findIndex((folder) => folder.id === item.id);
+        if (item.deleted) {
+          if (index >= 0) state.collection.folders.splice(index, 1);
+        } else if (item.data && typeof item.data === 'object') {
+          const folder = {
+            id: item.id,
+            name: String(item.data.name || 'Ordner').slice(0, 60),
+            createdAt: Number(item.data.createdAt) || item.at || Date.now(),
+          };
+          if (index >= 0) state.collection.folders[index] = folder;
+          else state.collection.folders.push(folder);
+        }
+        collectionChanged = true;
+        return;
+      }
+      if (item.type === 'later') {
+        const index = state.later.findIndex((entry) => entry.id === item.id);
+        if (item.deleted) {
+          if (index >= 0) state.later.splice(index, 1);
+        } else if (validEntry(item.data)) {
+          const entry = storable(item.data);
+          if (index >= 0) state.later[index] = entry;
+          else state.later.push(entry);
+        }
+        writeJSON(STORAGE.later, state.later.slice(0, 200));
+        return;
+      }
+      if (item.type === 'settings') {
+        if (item.deleted || !item.data || typeof item.data !== 'object') return;
+        BACKUP_SETTINGS.forEach((key) => {
+          if (key in item.data && typeof item.data[key] === typeof state.settings[key]) {
+            state.settings[key] = item.data[key];
+            settingsChanged = true;
+          }
+        });
+        return;
+      }
+      if (item.type === 'taste') {
+        const [kind, ...rest] = String(item.id).split(':');
+        const key = rest.join(':');
+        if (!key || (kind !== 'track' && kind !== 'artist')) return;
+        if (item.deleted) {
+          delete state.taste[kind === 'track' ? 'tracks' : 'artists'][key];
+        } else if (item.data && (item.data.value === 1 || item.data.value === -1)) {
+          state.taste[kind === 'track' ? 'tracks' : 'artists'][key] = {
+            value: item.data.value,
+            at: Number(item.data.at) || 0,
+            ...(typeof item.data.n === 'string' ? { n: item.data.n } : {}),
+            ...(typeof item.data.a === 'string' ? { a: item.data.a } : {}),
+            ...(item.data.dz !== undefined ? { dz: item.data.dz } : {}),
+          };
+        }
+        tasteChanged = true;
+        return;
+      }
+      if (item.type === 'stats' && !item.deleted && item.id !== state.sync.device) {
+        if (item.data && typeof item.data === 'object') syncPeerStats[item.id] = item.data;
+      }
+    });
+    if (collectionChanged) {
+      writeJSON(STORAGE.later, state.later.slice(0, 200));
+      onCollectionChanged({ favorites: true });
+    }
+    if (settingsChanged) {
+      saveSettings();
+      applyTheme();
+      applyCosmetics();
+      applyBackground();
+      applyVolume();
+    }
+    if (tasteChanged) {
+      state.taste.revision = (Number(state.taste.revision) || 0) + 1;
+      writeJSON(STORAGE.taste, state.taste);
+      invalidateMixes();
+    }
+  }
+
+  async function buildSyncDataset() {
+    const dev = state.sync.device || '';
+    const known = state.sync.known || {};
+    const items = [];
+    const push = (type, id, at, data) => {
+      if (!id) return;
+      const key = CMSync.itemKey(type, id);
+      const previous = known[key];
+      const base = Math.max(Number(at) || 0, previous ? previous.at : 0);
+      items.push({ type, id, at: base, dev, deleted: false, data });
+    };
+    state.collection.favorites.forEach((entry) => push('fav', entry.id, entry.addedAt, storable(entry)));
+    state.collection.playlists.forEach((playlist) =>
+      push('playlist', playlist.id, playlist.updatedAt || playlist.createdAt, {
+        name: playlist.name,
+        createdAt: playlist.createdAt,
+        folderId: playlist.folderId || '',
+        smart: playlist.smart || null,
+        preset: playlist.preset || '',
+        items: (playlist.items || []).map(storable),
+      })
+    );
+    (state.collection.folders || []).forEach((folder) =>
+      push('folder', folder.id, folder.createdAt, { name: folder.name, createdAt: folder.createdAt })
+    );
+    state.later.forEach((entry) => push('later', entry.id, entry.addedAt, storable(entry)));
+    const settings = {};
+    BACKUP_SETTINGS.forEach((key) => {
+      settings[key] = state.settings[key];
+    });
+    push('settings', 'main', 0, settings);
+    Object.entries(state.taste.tracks || {}).forEach(([key, row]) => push('taste', `track:${key}`, row.at, row));
+    Object.entries(state.taste.artists || {}).forEach(([key, row]) => push('taste', `artist:${key}`, row.at, row));
+    push('stats', dev, 0, stats);
+    push(
+      'history',
+      dev,
+      0,
+      history.slice(0, 200).map((row) => ({
+        entry: storable(row.entry),
+        plays: row.plays,
+        first: row.first,
+        last: row.last,
+      }))
+    );
+    const hashes = {};
+    for (const item of items) {
+      hashes[CMSync.itemKey(item.type, item.id)] = await CMSync.hashItem(item.data);
+    }
+    return { items, hashes };
+  }
+
+  async function runSync(reason = 'auto') {
+    if (!syncAvailable() || !window.CMSync || syncRunning) return null;
+    if (!state.sync.enabled) return null;
+    const status = await bridge.syncStatus().catch(() => null);
+    if (!status || !status.enabled || !status.hasSession) return null;
+    const secrets = await syncSecrets();
+    if (!secrets || !secrets.dataKey) return null;
+    const dataKey = CMSync.b64decode(secrets.dataKey);
+    if (!dataKey) return null;
+    state.sync.device = secrets.device || state.sync.device;
+    state.sync.account = secrets.account || state.sync.account;
+    if (!state.sync.device) return null;
+
+    syncRunning = (async () => {
+      let seq = state.sync.seq || 0;
+      const remote = [];
+      for (let guard = 0; guard < 20; guard += 1) {
+        const response = await bridge.syncRequest('pull', { data: { since: seq, limit: 500 } });
+        if (!response || !response.ok) {
+          if (response && response.data && response.data.error === 'unbekannt') syncServerSync = false;
+          throw new Error((response && response.data && response.data.error) || (response && response.error) || 'pull');
+        }
+        syncServerSync = response.serverSync !== false;
+        const data = response.data || {};
+        for (const record of Array.isArray(data.records) ? data.records : []) {
+          const opened = await CMSync.openRecord(record, dataKey);
+          if (opened) remote.push(opened);
+        }
+        seq = Number(data.seq) || seq;
+        if (!data.more) break;
+      }
+
+      const dataset = await buildSyncDataset();
+      const before = {};
+      Object.entries(state.sync.known || {}).forEach(([key, row]) => {
+        before[key] = row.hash;
+      });
+      const { changed, deleted } = CMSync.diff(before, dataset.hashes);
+      const now = Date.now();
+      const changedSet = new Set(changed);
+      dataset.items.forEach((item) => {
+        if (changedSet.has(CMSync.itemKey(item.type, item.id))) item.at = now;
+      });
+      const tombstones = deleted
+        .map((key) => {
+          const index = key.indexOf(':');
+          return index > 0 ? CMSync.tombstone(key.slice(0, index), key.slice(index + 1), now, state.sync.device) : null;
+        })
+        .filter(Boolean);
+      const merged = CMSync.mergeList(dataset.items.concat(tombstones), remote);
+      if (merged.apply.length) applySyncItems(merged.apply);
+
+      const touched = new Set(changed.concat(deleted));
+      const toPush = merged.upload.filter((item) => touched.has(CMSync.itemKey(item.type, item.id)));
+      let pushed = 0;
+      for (let start = 0; start < toPush.length; start += 50) {
+        const batch = [];
+        for (const item of toPush.slice(start, start + 50)) {
+          const record = await CMSync.buildRecord(item, dataKey);
+          if (record && !record.error) batch.push(record);
+        }
+        if (!batch.length) continue;
+        const response = await bridge.syncRequest('push', { data: { records: batch } });
+        if (!response || !response.ok) {
+          if (response && response.data && response.data.error === 'unbekannt') syncServerSync = false;
+          throw new Error((response && response.data && response.data.error) || (response && response.error) || 'push');
+        }
+        syncServerSync = response.serverSync !== false;
+        pushed += batch.length;
+        const rejected = (response.data && Array.isArray(response.data.rejected)) ? response.data.rejected : [];
+        if (rejected.length) throw new Error(`push: ${rejected[0].reason || 'abgelehnt'}`);
+      }
+
+      const after = await buildSyncDataset();
+      const known = {};
+      after.items.forEach((item) => {
+        const key = CMSync.itemKey(item.type, item.id);
+        known[key] = { hash: after.hashes[key], at: item.at || now };
+      });
+      state.sync.known = known;
+      state.sync.seq = seq;
+      state.sync.lastSyncAt = Date.now();
+      state.sync.lastError = '';
+      saveSyncState();
+      if (bridge.syncTouch) bridge.syncTouch().catch(() => {});
+      updateSyncStatusText();
+      if (state.view === 'settings' && settingsTab === 'system') renderSettings();
+      return { ok: true, applied: merged.apply.length, pushed, seq, reason };
+    })()
+      .catch((error) => {
+        state.sync.lastError = String((error && error.message) || error).slice(0, 200);
+        saveSyncState();
+        updateSyncStatusText();
+        if (state.view === 'settings' && settingsTab === 'system') renderSettings();
+        return { ok: false, error: state.sync.lastError };
+      })
+      .finally(() => {
+        syncRunning = null;
+      });
+    return syncRunning;
+  }
+
+  function scheduleSync(delay = 5000) {
+    if (!state.sync.enabled || !syncAvailable()) return;
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(() => {
+      syncTimer = null;
+      runSync('change');
+    }, Math.max(500, Number(delay) || 5000));
+  }
+
+  function importSyncLink(code) {
+    const value = window.CMSync ? CMSync.parseCode(code) : '';
+    if (!value) return;
+    askConfirm({
+      title: t('sync.joinTitle'),
+      text: t('sync.joinAsk'),
+      confirm: t('sync.joinConfirm'),
+    }).then((ok) => {
+      if (ok) joinSyncCode(value);
+    });
+  }
+
+  function renderSyncDevices() {
+    const host = $('#sync-devices');
+    if (!host) return;
+    const rows = syncSessions.filter((session) => !session.current);
+    host.innerHTML = rows.length
+      ? `<ul class="sync-device-list">${rows
+          .map(
+            (session) => `<li class="sync-device">
+              <span><strong>${esc(session.device || t('sync.deviceUnknown'))}</strong>
+              <small>${esc(
+                session.seen ? t('sync.lastActive', { when: new Date(session.seen).toLocaleDateString(CMI18n.locale() === 'en' ? 'en-GB' : 'de-DE') }) : ''
+              )}</small></span>
+              <button class="btn ghost small danger" data-sync-action="remove" data-sync-id="${esc(session.id)}">×</button>
+            </li>`
+          )
+          .join('')}</ul>`
+      : `<p class="muted small">${t('sync.noDevices')}</p>`;
+  }
+
+  function syncPanelHtml() {
+    if (!syncAvailable()) return '';
+    const info = syncStatusInfo;
+    const deviceCount = syncSessions.filter((session) => !session.current).length;
+    return `
+      <div class="panel" id="sync-panel">
+        <h3>${t('sync.title')}</h3>
+        <p>${t('sync.intro')}</p>
+        ${
+          info.available === false
+            ? `<p class="muted small">${t('sync.unavailable')}</p>`
+            : !state.sync.enabled
+              ? `<div class="row" style="flex-wrap:wrap;gap:8px">
+                   <button class="btn primary small" data-sync-action="enable">${t('sync.enable')}</button>
+                 </div>
+                 <div class="row" style="margin-top:10px;flex-wrap:wrap;gap:8px">
+                   <input id="sync-join-code" type="text" placeholder="${esc(t('sync.codePlaceholder'))}" spellcheck="false"
+                     autocomplete="off" style="flex:1 1 240px;min-width:0" />
+                   <button class="btn ghost small" data-sync-action="join">${t('sync.join')}</button>
+                 </div>
+                 ${state.sync.lastError ? `<p class="muted small">${t('sync.lastError', { error: esc(state.sync.lastError) })}</p>` : ''}
+                 <p class="muted small">${t('sync.enableHint')}</p>`
+              : `<p class="muted small" id="sync-status">${esc(syncStatusText())}</p>
+                 ${
+                   syncRecoveryCode
+                     ? `<div class="sync-recovery">
+                          <strong>${t('sync.recoveryTitle')}</strong>
+                          <code>${esc(CMSync.formatCode(syncRecoveryCode))}</code>
+                          <div class="row">
+                            <button class="btn ghost small" data-sync-action="copy-recovery">${t('sync.copy')}</button>
+                            <button class="link-btn" data-sync-action="hide-recovery">${t('sync.hide')}</button>
+                          </div>
+                          <p class="muted small">${t('sync.recoveryHint')}</p>
+                        </div>`
+                     : `<div class="row" style="flex-wrap:wrap;gap:8px">
+                          <button class="btn ghost small" data-sync-action="add-device">${t('sync.addDevice')}</button>
+                          <button class="btn ghost small" data-sync-action="renew">${t('sync.renewRecovery')}</button>
+                        </div>`
+                 }
+                 ${
+                   syncLink
+                     ? `<div class="sync-link">
+                          ${syncLink.qr ? `<img src="${esc(syncLink.qr)}" alt="${esc(t('sync.qrAlt'))}" width="150" height="150" style="border-radius:10px;background:white;padding:5px" />` : ''}
+                          <div>
+                            <strong>${t('sync.linkTitle')}</strong>
+                            <p class="small"><a href="${esc(syncLink.url)}">${esc(syncLink.url)}</a></p>
+                            <code class="sync-code">${esc(syncLink.formatted)}</code>
+                            <div class="row">
+                              <button class="btn ghost small" data-sync-action="copy-link">${t('sync.copyLink')}</button>
+                              <button class="btn ghost small" data-sync-action="copy-code">${t('sync.copyCode')}</button>
+                              <button class="link-btn" data-sync-action="hide-link">${t('sync.hide')}</button>
+                            </div>
+                            <p class="muted small">${t('sync.linkHint')}</p>
+                          </div>
+                        </div>`
+                     : ''
+                 }
+                 <div class="row" style="margin-top:10px;flex-wrap:wrap;gap:8px">
+                   <button class="btn ghost small" data-sync-action="sync">${t('sync.now')}</button>
+                   <button class="btn ghost small" data-sync-action="refresh">${t('sync.refresh')}</button>
+                   <button class="btn ghost small" data-sync-action="disable">${t('sync.disable')}</button>
+                   <button class="btn ghost small danger" data-sync-action="logout">${t('sync.logout')}</button>
+                 </div>
+                 <h4 class="party-head">${esc(t('sync.devicesTitle', { count: deviceCount }))}</h4>
+                 <div id="sync-devices"></div>
+                 <div class="row" style="margin-top:10px">
+                   <button class="link-btn danger" data-sync-action="wipe">${t('sync.wipe')}</button>
+                 </div>
+                 ${!syncServerSync ? `<p class="muted small">${t('sync.serverOld')}</p>` : ''}`
+        }
+        <p class="muted small">${t('sync.privacy')}</p>
       </div>`;
   }
 
@@ -10359,6 +11100,7 @@
       'Karaoke-Modus: Entfernt, was in beiden Kanälen gleich ist – meist den Gesang in der Mitte – und behält die Bässe. Stärke 0–100 % blendet weich zwischen Original und Karaoke. Einzuschalten in Einstellungen → Klang oder direkt im Vollbild-Songtext; bei praktisch mono aufgenommenen Titeln sagt eine kurze Meldung, dass es kaum klappt, und bei synchronem Songtext wird der Effekt „Karaoke“ vorgeschlagen.',
       'Party-Modus: Gäste im selben WLAN scannen einen QR-Code und wünschen sich Songs – ohne App, ohne Konto. Jede Party hat einen eigenen Schlüssel, der nur die Gästeseite öffnet (Jetzt-läuft, Suche, Wunsch, eigene Wünsche) und beim Beenden ungültig wird; Steuerung und Warteschlange bleiben beim Host. Du nimmst Wünsche einzeln oder automatisch an, optional nur stream-sichere Titel. Grenzen: 30 Gäste, 3 offene Wünsche je Gast, ein Wunsch alle 30 Sekunden, keine Duplikate. Standardmäßig aus, alles bleibt im lokalen Netz.',
       'ListenBrainz (optional): Schicke deinen Hörverlauf an die offene Last.fm-Alternative – Standard aus, der Token liegt verschlüsselt im Windows-Schlüsselspeicher. Gezählt wird nach der Hälfte des Titels (höchstens 4 Minuten), nie bei Radio, Podcasts oder 30-Sekunden-Vorschauen. Gesendet werden nur Titel, Artist, Album und Dauer; ohne Netz warten bis zu 500 Einträge im Puffer und werden mit Backoff nachgesendet. Zu finden unter Einstellungen → Verbindungen, „Trennen“ löscht den Token.',
+      'Geräte & Abgleich: PC, Handy und Web-App einmal per QR-Code oder 25-stelligem Code koppeln – danach sind Favoriten, Playlists, Ordner, „Später hören“, Einstellungen, Geschmack und Hörzeit überall gleich, auch Löschungen. Ende-zu-Ende verschlüsselt: Der Server sieht nur Prüfwerte und verschlüsselte Datensätze. Der Notfall-Code wird einmal gezeigt (gut aufheben – alle Geräte weg und kein Code = Daten weg), weitere Geräte kommen über QR/Link (10 Minuten) oder den Code; Geräteliste mit Entfernen, Notfall-Code erneuern, „Jetzt abgleichen“, abmelden und alles auf dem Server löschen. Standardmäßig aus, zu finden unter Einstellungen → System.',
     ],
     '2.11.0': [
       'Optionale Erfolge: 112 Meilensteine fürs Hören, Sammeln, Entdecken und Machen – vom ersten Titel über 5.000 Titel und 1.000 Stunden bis zu allen 27 Motion-Stilen und allen Extras. Jeder Erfolg gibt Punkte; alle 10 Punkte gibt es einen Schlüssel. Damit lassen sich ausschließlich **neue Profil-Abzeichen** freischalten (12 Stück, vom „Anfang“ bis „Marathon“) – alle bestehenden Funktionen, Themes, Hintergründe, Effekte und Extras bleiben unverändert frei nutzbar. Die Erfolge sind standardmäßig aktiv, lassen sich jederzeit abschalten, Fortschritt bleibt lokal und reist im Backup mit. Erreichte Erfolge erscheinen als große Einblendung mit kurzer Fanfare (Ton in der Ansicht abschaltbar). Zu finden unter Bibliothek → Erfolge und als Karte auf der Startseite.',
@@ -10725,6 +11467,7 @@
       'Karaoke mode: removes what both channels share – usually the voice in the middle – and keeps the bass. Strength 0–100 % crossfades smoothly between original and karaoke. Switch it in Settings → Sound or right in the fullscreen lyrics; on practically mono recordings a short note says it barely works, and with synced lyrics the “Karaoke” effect is suggested.',
       'Party mode: guests in the same Wi-Fi scan a QR code and request songs – no app, no account. Every party has its own key that only opens the guest page (now playing, search, wish, your wishes) and becomes invalid when the party ends; controls and queue stay with the host. You accept wishes one by one or automatically, optionally stream-safe titles only. Limits: 30 guests, 3 open wishes per guest, one wish every 30 seconds, no duplicates. Off by default, everything stays on the local network.',
       'ListenBrainz (optional): send your listening history to the open Last.fm alternative – off by default, the token is stored encrypted in the Windows credential store. Counts after half the title (at most 4 minutes), never for radio, podcasts or 30-second previews. Only title, artist, album and duration are sent; offline up to 500 listens wait in a buffer and are retried with backoff. Find it under Settings → Connections, “Disconnect” deletes the token.',
+      'Devices & sync: pair your PC, phone and web app once with a QR code or 25-character code – afterwards favorites, playlists, folders, “Listen later”, settings, taste and listening time are the same everywhere, including deletions. End-to-end encrypted: the server only sees hashes and encrypted records. The recovery code is shown once (keep it safe – all devices gone and no code = data gone); more devices join via QR/link (10 minutes) or the code; device list with remove, renew the recovery code, “Sync now”, sign out and delete everything on the server. Off by default, find it under Settings → System.',
     ],
     '2.11.0': [
       'Optional achievements: 112 milestones for listening, collecting, discovering and creating – from your first track and 5,000 tracks to 1,000 hours, all 27 motion styles and every extra. Every achievement gives points; every 10 points earn a key. Keys unlock **new profile badges only** (12 of them, from “The beginning” to “Marathon”) – every existing feature, theme, background, effect and extra stays freely usable and unchanged. Achievements are enabled by default, can be switched off at any time, progress stays local and travels with your backup. Reached achievements appear as a large overlay with a short fanfare (sound can be switched off in the view). Find them under Library → Achievements and as a card on the home page.',
@@ -11982,6 +12725,11 @@
   }
 
   function lyricLineHtml(line, index) {
+    // Word spans are only needed for the word-by-word effects. With "Keiner"
+    // (and the other simple effects) the line is plain text – exactly as typed
+    // in the LRC, including Japanese lines without spaces.
+    const effect = lyricsEffect();
+    if (effect === 'none') return esc((line && line.text) || '') || '♪';
     const words = lyricLineWords(index);
     if (!words.length) return esc((line && line.text) || '') || '♪';
     return words
@@ -14262,6 +15010,10 @@
     }
     if (link && link.action === 'group') {
       importGroupLink(link.code);
+      return;
+    }
+    if (link && link.action === 'sync') {
+      importSyncLink(link.code);
       return;
     }
     if (link && link.action === 'playlist') {
@@ -26164,6 +26916,7 @@
     refreshStartMenu();
     if (settingsTab === 'connections') refreshParty();
     if (settingsTab === 'connections') refreshListenbrainz();
+    if (settingsTab === 'system') refreshSync();
   }
 
   // Language lives in settings and takes effect on the next start; the button
@@ -26585,6 +27338,8 @@
 
         ${settingsTab === 'system' ? `
         ${languagePanel()}
+
+        ${syncPanelHtml()}
 
         <div class="panel">
           <h3>${t('settings.system.title')}</h3>
@@ -28299,6 +29054,66 @@ ${updatePanel()}
         return;
       }
 
+      const syncAction = event.target.closest('[data-sync-action]');
+      if (syncAction) {
+        const action = syncAction.dataset.syncAction;
+        if (action === 'enable') {
+          await enableSync();
+        } else if (action === 'join') {
+          const field = $('#sync-join-code');
+          await joinSyncCode(field ? field.value : '');
+        } else if (action === 'add-device') {
+          await addSyncDevice();
+        } else if (action === 'renew') {
+          const ok = await askConfirm({
+            title: t('sync.renewTitle'),
+            text: t('sync.renewText'),
+            confirm: t('sync.renewConfirm'),
+          });
+          if (ok) await renewSyncRecovery();
+        } else if (action === 'sync') {
+          await runSync('manual');
+        } else if (action === 'refresh') {
+          await refreshSync();
+          renderSettings();
+        } else if (action === 'disable') {
+          await disableSync();
+        } else if (action === 'logout') {
+          const ok = await askConfirm({
+            title: t('sync.logoutTitle'),
+            text: t('sync.logoutText'),
+            confirm: t('sync.logout'),
+            danger: true,
+          });
+          if (ok) await logoutSync();
+        } else if (action === 'wipe') {
+          await wipeSync();
+        } else if (action === 'remove') {
+          const id = syncAction.dataset.syncId;
+          if (id && bridge.syncRequest) {
+            await bridge.syncRequest('session/revoke', { data: { id } }).catch(() => null);
+            await refreshSyncSessions();
+            renderSettings();
+          }
+        } else if (action === 'copy-recovery') {
+          const copied = await bridge.copyText(CMSync.formatCode(syncRecoveryCode));
+          toast(copied ? t('sync.copied') : t('common.copyFailed'));
+        } else if (action === 'copy-link') {
+          const copied = await bridge.copyText(syncLink ? syncLink.url : '');
+          toast(copied ? t('sync.copied') : t('common.copyFailed'));
+        } else if (action === 'copy-code') {
+          const copied = await bridge.copyText(syncLink ? syncLink.formatted : '');
+          toast(copied ? t('sync.copied') : t('common.copyFailed'));
+        } else if (action === 'hide-recovery') {
+          syncRecoveryCode = '';
+          renderSettings();
+        } else if (action === 'hide-link') {
+          syncLink = null;
+          renderSettings();
+        }
+        return;
+      }
+
       const partyAction = event.target.closest('[data-party-action]');
       if (partyAction) {
         const action = partyAction.dataset.partyAction;
@@ -29570,6 +30385,18 @@ ${updatePanel()}
     wireWrapped();
     wirePodcasts();
     initFollow();
+    if (syncAvailable()) {
+      refreshSync().then(() => {
+        if (state.sync.enabled) scheduleSync(2500);
+      });
+      setInterval(() => {
+        if (state.sync.enabled && !document.hidden) runSync('timer');
+      }, 2 * 60 * 1000);
+      document.addEventListener('visibilitychange', () => {
+        if (document.hidden && state.sync.enabled) runSync('hide');
+        else if (!document.hidden) scheduleSync(1500);
+      });
+    }
     wireGlobal();
 
     // Visualizer: analyses the <audio> element, draws in the player bar
@@ -30179,6 +31006,129 @@ ${updatePanel()}
       return { pending: scrobblePending.length, sent: scrobbleSent };
     },
     listenbrainzPending: () => ({ pending: scrobblePending.length, sent: scrobbleSent }),
+    // Smoke only: device sync against a local fake server (main.js drives the
+    // second device in the same smoke).
+    syncSmokePrepare: async () => {
+      syncSmokeSaved = {
+        favorites: state.collection.favorites,
+        playlists: state.collection.playlists,
+        folders: state.collection.folders,
+        later: state.later,
+        theme: state.settings.theme,
+        sync: state.sync,
+      };
+      try {
+        await bridge.syncForget();
+      } catch {
+        /* nothing stored */
+      }
+      await refreshSyncStatus();
+      state.collection.favorites = [
+        {
+          id: 'deezer:smoke-del',
+          kind: 'preview',
+          source: 'deezer',
+          sourceLabel: 'Deezer',
+          title: 'Delete Me',
+          artist: 'Sync Band',
+        },
+      ];
+      state.collection.playlists = [];
+      state.collection.folders = [];
+      state.later = [];
+      state.settings.theme = 'nacht';
+      state.sync = { enabled: false, device: '', account: '', seq: 0, known: {}, lastSyncAt: 0, lastError: '' };
+      syncRecoveryCode = '';
+      syncLink = null;
+      syncSessions = [];
+      syncPeerStats = {};
+      syncServerSync = true;
+      persistCollection();
+      saveSettings();
+      saveSyncState();
+      return true;
+    },
+    syncSmokeStep: async (step) => {
+      if (step === 'enable') {
+        const result = await enableSync();
+        return {
+          enabled: Boolean(result && state.sync.enabled),
+          code: Boolean(syncRecoveryCode),
+          device: state.sync.device,
+          error: syncLastError,
+          status: syncStatusInfo,
+        };
+      }
+      if (step === 'link') {
+        const result = await addSyncDevice();
+        return result ? { code: result.code, url: result.url, qr: Boolean(result.qr) } : null;
+      }
+      if (step === 'sync') {
+        const result = await runSync('smoke');
+        return {
+          ok: Boolean(result && result.ok),
+          favorites: state.collection.favorites.map((entry) => entry.id),
+          playlists: state.collection.playlists.map((playlist) => playlist.name),
+          theme: state.settings.theme,
+          error: state.sync.lastError,
+        };
+      }
+      if (step === 'change') {
+        if (!state.collection.favorites.some((entry) => entry.id === 'deezer:smoke-a2')) {
+          state.collection.favorites.push({
+            id: 'deezer:smoke-a2',
+            kind: 'preview',
+            source: 'deezer',
+            sourceLabel: 'Deezer',
+            title: 'Sync Song A2',
+            artist: 'Sync Band',
+          });
+          onCollectionChanged({ favorites: true });
+        }
+        const result = await runSync('smoke-change');
+        return { ok: Boolean(result && result.ok) };
+      }
+      if (step === 'badJoin') {
+        const wrong = window.CMSync.codeFrom(crypto.getRandomValues(new Uint8Array(16)));
+        const result = await joinSyncCode(wrong);
+        return Boolean(result);
+      }
+      if (step === 'revoke') {
+        await refreshSyncSessions();
+        const target = syncSessions.find((session) => session.device === 'devSmokeB1');
+        if (!target) return false;
+        const result = await bridge.syncRequest('session/revoke', { data: { id: target.id } });
+        return Boolean(result && result.ok);
+      }
+      if (step === 'cleanup') {
+        try {
+          await bridge.syncDisable();
+          await bridge.syncForget();
+        } catch {
+          /* already gone */
+        }
+        if (syncSmokeSaved) {
+          state.collection.favorites = syncSmokeSaved.favorites;
+          state.collection.playlists = syncSmokeSaved.playlists;
+          state.collection.folders = syncSmokeSaved.folders;
+          state.later = syncSmokeSaved.later;
+          state.settings.theme = syncSmokeSaved.theme;
+          state.sync = syncSmokeSaved.sync;
+          syncSmokeSaved = null;
+          persistCollection();
+          saveSettings();
+          saveSyncState();
+          onCollectionChanged({ favorites: true });
+        }
+        syncRecoveryCode = '';
+        syncLink = null;
+        syncSessions = [];
+        syncPeerStats = {};
+        syncStatusInfo = Object.assign({}, syncStatusInfo, { enabled: false, hasSession: false, account: '', device: '' });
+        return true;
+      }
+      return false;
+    },
     // Smoke only: put a radio entry in the player and wait for its ICY title.
     radioMetaDemo: async (url, name = 'Smoke Radio') => {
       const previousQueue = state.queue;

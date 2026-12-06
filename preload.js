@@ -80,6 +80,14 @@ contextBridge.exposeInMainWorld('cm', {
   partySet: (patch) => ipcRenderer.invoke('party-set', patch),
   partyResolve: (input) => ipcRenderer.invoke('party-resolve', input),
   listenbrainz: (action, data) => ipcRenderer.invoke('listenbrainz', action, data),
+  syncStatus: () => ipcRenderer.invoke('sync-status'),
+  syncSecrets: () => ipcRenderer.invoke('sync-secrets'),
+  syncRequest: (action, input) => ipcRenderer.invoke('sync-request', action, input),
+  syncAdopt: (input) => ipcRenderer.invoke('sync-adopt', input),
+  syncDisable: () => ipcRenderer.invoke('sync-disable'),
+  syncTouch: () => ipcRenderer.invoke('sync-touch'),
+  syncForget: () => ipcRenderer.invoke('sync-forget'),
+  syncQr: (text) => ipcRenderer.invoke('sync-qr', text),
   onPartyState: (listener) => {
     const wrapped = (_event, state) => listener(state);
     ipcRenderer.on('party-state', wrapped);

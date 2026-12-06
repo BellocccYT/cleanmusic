@@ -80,6 +80,7 @@
     radioLog: 'object',
     alarm: 'object',
     ambient: 'object',
+    sync: 'object',
   };
 
   // Human-readable names for messages in the UI.
@@ -108,6 +109,7 @@
     radioLog: 'Radio-Verlauf',
     alarm: 'Musik-Wecker',
     ambient: 'Hintergrund-Geräusche',
+    sync: 'Geräte & Abgleich',
   };
 
   /**

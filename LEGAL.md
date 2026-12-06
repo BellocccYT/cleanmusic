@@ -249,6 +249,25 @@ Quellen-Plugin – in CleanMusic.
 - Ohne Netz warten bis zu 500 Einträge im Arbeitsspeicher und werden mit Backoff nachgesendet;
   ein Neustart verwirft ungesendete Einträge. Du kannst die Funktion jederzeit ausschalten.
 
+## Geräte & Abgleich (ab 2.12)
+
+- **Standardmäßig aus.** Beim Einschalten legt CleanMusic eine anonyme Abgleich-Gruppe an – kein Name,
+  keine E-Mail, kein Passwort. Die Kopplung weiterer Geräte läuft über einen 25-stelligen Code
+  (QR/Link), der nur 10 Minuten gilt und einmal nutzbar ist; der Server speichert davon nur einen
+  Prüfwert (SHA-256).
+- **Ende-zu-Ende verschlüsselt:** Der Server bekommt ausschließlich verschlüsselte Datensätze
+  (AES-256-GCM) mit Zeitstempel und Größe, dazu die Gerätenamen der gekoppelten Geräte und einen
+  IP-Präfix-Hash für Rate-Limits (24 h). Inhalte sieht er nie im Klartext; Sitzungstoken und
+  Datenschlüssel liegen auf dem Desktop verschlüsselt im Betriebssystem-Schlüsselspeicher
+  (`safeStorage`), ohne sicheren Speicher bleibt der Abgleich aus.
+- **Notfall-Code:** Wird beim Einschalten einmal gezeigt und ist der einzige Weg zurück, wenn alle
+  Geräte verloren sind. Er kann auf einem gekoppelten Gerät neu erzeugt werden (der alte verfällt).
+  Ohne Code sind die Daten auf dem Server nicht mehr lesbar.
+- Abgeglichen werden Favoriten, Playlists, Ordner, „Später hören“, Einstellungen, Geschmack und die
+  Hörzeit je Gerät; Löschungen reisen als Grabsteine mit. „Alles auf dem Server löschen“ entfernt
+  Gruppe, Datensätze und Geräte sofort; lokale Daten bleiben. Du kannst den Abgleich jederzeit
+  ausschalten oder abmelden.
+
 ## Android-App (APK, ab mobile-1.1.0)
 
 - Vertrieb ausschließlich als APK über die GitHub-Releases, ohne Play Store und ohne Amazon

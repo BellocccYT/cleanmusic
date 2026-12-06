@@ -337,6 +337,7 @@ Web-App (2.6.0, `web/`): Dieselbe Oberfläche aus `renderer/` läuft im Browser 
 - `main.js` – Hauptprozess: Fenster, IPC, Widevine, Katalog/Charts/Radio, Vorschläge, Cutter-Quellen (Deezer-Playlisten, Openverse), Plugin-Lader, Discord-Steuerung, Smoke-Test.
 - `discord-rpc.js` – Discord Rich Presence über die lokale IPC-Pipe.
 - `social-main.js` – Social Weg B im Hauptprozess: Schlüssel (`safeStorage`), Signatur, eine erlaubte Adresse, IPC `social-*`, Fake-Server für den Smoke. `lib/social-names.js` und `lib/social-protocol.js` teilt es mit dem Worker in `server/social/` (eigenes Projekt, nicht im Build).
+- `sync-main.js` – Geräte & Abgleich im Hauptprozess (Phase 3): Sitzungstoken + Datenschlüssel per `safeStorage` in `<userData>/sync.json`, IPC `sync-status/secrets/request/adopt/disable/touch/forget/qr`, nur die Endpunkte aus `lib/sync-protocol.js`, PoW fürs Einschalten, `redirect: 'error'`.
 - `lib/plugin-manifest.js` – Plugin-API v3: Manifest-Kopf lesen (ohne Ausführen), Berechtigungen normalisieren, beschreiben und prüfen; Test `test/plugin-manifest.test.js`.
 - `lib/main-i18n.js` – Sprache des Hauptprozesses (104 Schlüssel, `t`/`setLanguage`/`language`): Systemdialoge, Tray, Taskleiste, Benachrichtigungen, Update- und Importfehler; Sprache aus `cleanmusic-config.json` bzw. IPC `language-set`; Test `test/main-i18n.test.js`.
 - `preload.js` – Bridge `window.cm`.
@@ -776,3 +777,28 @@ Die Formatregeln sind mit `lib/sync-protocol.js` abgeglichen (`LIMITS.recordChar
 `cleanRecord` akzeptiert die gebauten Datensätze). `renderer/index.html` lädt `core/sync.js`,
 `mobile/scripts/build-web.js` prüft die Datei. Keine Speicher-Schlüssel, kein IPCs, kein Deploy – Phase 3
 (Desktop-UI) folgt.
+
+Geräte-Sync Phase 3 – Desktop (06.12.2026, Plan `docs/PLAN-SYNC.md`): `sync-main.js` (`createSync`):
+Token und 32-Byte-Datenschlüssel liegen verschlüsselt in `<userData>/sync.json` (`safeStorage`; ohne sicheren
+Speicher bleibt der Abgleich aus), `sync-request` erlaubt nur die Endpunkte aus `lib/sync-protocol.js`, hängt
+den Bearer-Token an, prüft Antwortgrößen, löst den Proof-of-Work für `create` (`sync:<recoveryAuth>`) und
+entfernt das Sitzungstoken aus der Antwort; `sync-adopt` speichert den im Renderer entpackten Datenschlüssel,
+`sync-qr` erzeugt QR-Daten für Kopplungslinks; Serveradresse = eingetragene Social-Adresse
+(`config.server`) oder `DEFAULT_SERVER`, `redirect: 'error'`, 20 s. `preload.js` `syncStatus/Secrets/Request/
+Adopt/Disable/Touch/Forget/Qr`. `renderer/app.js` Abschnitt „Device sync“: `state.sync` (nur Buchhaltung:
+`device`, `account`, `seq`, `known`-Hashes, `lastSyncAt`; persistiert in `cleanmusic.sync.v1`, `SHAPES`
+ergänzt), `buildSyncDataset` (Favoriten, Playlists, Ordner, Später hören, `BACKUP_SETTINGS`, Geschmack je
+Schlüssel, Hörzeit + Verlauf je Gerät), `diff`/`mergeList` aus `renderer/core/sync.js`, `applySyncItems`
+(Ordner zuerst, Playlists mit gültigen Einträgen, Einstellungen, Geschmack, fremde Hörzeit in den Speicher),
+Push in 50er-Blöcken, Grabsteine für lokal Gelöschtes, `scheduleSync` (5 s nach Änderungen aus
+`onCollectionChanged`/`saveSettings`), 2-Minuten-Takt und beim Verstecken, `refreshSync` beim Öffnen. Panel in
+Einstellungen → **System**: Einschalten (zeigt den Notfall-Code einmal), Gerät hinzufügen (QR + Link + Code,
+10 Minuten), Code eingeben, Geräteliste mit Entfernen, Notfall-Code erneuern, „Jetzt abgleichen“, ausschalten,
+abmelden, alles löschen (Rückfrage), weicher Hinweis „Dieser Server kennt den Abgleich noch nicht“ bei 404.
+Deep Link `cleanmusic://sync?c=K1-…` in `parseDeepLink` (nur Format) → Rückfrage → `importSyncLink`. i18n
+`sync.*` beidsprachig. Smoke `SMOKE_SYNC` (`createFakeSync` in `main.js`: Status/PoW 8, create, link,
+link/redeem, sessions, revoke, recovery, logout, delete, pull/push mit `cleanRecord`/`isNewer`): Gerät A
+schaltet ein, erzeugt eine Kopplung, Gerät B (im Smoke direkt über `renderer/core/sync.js`) löst sie ein und
+schiebt Favorit, Playlist, Einstellung und einen Grabstein; A zieht/merged (Theme `aurora`, Favorit weg, neuer
+Favorit + Playlist da), A-Änderung landet bei B, falscher Code schlägt fehl, B wird entfernt (danach 401), Deep
+Link geparst. Kein Deploy.

@@ -226,6 +226,25 @@ const codeFor = (fill) => protocol.codeFrom(new Uint8Array(16).fill(fill));
     assert.equal(sum.months['2026-12'].tracks.t699.s, 699, 'biggest kept');
   });
 
+  await check('codes match lib/sync-protocol (create, parse, format, links)', () => {
+    const bytes = new Uint8Array(16);
+    for (let index = 0; index < bytes.length; index += 1) bytes[index] = (index * 37 + 11) % 256;
+    const code = S.codeFrom(bytes);
+    assert.equal(code, protocol.codeFrom(bytes));
+    assert.equal(code.length, 25);
+    assert.equal(S.parseCode(protocol.formatCode(code).toLowerCase()), code);
+    assert.equal(S.formatCode(code), protocol.formatCode(code));
+    assert.equal(S.linkUrl(code), protocol.linkUrl(code));
+    assert.equal(S.deepLink(code), protocol.deepLink(code));
+    assert.equal(S.linkFromText(`Schau: ${protocol.linkUrl(code)} danke`), code);
+    assert.equal(S.linkFromText('K1-<script>'), '');
+    assert.equal(S.codeFrom(new Uint8Array(8)), '');
+    assert.equal(S.validKey(S.b64encode(S.newDataKey())), true);
+    assert.equal(S.validKey('kurz'), false);
+    assert.equal(S.validDeviceId(S.newDeviceId()), true);
+    assert.equal(S.validDeviceId('ab'), false);
+  });
+
   console.log(`${checks} passed, 0 failed`);
 })().catch((error) => {
   console.error(error);

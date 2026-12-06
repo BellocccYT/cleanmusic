@@ -391,10 +391,80 @@
     return out;
   }
 
+  /* --- Codes (same rules as lib/sync-protocol.js) -------------------- */
+
+  const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+  const CODE_LENGTH = 25;
+  const LINK_PREFIX = 'K1-';
+  const LINK_PAGE = 'https://bellocccyt.github.io/cleanmusic/k/';
+
+  function codeFrom(bytes) {
+    const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+    if (data.length < 16) return '';
+    let out = '';
+    let bits = 0;
+    let value = 0;
+    for (let index = 0; index < data.length && out.length < CODE_LENGTH; index += 1) {
+      value = (value << 8) | data[index];
+      bits += 8;
+      while (bits >= 5 && out.length < CODE_LENGTH) {
+        out += CROCKFORD[(value >>> (bits - 5)) & 31];
+        bits -= 5;
+      }
+      value &= (1 << bits) - 1;
+    }
+    return out;
+  }
+
+  function parseCode(text) {
+    const value = String(text == null ? '' : text)
+      .toUpperCase()
+      .replace(/[\s-]+/g, '')
+      .replace(/O/g, '0')
+      .replace(/[IL]/g, '1')
+      .replace(/U/g, 'V');
+    if (value.length !== CODE_LENGTH) return '';
+    for (const char of value) if (!CROCKFORD.includes(char)) return '';
+    return value;
+  }
+
+  function formatCode(code) {
+    const value = parseCode(code);
+    return value ? value.match(/.{5}/g).join('-') : '';
+  }
+
+  function linkFromText(text) {
+    const value = String(text == null ? '' : text);
+    const found = value.match(/(?:^|[^0-9A-Za-z])K1-([0-9A-Za-z]{25})(?![0-9A-Za-z])/i);
+    if (found) return parseCode(found[1]);
+    return parseCode(value.trim());
+  }
+
+  function linkUrl(code) {
+    const value = parseCode(code);
+    return value ? `${LINK_PAGE}#${LINK_PREFIX}${value}` : '';
+  }
+
+  function deepLink(code) {
+    const value = parseCode(code);
+    return value ? `cleanmusic://sync?c=${LINK_PREFIX}${value}` : '';
+  }
+
+  function validKey(text) {
+    return typeof text === 'string' && text.length === 43 && /^[A-Za-z0-9_-]+$/.test(text);
+  }
+
+  function validDeviceId(text) {
+    return typeof text === 'string' && /^[A-Za-z0-9_-]{4,24}$/.test(text);
+  }
+
   const api = {
     SIZE,
     INFO,
     LIMITS,
+    CODE_LENGTH,
+    LINK_PREFIX,
+    LINK_PAGE,
     b64encode,
     b64decode,
     hkdf,
@@ -421,6 +491,14 @@
     hashItem,
     diff,
     sumStats,
+    codeFrom,
+    parseCode,
+    formatCode,
+    linkFromText,
+    linkUrl,
+    deepLink,
+    validKey,
+    validDeviceId,
   };
 
   if (typeof window !== 'undefined') window.CMSync = api;

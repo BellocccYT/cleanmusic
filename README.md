@@ -809,6 +809,18 @@ ihre eigenen Optionen; die Tab-Leiste bleibt beim Scrollen oben stehen.
   Wünsche automatisch angenommen; „Nur stream-sichere Titel“ nutzt den bestehenden Filter.
   Standardmäßig **aus**, alles bleibt im lokalen Netz.
 
+- **Geräte & Abgleich** (*Einstellungen → System → Geräte & Abgleich*, ab 2.12): PC, Handy und
+  Web-App einmal per Code koppeln, danach gleichen sich **Favoriten, Playlists, Ordner, „Später
+  hören“, Einstellungen, Geschmack und Hörzeit** ab – auch Löschen. **Ende-zu-Ende verschlüsselt**:
+  Der Server sieht nur Prüfwerte (Hashes) der Codes, verschlüsselte Datensätze mit Zeitstempel/Größe
+  und Gerätenamen. „Einschalten“ zeigt **einmal** einen **Notfall-Code** (gut aufheben – alle Geräte
+  weg und kein Code = Daten weg); weitere Geräte kommen über **QR-Code/Link** (10 Minuten, einmalig)
+  oder den abgetippten Code. Geräteliste mit Entfernen, Notfall-Code erneuern, „Jetzt abgleichen“,
+  Abgleich ausschalten, abmelden und „Alles auf dem Server löschen“ (Rückfrage). Abgeglichen wird beim
+  Start, 5 Sekunden nach Änderungen gebündelt, beim Verstecken und sonst alle 2 Minuten; ohne Netz
+  bleiben Änderungen vorgemerkt. Standardmäßig **aus**; ohne sicheren Schlüsselspeicher bleibt der
+  Abgleich aus. Kennt der Server den Abgleich noch nicht, blendet die App ihn weich aus mit Hinweis.
+
 - **ListenBrainz** (optional, *Einstellungen → Verbindungen*): Schickt den Hörverlauf an die
   offene Last.fm-Alternative. **Standardmäßig aus**; der Token liegt verschlüsselt im
   Windows-Schlüsselspeicher (ohne sicheren Speicher bleibt die Funktion aus). „Prüfen“ zeigt

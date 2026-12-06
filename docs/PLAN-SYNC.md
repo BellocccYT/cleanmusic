@@ -182,8 +182,14 @@ Fehlercodes: 401 `sitzung`/`code`, 409 `code-vergeben`, 410 `abgelaufen`, 429 `z
    Gleichstand, `apply`/`upload`), Grabsteine mit 90 Tagen, Hörzeit-Summe über Geräte (Monate/Wochen, Deckel
    600 Titel). Die Formatregeln sind gegen `lib/sync-protocol.js` abgesichert (Paritätstest für `isNewer`,
    `LIMITS.recordChars` und `cleanRecord`). Keine UI, kein Netzwerk, kein Deploy.
-3. **Desktop:** IPC, Panel „Geräte & Abgleich“ mit QR-Code, Deep Link, Abgleich-Ablauf, `SMOKE_SYNC`
-   gegen einen Fake-Server (zwei Profile koppeln und gleichen Favorit, Playlist, Löschen und
-   Einstellung ab).
+3. ✅ **Desktop** (06.12.2026): `sync-main.js` (Sitzungstoken + Datenschlüssel per `safeStorage`, nur die
+   Endpunktliste aus `lib/sync-protocol.js`, PoW für „Einschalten“, QR über `qrcode`, Smoke-Basis für einen
+   lokalen Fake), IPC `sync-status/secrets/request/adopt/disable/touch/forget/qr`, Deep Link
+   `cleanmusic://sync?c=K1-…`, Panel „Geräte & Abgleich“ (Einschalten mit Notfall-Code, Gerät hinzufügen per
+   QR + Code, Code eingeben, Geräteliste mit Entfernen, Notfall-Code erneuern, Abgleich jetzt, ausschalten,
+   abmelden, alles löschen, weicher Hinweis bei Servern ohne Sync), Ablauf in `renderer/app.js` (Sammeln,
+   Diff über Hashes, Pull/Merge/Push, Grabsteine, 5-s-Bündelung, 2-Minuten-Takt, beim Verstecken) und
+   `SMOKE_SYNC` gegen einen lokalen Fake-Worker (zwei Geräte koppeln, Favorit/Playlist/Einstellung/Löschen,
+   falscher Code, Gerät entfernen).
 4. **Android + Web:** Brücken, Intent-Filter, Link-Seite `site/k/`, `smoke:mobile`-Prüfung.
 5. **Live:** Worker deployen (Cloudflare-Anmeldung durch den Betreiber), Datenschutzseite, Release.

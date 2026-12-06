@@ -59,6 +59,7 @@
     radioLog: 'cleanmusic.radiolog.v1', // { stations: [{ key, name, at, entries }] } – "Gerade im Radio gelaufen", see core/radiolog.js
     alarm: 'cleanmusic.alarm.v1', // { enabled, time, days, target, snooze, fade, keepAwake, nextAt … } – see core/alarm.js
     ambient: 'cleanmusic.ambient.v1', // { on, master, levels } – background sounds, see core/ambient.js
+    sync: 'cleanmusic.sync.v1', // { enabled, device, account, seq, known, lastSyncAt, peerStats } – device sync bookkeeping
   };
 
   window.CMPersist = {

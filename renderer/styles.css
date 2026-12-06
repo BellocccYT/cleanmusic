@@ -6519,6 +6519,7 @@ html.bg-hidden .fs-glow { animation-play-state: paused !important; }
   font-size: 20px;
   font-weight: 600;
   color: rgba(255, 255, 255, 0.42);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.55);
   transition: color 0.25s ease, transform 0.25s ease;
   transform-origin: left center;
 }
@@ -11137,4 +11138,76 @@ html.doc-hidden .cos-avatar::before {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* ------------------------------------------------------------------ *
+ * 2.12: devices & sync panel
+ * ------------------------------------------------------------------ */
+.sync-recovery {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+
+.sync-recovery code {
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 17px;
+  letter-spacing: 0.08em;
+  user-select: all;
+}
+
+.sync-link {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  align-items: flex-start;
+  margin-top: 10px;
+}
+
+.sync-code {
+  display: inline-block;
+  margin: 4px 0;
+  font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  user-select: all;
+}
+
+.sync-device-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.sync-device {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 1px solid var(--border-soft);
+  border-radius: 10px;
+  background: var(--panel-2);
+}
+
+.sync-device span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.sync-device strong {
+  font-size: 13px;
+}
+
+.sync-device small {
+  color: var(--muted);
+  font-size: 11px;
 }

@@ -38,6 +38,10 @@ const stageScene = require('./lib/stage-scene');
 const mainI18n = require('./lib/main-i18n');
 // ICY metadata of internet radio ("what is playing right now").
 const CMIcy = require('./lib/icy');
+// Proof-of-work helpers for the sync smoke (same rules as Social).
+const socialProto = require('./lib/social-protocol');
+// Shared sync record/format rules (fake worker in the smoke, Phase 3).
+const syncProto = require('./lib/sync-protocol');
 // Albums & soundtracks in the search – pure logic shared with the renderer.
 const CMAlbums = require('./renderer/core/albums');
 // Free audio for the cutter mode (2.8): licence check and item shape for all sources.
@@ -51,6 +55,8 @@ const CMNames = require('./lib/social-names');
 const mt = mainI18n.t;
 const QRCode = require('qrcode');
 const { createSocial, createFakeServer } = require('./social-main');
+// Geräte koppeln & Abgleich (2.12): token/data key in the OS keystore (Phase 3).
+const { createSync } = require('./sync-main');
 
 // A packaged app (or a background smoke run) may outlive the console/pipe it
 // writes to. console.log then throws EPIPE inside Node's stream write and the
@@ -4818,6 +4824,12 @@ function createMainWindow() {
           console.log('SMOKE_LISTENBRAINZ:', JSON.stringify(await smokeListenBrainz()));
         } catch (error) {
           console.error('SMOKE_LISTENBRAINZ_FAIL:', error.message);
+        }
+
+        try {
+          console.log('SMOKE_SYNC:', JSON.stringify(await smokeSync()));
+        } catch (error) {
+          console.error('SMOKE_SYNC_FAIL:', error.message);
         }
 
         try {
@@ -10203,6 +10215,334 @@ async function smokeListenBrainz() {
   }
 }
 
+// Device sync (2.12, Phase 3): a local fake worker (accounts, links, sessions,
+// records) for SMOKE_SYNC – same formats as lib/sync-protocol.js.
+function createFakeSync() {
+  const POW = 8;
+  const accounts = new Map(); // recoveryHash -> account
+  const byToken = new Map();
+  const state = { accounts, records: 0, pushes: 0, log: [] };
+  let counter = 0;
+  const hash = (text) => crypto.createHash('sha256').update(String(text)).digest('base64url');
+  const reply = (response, status, data) => {
+    const body = JSON.stringify(data);
+    response.writeHead(status, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) });
+    response.end(body);
+  };
+  const auth = (request) => {
+    const match = /^Bearer (.+)$/.exec(String(request.headers.authorization || ''));
+    return match ? byToken.get(match[1]) : null;
+  };
+  const issue = (account, device) => {
+    const token = crypto.randomBytes(24).toString('base64url');
+    const id = `s${++counter}`;
+    account.sessions.set(token, { id, device: String(device || 'Gerät'), created: Date.now(), seen: Date.now() });
+    byToken.set(token, account);
+    return { token, id };
+  };
+  const server = http.createServer((request, response) => {
+    const chunks = [];
+    request.on('data', (chunk) => chunks.push(chunk));
+    request.on('end', () => {
+      try {
+        handle();
+      } catch (error) {
+        state.log.push(`ERR ${error.message}`);
+        try {
+          reply(response, 500, { error: 'fake', message: String(error.message || error) });
+        } catch {
+          /* response already gone */
+        }
+      }
+    });
+    function handle() {
+      let body = {};
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+      } catch {
+        body = {};
+      }
+      const url = new URL(request.url, 'http://local');
+      const account = auth(request);
+      state.log.push(`${request.method} ${url.pathname}`);
+      if (request.method === 'GET' && url.pathname === '/v1/status') {
+        return reply(response, 200, { ok: true, version: 1, pow: POW, sync: true, enabled: true });
+      }
+      if (request.method === 'POST' && url.pathname === '/v1/sync/create') {
+        if (!syncProto.validKey(body.recoveryAuth) || !syncProto.validWrapped(body.recoveryWrapped) || !syncProto.validDeviceId(body.device)) {
+          return reply(response, 400, { error: 'form' });
+        }
+        const pow = body.pow || {};
+        const digest = crypto.createHash('sha256').update(socialProto.powInput(`sync:${body.recoveryAuth}`, pow.day, pow.counter)).digest();
+        if (!socialProto.powDayOk(pow.day, Date.now()) || socialProto.leadingZeroBits(digest) < POW) {
+          return reply(response, 400, { error: 'pow' });
+        }
+        const recHash = hash(body.recoveryAuth);
+        if (accounts.has(recHash)) return reply(response, 409, { error: 'code-vergeben' });
+        const created = {
+          id: `g${++counter}`,
+          recHash,
+          recoveryWrapped: body.recoveryWrapped,
+          links: new Map(),
+          sessions: new Map(),
+          records: new Map(),
+          seq: 0,
+        };
+        accounts.set(recHash, created);
+        const session = issue(created, body.device);
+        return reply(response, 201, { token: session.token, session: { id: session.id, device: body.device }, account: created.id });
+      }
+      if (request.method === 'POST' && url.pathname === '/v1/sync/link') {
+        if (!account) return reply(response, 401, { error: 'sitzung' });
+        if (!syncProto.validKey(body.linkAuth) || !syncProto.validWrapped(body.wrapped)) return reply(response, 400, { error: 'form' });
+        const expires = Date.now() + syncProto.LIMITS.linkTtlMs;
+        account.links.set(hash(body.linkAuth), { wrapped: body.wrapped, expires, used: false });
+        return reply(response, 201, { expires });
+      }
+      if (request.method === 'POST' && url.pathname === '/v1/sync/link/redeem') {
+        if (!syncProto.validKey(body.linkAuth) || !syncProto.validDeviceId(body.device)) return reply(response, 400, { error: 'form' });
+        const linkHash = hash(body.linkAuth);
+        let found = null;
+        accounts.forEach((row) => {
+          if (row.links.has(linkHash)) found = row;
+        });
+        if (!found) return reply(response, 401, { error: 'code' });
+        const link = found.links.get(linkHash);
+        if (link.used) return reply(response, 410, { error: 'abgelaufen' });
+        if (Date.now() > link.expires) return reply(response, 410, { error: 'abgelaufen' });
+        link.used = true;
+        const session = issue(found, body.device);
+        return reply(response, 200, { token: session.token, session: { id: session.id, device: body.device }, account: found.id, wrapped: link.wrapped });
+      }
+      if (request.method === 'POST' && url.pathname === '/v1/sync/link/cancel') {
+        if (!account) return reply(response, 401, { error: 'sitzung' });
+        account.links.clear();
+        return reply(response, 200, { ok: true });
+      }
+      if (request.method === 'POST' && url.pathname === '/v1/sync/recovery') {
+        if (!account) return reply(response, 401, { error: 'sitzung' });
+        if (!syncProto.validKey(body.recoveryAuth) || !syncProto.validWrapped(body.recoveryWrapped)) return reply(response, 400, { error: 'form' });
+        const next = hash(body.recoveryAuth);
+        if (accounts.has(next) && accounts.get(next) !== account) return reply(response, 409, { error: 'code-vergeben' });
+        accounts.delete(account.recHash);
+        account.recHash = next;
+        account.recoveryWrapped = body.recoveryWrapped;
+        accounts.set(next, account);
+        return reply(response, 200, { ok: true });
+      }
+      if (request.method === 'POST' && url.pathname === '/v1/sync/logout') {
+        if (!account) return reply(response, 401, { error: 'sitzung' });
+        const match = /^Bearer (.+)$/.exec(String(request.headers.authorization || ''));
+        account.sessions.delete(match ? match[1] : '');
+        return reply(response, 200, { ok: true });
+      }
+      if (request.method === 'GET' && url.pathname === '/v1/sync/sessions') {
+        if (!account) return reply(response, 401, { error: 'sitzung' });
+        const current = String(request.headers.authorization || '').replace(/^Bearer /, '');
+        const sessions = Array.from(account.sessions.entries()).map(([token, row]) => ({
+          id: row.id,
+          device: row.device,
+          created: row.created,
+          seen: row.seen,
+          current: token === current,
+        }));
+        return reply(response, 200, { account: account.id, sessions });
+      }
+      if (request.method === 'POST' && url.pathname === '/v1/sync/session/revoke') {
+        if (!account) return reply(response, 401, { error: 'sitzung' });
+        const wanted = String(body.id || '');
+        Array.from(account.sessions.entries()).forEach(([token, row]) => {
+          if (row.id === wanted) {
+            account.sessions.delete(token);
+            byToken.delete(token);
+          }
+        });
+        return reply(response, 200, { ok: true });
+      }
+      if (request.method === 'POST' && url.pathname === '/v1/sync/delete') {
+        if (!account) return reply(response, 401, { error: 'sitzung' });
+        if (body.confirm !== 'loeschen') return reply(response, 400, { error: 'bestaetigung' });
+        accounts.delete(account.recHash);
+        Array.from(account.sessions.keys()).forEach((token) => byToken.delete(token));
+        return reply(response, 200, { ok: true });
+      }
+      if (request.method === 'GET' && url.pathname === '/v1/sync/pull') {
+        if (!account) return reply(response, 401, { error: 'sitzung' });
+        const since = Math.max(0, Number(url.searchParams.get('since')) || 0);
+        const limit = Math.min(500, Math.max(1, Number(url.searchParams.get('limit')) || 500));
+        const rows = Array.from(account.records.values())
+          .filter((row) => row.seq > since)
+          .sort((a, b) => a.seq - b.seq);
+        const slice = rows.slice(0, limit);
+        state.records = account.records.size;
+        return reply(response, 200, {
+          records: slice,
+          seq: account.seq,
+          more: rows.length > slice.length,
+          reset: false,
+          count: slice.length,
+          bytes: 0,
+          limits: { recordChars: syncProto.LIMITS.recordChars, accountRecords: syncProto.LIMITS.accountRecords },
+        });
+      }
+      if (request.method === 'POST' && url.pathname === '/v1/sync/push') {
+        if (!account) return reply(response, 401, { error: 'sitzung' });
+        state.pushes += 1;
+        const accepted = [];
+        const rejected = [];
+        (Array.isArray(body.records) ? body.records : []).slice(0, syncProto.LIMITS.pushRecords).forEach((record) => {
+          const clean = syncProto.cleanRecord(record, Date.now());
+          if (clean.error) {
+            rejected.push({ k: record && record.k, reason: clean.error });
+            return;
+          }
+          const existing = account.records.get(clean.k);
+          if (existing && !syncProto.isNewer({ at: clean.at, dev: clean.dev }, { at: existing.at, dev: existing.dev })) {
+            rejected.push({ k: clean.k, reason: 'aelter', seq: existing.seq });
+            return;
+          }
+          const row = { k: clean.k, seq: account.seq + 1, at: clean.at, dev: clean.dev, del: clean.del, blob: clean.blob };
+          account.seq += 1;
+          account.records.set(clean.k, row);
+          accepted.push({ k: clean.k, seq: row.seq });
+        });
+        return reply(response, 200, { accepted, rejected, seq: account.seq, count: account.records.size, bytes: 0 });
+      }
+      return reply(response, 404, { error: 'unbekannt' });
+    }
+  });
+  return {
+    server,
+    state,
+    listen: () =>
+      new Promise((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(0, '127.0.0.1', () => resolve(server.address().port));
+      }),
+    close: () => new Promise((resolve) => server.close(resolve)),
+  };
+}
+
+// SMOKE_SYNC: enable, pair a second device (link), its favorite/playlist/
+// setting/tombstone arrive here, a local change goes back, wrong code, revoke.
+async function smokeSync() {
+  if (!isSmoke) throw new Error('Sync-Smoke ist nur im Smoke-Profil erlaubt.');
+  const CMSync = require('./renderer/core/sync');
+  const fake = createFakeSync();
+  const port = await fake.listen();
+  const base = `http://127.0.0.1:${port}`;
+  sync.setBase(base);
+  const js = (code) => mainWindow.webContents.executeJavaScript(code);
+  const call = async (method, path, token, body) => {
+    const response = await fetch(`${base}${path}`, {
+      method,
+      headers: {
+        ...(body ? { 'content-type': 'application/json' } : {}),
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return { status: response.status, data: await response.json().catch(() => ({})) };
+  };
+  try {
+    await js('window.CleanMusic.syncSmokePrepare()');
+    const enabled = await js("window.CleanMusic.syncSmokeStep('enable')");
+    const accountCount = fake.state.accounts.size;
+    const link = await js("window.CleanMusic.syncSmokeStep('link')");
+    if (!link || !link.code) {
+      throw new Error(
+        JSON.stringify({
+          step: 'link',
+          enabled,
+          accountCount,
+          status: sync.status(),
+          debug: sync.debug ? sync.debug() : [],
+          link,
+          log: fake.state.log.slice(-8),
+        })
+      );
+    }
+    const authB = CMSync.b64encode((await CMSync.linkKeys(link.code)).auth);
+    const redeemed = await call('POST', '/v1/sync/link/redeem', '', { linkAuth: authB, device: 'devSmokeB1' });
+    const dataKey = redeemed.data.wrapped ? await CMSync.unwrapDataKey(link.code, 'link', redeemed.data.wrapped) : null;
+    const tokenB = redeemed.data.token || '';
+    const at = Date.now() + 2000;
+    const records = [];
+    const make = async (input) => {
+      const record = await CMSync.buildRecord(Object.assign({ dev: 'devSmokeB1' }, input), dataKey);
+      if (!record.error) records.push(record);
+    };
+    await make({ type: 'fav', id: 'deezer:smoke-b', at, data: { id: 'deezer:smoke-b', kind: 'preview', source: 'deezer', title: 'Sync Song B', artist: 'Sync Band' } });
+    await make({ type: 'playlist', id: 'pl-smoke-b', at, data: { name: 'Sync Liste B', createdAt: at, items: [{ id: 'deezer:smoke-b', kind: 'preview', source: 'deezer', title: 'Sync Song B', artist: 'Sync Band' }] } });
+    await make({ type: 'settings', id: 'main', at, data: { theme: 'aurora' } });
+    await make({ type: 'fav', id: 'deezer:smoke-del', at, deleted: true });
+    const pushedB = await call('POST', '/v1/sync/push', tokenB, { records });
+    const applied = await js("window.CleanMusic.syncSmokeStep('sync')");
+    const changed = await js("window.CleanMusic.syncSmokeStep('change')");
+    const pulledB = await call('GET', `/v1/sync/pull?since=0&limit=500`, tokenB);
+    const opened = [];
+    for (const record of pulledB.data.records || []) {
+      const row = await CMSync.openRecord(record, dataKey);
+      if (row) opened.push(row);
+    }
+    const fromA = opened.find((row) => row.type === 'fav' && row.id === 'deezer:smoke-a2');
+    const wrong = await js("window.CleanMusic.syncSmokeStep('badJoin')");
+    const revoked = await js("window.CleanMusic.syncSmokeStep('revoke')");
+    const afterRevoke = await call('GET', '/v1/sync/pull?since=0&limit=500', tokenB);
+    const deep = parseDeepLink(`cleanmusic://sync?c=K1-${link.code}`);
+    const deepBad = parseDeepLink('cleanmusic://sync?c=K1-<script>');
+    const cleaned = await js("window.CleanMusic.syncSmokeStep('cleanup')");
+    const result = {
+      enabled: Boolean(enabled && enabled.enabled),
+      accountCount,
+      link: Boolean(link && link.code && link.qr && link.url),
+      redeemed: redeemed.status,
+      dataKey: Boolean(dataKey),
+      pushedB: pushedB.status,
+      applied: Boolean(applied && applied.ok),
+      favorites: applied && applied.favorites,
+      playlists: applied && applied.playlists,
+      theme: applied && applied.theme,
+      removed: Boolean(applied && applied.favorites && !applied.favorites.includes('deezer:smoke-del')),
+      addedB: Boolean(applied && applied.favorites && applied.favorites.includes('deezer:smoke-b')),
+      changed: Boolean(changed && changed.ok),
+      fromA: Boolean(fromA && fromA.data && fromA.data.title === 'Sync Song A2'),
+      wrong: wrong === false,
+      revoked: Boolean(revoked),
+      afterRevoke: afterRevoke.status,
+      deep: Boolean(deep && deep.action === 'sync' && deep.code === `K1-${link.code}`),
+      deepBad: deepBad === null,
+      cleaned: Boolean(cleaned),
+      records: fake.state.records,
+    };
+    const ok =
+      result.enabled && result.accountCount === 1 && result.link &&
+      result.redeemed === 200 && result.dataKey && result.pushedB === 200 &&
+      result.applied && result.theme === 'aurora' &&
+      result.addedB && result.removed &&
+      result.playlists && result.playlists.includes('Sync Liste B') &&
+      result.changed && result.fromA &&
+      result.wrong && result.revoked && result.afterRevoke === 401 &&
+      result.deep && result.deepBad && result.cleaned;
+    if (!ok) throw new Error(JSON.stringify(result));
+    return result;
+  } finally {
+    sync.setBase('');
+    try {
+      await js("window.CleanMusic.syncSmokeStep('cleanup')");
+    } catch {
+      /* already clean */
+    }
+    await fake.close();
+    try {
+      fs.rmSync(path.join(app.getPath('userData'), 'sync.json'), { force: true });
+    } catch {
+      /* nothing stored */
+    }
+  }
+}
+
+
 async function smokeRemote() {
   if (!isSmoke) throw new Error('Fernbedienungs-Smoke ist nur im Smoke-Profil erlaubt.');
   const defaultOff = !remoteServer && !readConfig().remoteEnabled;
@@ -12492,6 +12832,17 @@ const social = createSocial({
 });
 social.register();
 
+const sync = createSync({
+  app,
+  ipcMain,
+  net,
+  safeStorage,
+  readConfig,
+  isSmoke,
+  getWindow: () => mainWindow,
+});
+sync.register();
+
 /* --- Share links (1.6) ------------------------------------------------ *
  * https://bellocccyt.github.io/cleanmusic/s/?src=…&id=…&t=…&a=… opens
  * cleanmusic://play?… – CleanMusic is registered for that scheme (installer:
@@ -12519,6 +12870,12 @@ function parseDeepLink(raw) {
     if (host === 'group') {
       const code = String(url.searchParams.get('c') || '');
       return /^CM1-[A-Za-z0-9_-]{8,1200}-[0-9a-z]{1,8}$/.test(code) ? { action: 'group', code } : null;
+    }
+    // Device sync (2.12): pairing code from site/k/ – only the format, the
+    // renderer asks before anything is coupled.
+    if (host === 'sync') {
+      const code = String(url.searchParams.get('c') || '').toUpperCase();
+      return /^K1-[0-9A-HJKMNP-TV-Z]{25}$/.test(code) ? { action: 'sync', code } : null;
     }
     const action = host === 'add' ? 'add' : 'play';
     const src = String(url.searchParams.get('src') || '');
