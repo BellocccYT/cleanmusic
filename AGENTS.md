@@ -376,6 +376,7 @@ Web-App (2.6.0, `web/`): Dieselbe Oberfläche aus `renderer/` läuft im Browser 
 - `renderer/core/karaoke.js` – Karaoke-Regeln (2.12, reine Logik, `window.CMKaraoke`, **vor `visualizer.js`** geladen, auch in `mobile/scripts/build-web.js`; Test `test/karaoke.test.js`, Smoke `SMOKE_KARAOKE`): `clampAmount`, `blend` (dry/wet/Bass), `monoHint`, `available`, `LOWPASS_HZ`; die Kette selbst in `visualizer.js` (`setKaraoke`, `karaokeLevels`, `outputSignal`).
 - `renderer/core/party.js` – Party-Modus, Regeln (2.12, reine Logik, `window.CMParty`, vor app.js, von `main.js` per `require`; Test `test/party.test.js`, Smoke `SMOKE_PARTY`): `LIMITS`, `join`, `canWish`/`addWish`, `resolve`, `prune`, `ownWishes`, `openWishes`, `trackKey`.
 - `renderer/core/scrobble.js` – ListenBrainz-Regeln (2.12, reine Logik, `window.CMScrobble`, vor app.js, auch in `mobile/scripts/build-web.js`; Test `test/scrobble.test.js`, Smoke `SMOKE_LISTENBRAINZ`): `LIMITS`, `allowed`, `threshold`/`qualifies`, `listen` (nur Artist/Titel/Album/Dauer), `addToBuffer`/`takeBatch`, `backoff`, `retryAfterMs`; Token und Netzwerk im Hauptprozess (`safeStorage`, `api.listenbrainz.org`).
+- `renderer/core/sync.js` – Geräte-Sync, Krypto-Kern (2.12 Phase 2, reine Logik, `window.CMSync`, vor app.js, auch in `mobile/scripts/build-web.js`; Test `test/sync.test.js`): HKDF-Schlüssel, AES-GCM-Records, Datenschlüssel-Wrap, HMAC-Datensatzschlüssel, Diff, Merge (neuester gewinnt/Geräte-ID, Grabsteine 90 Tage), Stats-Summe; Formate gegen `lib/sync-protocol.js` geprüft.
 - `renderer/core/freeaudio.js` – freie Quellen für den Cutter-Modus (Lizenzprüfung je Datei, eine Titel-Form für Openverse/Wikimedia Commons/Internet Archive/incompetech, Merge, Länge-/Lizenz-/Quelle-Filter), geladen als `window.CMFreeAudio`, von `main.js` per `require`; Test `test/freeaudio.test.js`.
 - `renderer/core/wrapped.js` – „Dein Jahr 2026“ (reine Logik, `window.CMWrapped`): Zeitfenster (`availability`/`isOpen`), Kennzahlen aus `CMStats.review` + Verlauf/Favoriten/Playlists/Taste (`metrics`), Folienplan (`plan`), Farben (`PALETTES`/`paint`/`contrast`) und Textvarianten (`textKeys`/`TEXT_KEYS`/`badges`); Test `test/wrapped.test.js`, Smoke `SMOKE_WRAPPED`. Darstellung in `renderer/wrapped-story.js` (`window.CMWrappedStory.open`, Overlay, Folien, Musik, PNG-Teilen-Karte) und `renderer/wrapped.css`; Screenshots per `tools/shoot-wrapped.js`.
 - `renderer/core/cosmetics.js` – kosmetische Extras (2.12, `window.CMCosmetics`, vor `core/supporter.js` geladen): Listen `PLAYER_SKINS`/`APP_ICONS`/`AVATAR_FRAMES`/`CARD_DESIGNS` (je `id`/`label`/`labelEn`, Standard zuerst), `DEFAULTS`, `clean`/`known`/`label`, Paletten für die Teilen-Bilder (`cardPalette` → Rückblick-PNG, `wrappedPalette` → Wrapped-Karte) und `drawDeco` (neon/paper/snow/gold auf einem Canvas). Was gesperrt ist, steht nur in `core/supporter.js`. Test `test/cosmetics.test.js`.
@@ -756,3 +757,22 @@ Trennen, Datenschutz-Hinweis). i18n `settings.connections.lb*` beidsprachig. Smo
 (lokaler Fake mit `/1/validate-token`, `/1/submit-listens` und einem WAV mit Range: falscher Token
 abgelehnt, gültiger ergibt Benutzer, Scrobble nach 50 %, keiner bei Vorschau/Radio, 500 → Puffer, Flush,
 nur saubere Felder, Trennen; Datei danach entfernt).
+
+Geräte-Sync Phase 2 – Kern (06.12.2026, nur Logik, keine UI/Netzwerk/Deploy; Plan `docs/PLAN-SYNC.md`):
+`renderer/core/sync.js` (`window.CMSync`, vor app.js, auch in `mobile/scripts/build-web.js`; Test
+`test/sync.test.js` in `test:unit`, 12 Prüfungen): `hkdf(code, info)` (HKDF-SHA-256, leeres Salt),
+`linkKeys`/`recoveryKeys` (`cm-link-auth`/`-wrap`, `cm-rec-auth`/`-wrap`), `authHash` (SHA-256, 43 Zeichen
+base64url), `newDataKey` (32 Byte) und `newDeviceId` (4–24 Zeichen), `seal`/`open` (AES-256-GCM, IV 12 ‖
+Chiffrat ‖ Tag 16, base64url; falscher Schlüssel/Manipulation → null), `wrapDataKey`/`unwrapDataKey`
+(Datenschlüssel mit Kopplungs- oder Notfall-Code), `recordKey` (HMAC-SHA-256 über `type:id`), `buildRecord`
+(`{k, at, dev, del, blob}`, Inhalt `{type, id, data}`, `data: null` bei Löschen, 256-KB-Grenze →
+`zu-gross`), `openRecord` (entschlüsselt zu `{type, id, data, at, dev, deleted}`, fremder Datenschlüssel →
+null), `itemKey`, `isNewer` (neuester gewinnt, Geräte-ID als Gleichstand – Paritätstest gegen
+`lib/sync-protocol.js`), `mergeItem`/`mergeList` (liefert `merged`, lokal anzuwendende `apply`, noch zu
+sendende `upload`, `equal`), `tombstone`/`isExpired`/`pruneTombstones` (90 Tage), `stableJson`/`hashItem`
+(stabil sortierte JSON-Hashes), `diff(synced, current)` (`changed`/`deleted`), `sumStats(list)` (Hörzeit
+über Geräte: Sekunden, Plays, Stunden, Titel/Artists/Quellen je Monat, Wochen, Deckel 600 Titel).
+Die Formatregeln sind mit `lib/sync-protocol.js` abgeglichen (`LIMITS.recordChars`, `isNewer`,
+`cleanRecord` akzeptiert die gebauten Datensätze). `renderer/index.html` lädt `core/sync.js`,
+`mobile/scripts/build-web.js` prüft die Datei. Keine Speicher-Schlüssel, kein IPCs, kein Deploy – Phase 3
+(Desktop-UI) folgt.

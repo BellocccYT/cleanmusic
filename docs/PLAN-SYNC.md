@@ -174,8 +174,14 @@ Fehlercodes: 401 `sitzung`/`code`, 409 `code-vergeben`, 410 `abgelaufen`, 429 `z
    `src/vault.js` (`SyncVault`, Push/Pull, Grabsteine, Grenzen), CORS im Worker (`src/index.js`),
    `wrangler.toml` Binding `VAULT` + Migration `v2`. Tests: `server/social/test/sync.test.js`
    (Miniflare), `test/sync-protocol.test.js` (in `test:unit`).
-2. **Kern:** `renderer/core/sync.js` + `test/sync.test.js` (Krypto-Rundlauf, Kopplung, Diff,
-   Zusammenführen, Stats-Summe, Grabsteine).
+2. ✅ **Kern** (06.12.2026): `renderer/core/sync.js` (`window.CMSync`) + `test/sync.test.js` (12 Prüfungen,
+   in `test:unit`): HKDF-Schlüssel (`linkAuth`/`linkWrap`, `recoveryAuth`/`recWrap`), SHA-256 der Prüfwerte,
+   AES-256-GCM ver-/entschlüsseln (IV 12 ‖ Chiffrat ‖ Tag 16, base64url), Datenschlüssel mit Kopplungs- oder
+   Notfall-Code verpacken/auspacken, Datensatz-Schlüssel per HMAC, Datensätze bauen/öffnen (inkl. Grabstein
+   und 256-KB-Grenze), Diff über Hashes je Datensatz, Zusammenführen (neuester gewinnt, Geräte-ID als
+   Gleichstand, `apply`/`upload`), Grabsteine mit 90 Tagen, Hörzeit-Summe über Geräte (Monate/Wochen, Deckel
+   600 Titel). Die Formatregeln sind gegen `lib/sync-protocol.js` abgesichert (Paritätstest für `isNewer`,
+   `LIMITS.recordChars` und `cleanRecord`). Keine UI, kein Netzwerk, kein Deploy.
 3. **Desktop:** IPC, Panel „Geräte & Abgleich“ mit QR-Code, Deep Link, Abgleich-Ablauf, `SMOKE_SYNC`
    gegen einen Fake-Server (zwei Profile koppeln und gleichen Favorit, Playlist, Löschen und
    Einstellung ab).

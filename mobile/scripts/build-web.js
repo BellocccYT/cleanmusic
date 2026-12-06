@@ -143,6 +143,7 @@ const mustExist = [
   'core/storage.js',
   'core/persist.js',
   'core/migrations.js',
+  'core/sync.js',
   'core/state.js',
   'core/collection.js',
   'core/stats.js',

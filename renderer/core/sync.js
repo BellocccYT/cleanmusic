@@ -1,0 +1,428 @@
+'use strict';
+
+/**
+ * Device sync – the pure, end-to-end encrypted core (window.CMSync, 2.12).
+ *
+ * Everything here runs on the device: keys derived from the pairing/recovery
+ * code (HKDF-SHA-256), records sealed with AES-256-GCM, record keys (HMAC),
+ * diff (what changed since the last sync), merging (newest wins, device id as
+ * tie-breaker, tombstones) and stats as a sum across devices. The server only
+ * ever sees hashes, timestamps and ciphertext (docs/PLAN-SYNC.md).
+ *
+ * The record/format rules mirror lib/sync-protocol.js; test/sync.test.js
+ * checks that both agree (isNewer, LIMITS.recordChars, cleanRecord).
+ * Loaded before app.js, also in mobile/scripts/build-web.js.
+ */
+(function () {
+  const SIZE = Object.freeze({ dataKey: 32, iv: 12, tag: 16, key: 32 });
+  const INFO = Object.freeze({
+    linkAuth: 'cm-link-auth',
+    linkWrap: 'cm-link-wrap',
+    recAuth: 'cm-rec-auth',
+    recWrap: 'cm-rec-wrap',
+  });
+
+  // Same limits as lib/sync-protocol.js (parity is tested).
+  const LIMITS = Object.freeze({
+    recordChars: 349526,
+    tombstoneTtlMs: 90 * 24 * 60 * 60 * 1000,
+  });
+
+  const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  const B64_LOOKUP = (() => {
+    const table = new Int16Array(128).fill(-1);
+    for (let index = 0; index < B64.length; index += 1) table[B64.charCodeAt(index)] = index;
+    return table;
+  })();
+
+  function cryptoApi() {
+    const api = typeof globalThis !== 'undefined' ? globalThis.crypto : null;
+    return api && api.subtle ? api : null;
+  }
+
+  function utf8(text) {
+    return new TextEncoder().encode(String(text));
+  }
+
+  function fromUtf8(bytes) {
+    return new TextDecoder().decode(bytes);
+  }
+
+  function b64encode(bytes) {
+    const data = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []);
+    let out = '';
+    for (let index = 0; index < data.length; index += 3) {
+      const first = data[index];
+      const second = index + 1 < data.length ? data[index + 1] : 0;
+      const third = index + 2 < data.length ? data[index + 2] : 0;
+      out += B64[first >> 2];
+      out += B64[((first & 3) << 4) | (second >> 4)];
+      if (index + 1 < data.length) out += B64[((second & 15) << 2) | (third >> 6)];
+      if (index + 2 < data.length) out += B64[third & 63];
+    }
+    return out;
+  }
+
+  function b64decode(text) {
+    const value = String(text == null ? '' : text).replace(/=+$/, '');
+    if (!value || /[^A-Za-z0-9_-]/.test(value)) return null;
+    const bytes = [];
+    let buffer = 0;
+    let bits = 0;
+    for (const char of value) {
+      const index = B64_LOOKUP[char.charCodeAt(0)];
+      if (index < 0) return null;
+      buffer = (buffer << 6) | index;
+      bits += 6;
+      if (bits >= 8) {
+        bits -= 8;
+        bytes.push((buffer >> bits) & 0xff);
+      }
+    }
+    return new Uint8Array(bytes);
+  }
+
+  async function sha256(bytes) {
+    const api = cryptoApi();
+    if (!api) throw new Error('WebCrypto fehlt');
+    return new Uint8Array(await api.subtle.digest('SHA-256', bytes));
+  }
+
+  // HKDF-SHA-256(code, salt "", info) – 32 bytes, as the plan prescribes.
+  async function hkdf(code, info) {
+    const api = cryptoApi();
+    if (!api) throw new Error('WebCrypto fehlt');
+    const base = await api.subtle.importKey('raw', utf8(String(code || '')), 'HKDF', false, ['deriveBits']);
+    const bits = await api.subtle.deriveBits(
+      { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: utf8(info) },
+      base,
+      256
+    );
+    return new Uint8Array(bits);
+  }
+
+  function linkKeys(code) {
+    return Promise.all([hkdf(code, INFO.linkAuth), hkdf(code, INFO.linkWrap)]).then(([auth, wrap]) => ({ auth, wrap }));
+  }
+
+  function recoveryKeys(code) {
+    return Promise.all([hkdf(code, INFO.recAuth), hkdf(code, INFO.recWrap)]).then(([auth, wrap]) => ({ auth, wrap }));
+  }
+
+  // The server stores only this hash of linkAuth/recoveryAuth.
+  async function authHash(keyBytes) {
+    return b64encode(await sha256(keyBytes));
+  }
+
+  function randomBytes(count) {
+    const api = cryptoApi();
+    if (!api) throw new Error('WebCrypto fehlt');
+    const bytes = new Uint8Array(count);
+    api.getRandomValues(bytes);
+    return bytes;
+  }
+
+  function newDataKey() {
+    return randomBytes(SIZE.dataKey);
+  }
+
+  // 4–24 characters [A-Za-z0-9_-] – once per installation.
+  function newDeviceId() {
+    return b64encode(randomBytes(16)).slice(0, 22);
+  }
+
+  async function aesKey(keyBytes) {
+    const api = cryptoApi();
+    if (!api) throw new Error('WebCrypto fehlt');
+    return api.subtle.importKey('raw', keyBytes, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+  }
+
+  // IV (12) ‖ ciphertext ‖ tag (16), base64url.
+  async function seal(keyBytes, bytes) {
+    const api = cryptoApi();
+    if (!api) throw new Error('WebCrypto fehlt');
+    const key = await aesKey(keyBytes);
+    const iv = randomBytes(SIZE.iv);
+    const cipher = new Uint8Array(await api.subtle.encrypt({ name: 'AES-GCM', iv }, key, bytes));
+    const out = new Uint8Array(iv.length + cipher.length);
+    out.set(iv, 0);
+    out.set(cipher, iv.length);
+    return b64encode(out);
+  }
+
+  // Wrong key, wrong code or tampered data → null.
+  async function open(keyBytes, text) {
+    const api = cryptoApi();
+    const packed = b64decode(text);
+    if (!api || !packed || packed.length < SIZE.iv + SIZE.tag) return null;
+    try {
+      const key = await aesKey(keyBytes);
+      const iv = packed.slice(0, SIZE.iv);
+      const body = packed.slice(SIZE.iv);
+      const plain = await api.subtle.decrypt({ name: 'AES-GCM', iv }, key, body);
+      return new Uint8Array(plain);
+    } catch {
+      return null;
+    }
+  }
+
+  function wrapDataKey(code, kind, dataKey) {
+    const keys = kind === 'recovery' ? recoveryKeys(code) : linkKeys(code);
+    return keys.then((derived) => seal(derived.wrap, dataKey)).catch(() => null);
+  }
+
+  function unwrapDataKey(code, kind, wrapped) {
+    const keys = kind === 'recovery' ? recoveryKeys(code) : linkKeys(code);
+    return keys
+      .then((derived) => open(derived.wrap, wrapped))
+      .then((key) => (key && key.length === SIZE.dataKey ? key : null))
+      .catch(() => null);
+  }
+
+  async function recordKey(dataKey, type, id) {
+    const api = cryptoApi();
+    if (!api) throw new Error('WebCrypto fehlt');
+    const key = await api.subtle.importKey('raw', dataKey, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const signature = await api.subtle.sign('HMAC', key, utf8(`${type}:${id}`));
+    return b64encode(new Uint8Array(signature));
+  }
+
+  /**
+   * { k, at, dev, del, blob } for /v1/sync/push. The blob contains
+   * { type, id, data } (data null when deleted). Too large → { error }.
+   */
+  async function buildRecord(input, dataKey) {
+    const record = input && typeof input === 'object' ? input : {};
+    const type = String(record.type || '');
+    const id = String(record.id || '');
+    const at = Number(record.at);
+    const dev = String(record.dev || '');
+    const deleted = Boolean(record.deleted);
+    if (!type || !id || !Number.isSafeInteger(at) || at <= 0 || !/^[A-Za-z0-9_-]{4,24}$/.test(dev)) {
+      return { error: 'form' };
+    }
+    const plain = utf8(JSON.stringify({ type, id, data: deleted ? null : record.data === undefined ? null : record.data }));
+    const blob = await seal(dataKey, plain);
+    if (blob.length > LIMITS.recordChars) return { error: 'zu-gross' };
+    return { k: await recordKey(dataKey, type, id), at, dev, del: deleted, blob };
+  }
+
+  // Decrypts a pulled record; null when it does not belong to this data key.
+  async function openRecord(record, dataKey) {
+    if (!record || typeof record !== 'object') return null;
+    const packed = await open(dataKey, record.blob);
+    if (!packed) return null;
+    let parsed = null;
+    try {
+      parsed = JSON.parse(fromUtf8(packed));
+    } catch {
+      return null;
+    }
+    if (!parsed || typeof parsed !== 'object' || typeof parsed.type !== 'string' || typeof parsed.id !== 'string') {
+      return null;
+    }
+    return {
+      type: parsed.type,
+      id: parsed.id,
+      data: parsed.data === undefined ? null : parsed.data,
+      at: Number(record.at) || 0,
+      dev: String(record.dev || ''),
+      deleted: Boolean(record.del),
+    };
+  }
+
+  /* --- Merging ------------------------------------------------------- */
+
+  function itemKey(type, id) {
+    return `${type}:${id}`;
+  }
+
+  // Last writer wins; equal timestamps are decided by the device id
+  // (identical to lib/sync-protocol.js isNewer).
+  function isNewer(a, b) {
+    if (!b) return true;
+    if (a.at !== b.at) return a.at > b.at;
+    return String(a.dev) > String(b.dev);
+  }
+
+  function mergeItem(local, remote) {
+    if (!local) return 'remote';
+    if (!remote) return 'local';
+    if (local.at === remote.at && local.dev === remote.dev) return 'equal';
+    return isNewer(remote, local) ? 'remote' : 'local';
+  }
+
+  /**
+   * local/remote: [{ type, id, at, dev, deleted, data }]. Returns the merged
+   * list, what the app must apply locally and what still has to be pushed.
+   */
+  function mergeList(local, remote) {
+    const rows = new Map();
+    (Array.isArray(local) ? local : []).forEach((item) => {
+      if (item && item.type && item.id) rows.set(itemKey(item.type, item.id), { local: item });
+    });
+    (Array.isArray(remote) ? remote : []).forEach((item) => {
+      if (!item || !item.type || !item.id) return;
+      const key = itemKey(item.type, item.id);
+      const row = rows.get(key) || {};
+      row.remote = item;
+      rows.set(key, row);
+    });
+    const merged = [];
+    const apply = [];
+    const upload = [];
+    let equal = 0;
+    rows.forEach((row) => {
+      const winner = mergeItem(row.local, row.remote);
+      if (winner === 'equal') equal += 1;
+      const item = winner === 'remote' ? row.remote : row.local;
+      if (item) merged.push(item);
+      if (winner === 'remote') apply.push(row.remote);
+      else if (winner === 'local' && (!row.remote || isNewer(row.local, row.remote))) upload.push(row.local);
+    });
+    return { merged, apply, upload, equal };
+  }
+
+  function tombstone(type, id, at, dev) {
+    return { type: String(type), id: String(id), at: Number(at) || Date.now(), dev: String(dev || ''), deleted: true, data: null };
+  }
+
+  function isExpired(record, now, ttl = LIMITS.tombstoneTtlMs) {
+    if (!record || !record.deleted) return false;
+    const at = Number(record.at) || 0;
+    return at > 0 && (Number(now) || Date.now()) - at > (Number(ttl) || LIMITS.tombstoneTtlMs);
+  }
+
+  // Drops tombstones the server no longer needs (90 days).
+  function pruneTombstones(items, now, ttl) {
+    return (Array.isArray(items) ? items : []).filter((item) => !isExpired(item, now, ttl));
+  }
+
+  /* --- Diff (what changed since the last sync) ------------------------ */
+
+  function stableJson(value) {
+    if (value === null || typeof value !== 'object') return JSON.stringify(value);
+    if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+    const keys = Object.keys(value).sort();
+    return `{${keys.map((key) => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(',')}}`;
+  }
+
+  async function hashItem(data) {
+    return b64encode(await sha256(utf8(stableJson(data))));
+  }
+
+  /**
+   * synced/current: { "type:id": hash }. Changed = new or different hash,
+   * deleted = present in the last sync but gone now (needs a tombstone).
+   */
+  function diff(synced, current) {
+    const before = synced && typeof synced === 'object' ? synced : {};
+    const after = current && typeof current === 'object' ? current : {};
+    const changed = [];
+    const deleted = [];
+    Object.keys(after).forEach((key) => {
+      if (!before[key] || before[key] !== after[key]) changed.push(key);
+    });
+    Object.keys(before).forEach((key) => {
+      if (!after[key]) deleted.push(key);
+    });
+    return { changed, deleted };
+  }
+
+  /* --- Stats as a sum across devices ---------------------------------- */
+
+  function num(value) {
+    return Number.isFinite(Number(value)) ? Number(value) : 0;
+  }
+
+  /**
+   * Adds several per-device stats objects (core/stats.js shape): seconds,
+   * plays, hours, titles/artists and sources are summed per month, weeks per
+   * ISO week. Titles are capped at 600 per month.
+   */
+  function sumStats(list) {
+    const out = { months: {}, weeks: {} };
+    (Array.isArray(list) ? list : []).forEach((stats) => {
+      if (!stats || typeof stats !== 'object') return;
+      Object.entries(stats.months && typeof stats.months === 'object' ? stats.months : {}).forEach(([month, bucket]) => {
+        if (!bucket || typeof bucket !== 'object') return;
+        const target =
+          out.months[month] ||
+          (out.months[month] = { secs: 0, plays: 0, hours: new Array(24).fill(0), tracks: {}, artists: {}, sources: {} });
+        target.secs += num(bucket.secs);
+        target.plays += num(bucket.plays);
+        (Array.isArray(bucket.hours) ? bucket.hours : []).forEach((value, index) => {
+          if (index < 24) target.hours[index] += num(value);
+        });
+        ['tracks', 'artists'].forEach((group) => {
+          Object.entries(bucket[group] && typeof bucket[group] === 'object' ? bucket[group] : {}).forEach(([id, row]) => {
+            if (!row || typeof row !== 'object') return;
+            const current = target[group][id] || (target[group][id] = { s: 0, p: 0 });
+            current.s += num(row.s);
+            current.p += num(row.p);
+            if (!current.e && row.e) current.e = row.e;
+          });
+        });
+        Object.entries(bucket.sources && typeof bucket.sources === 'object' ? bucket.sources : {}).forEach(([name, value]) => {
+          target.sources[name] = num(target.sources[name]) + num(value);
+        });
+        const ids = Object.keys(target.tracks);
+        if (ids.length > 600) {
+          ids
+            .sort((a, b) => num(target.tracks[a].s) - num(target.tracks[b].s))
+            .slice(0, ids.length - 600)
+            .forEach((id) => delete target.tracks[id]);
+        }
+      });
+      Object.entries(stats.weeks && typeof stats.weeks === 'object' ? stats.weeks : {}).forEach(([week, bucket]) => {
+        if (!bucket || typeof bucket !== 'object') return;
+        const target = out.weeks[week] || (out.weeks[week] = { secs: 0, plays: 0, artists: {} });
+        target.secs += num(bucket.secs);
+        target.plays += num(bucket.plays);
+        Object.entries(bucket.artists && typeof bucket.artists === 'object' ? bucket.artists : {}).forEach(([name, value]) => {
+          target.artists[name] = num(target.artists[name]) + num(value);
+        });
+      });
+    });
+    Object.keys(out.weeks)
+      .sort()
+      .slice(0, -8)
+      .forEach((old) => delete out.weeks[old]);
+    return out;
+  }
+
+  const api = {
+    SIZE,
+    INFO,
+    LIMITS,
+    b64encode,
+    b64decode,
+    hkdf,
+    linkKeys,
+    recoveryKeys,
+    authHash,
+    newDataKey,
+    newDeviceId,
+    seal,
+    open,
+    wrapDataKey,
+    unwrapDataKey,
+    recordKey,
+    buildRecord,
+    openRecord,
+    itemKey,
+    isNewer,
+    mergeItem,
+    mergeList,
+    tombstone,
+    isExpired,
+    pruneTombstones,
+    stableJson,
+    hashItem,
+    diff,
+    sumStats,
+  };
+
+  if (typeof window !== 'undefined') window.CMSync = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})();
