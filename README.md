@@ -817,6 +817,26 @@ und das Plugin bekommt nur diese; ab 2.0 kommen `library:read` (Favoriten,
 Playlists, Verlauf, Warteschlange, lokale Titel ohne Dateipfade lesen) und
 `ui:panel` (eigene Panels in der Plugin-Karte oder auf der Startseite) dazu. Siehe auch die Hinweise zu Plugins in [LEGAL.md](LEGAL.md).
 
+### Volle YouTube-Titel: yt-dlp-Plugin (optional, eigenes Repository)
+
+Das yt-dlp-Plugin liegt in einem **eigenen Repository** und gehört nicht zu CleanMusic:
+**[github.com/BellocccYT/cleanmusic-plugin-ytdlp](https://github.com/BellocccYT/cleanmusic-plugin-ytdlp)**.
+Damit spielt CleanMusic volle Titel von YouTube statt der 30-Sekunden-Vorschauen – Suche,
+Abgleich von Vorschauen, YouTube-Mixes, Charts und YouTube-Playlists per Link.
+
+> [!WARNING]
+> **Nutzung auf eigene Verantwortung und eigenes Risiko.** **yt-dlp wird benötigt** und ist
+> nicht enthalten – das Plugin ruft nur das yt-dlp auf, das du selbst installiert hast. YouTube
+> erlaubt in seinen Nutzungsbedingungen keinen Zugriff über Drittprogramme wie yt-dlp.
+
+1. yt-dlp installieren: `winget install yt-dlp.yt-dlp` (bringt Deno und FFmpeg mit).
+2. [`ytdlp.js` herunterladen](https://github.com/BellocccYT/cleanmusic-plugin-ytdlp/releases/latest/download/ytdlp.js)
+   – der Link zeigt immer auf die neueste Version.
+3. *Einstellungen → Plugins → **Plugin-Datei hinzufügen …*** → `ytdlp.js` wählen, einschalten
+   und die Rückfrage bestätigen.
+
+Ausführliche Anleitung, Tipps und alle Versionen stehen im Plugin-Repository.
+
 ### Streamer.bot (optionales Plugin)
 
 [`extras/plugins/streamerbot.js`](extras/plugins/) bringt Twitch-Chat-Befehle über
