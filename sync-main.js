@@ -64,7 +64,9 @@ function createSync(deps) {
   function serverBase() {
     if (overrideBase) return overrideBase;
     const config = readConfig();
-    return proto.normalizeServer(config.server) || proto.normalizeServer(socialProto.DEFAULT_SERVER) || '';
+    // normalizeServer lives in social-protocol (sync-protocol has no such export;
+    // calling it there threw in every real start and broke "Geräte & Abgleich").
+    return socialProto.normalizeServer(config.server) || socialProto.normalizeServer(socialProto.DEFAULT_SERVER) || '';
   }
 
   function read() {

@@ -112,16 +112,29 @@
       <h1>Changelog</h1>
       <p class="lead">Was seit 1.12.0 dazukam – vom Equalizer über Cutter-Projekte, Vorlagen und Smart-Playlists bis zu Freunden, Gruppen und dem Studio in 2.0 und den Räumen zum gemeinsamen Hören in 2.1 bis zu den Songtexten im ganzen Bildschirm in 2.1.1 dem XENEON-EDGE-Widget in 2.2, neunzehn Songtext-Stilen in 2.3.1, sortierbaren Playlists in 2.3.2, der englischen Oberfläche in 2.4.0, dem vollständig zweisprachigen 2.5.0 mit Weiterhören und sanftem Schlaf-Timer, Navigation nach Wahl in 2.5.1, der oberen Leiste im Flow-Stil in 2.5.2, der Befehlspalette in 2.5.3, dem schwebenden Player in 2.6.0, den fünf Bilder-Hintergründen in 2.6.1, der aufgeräumten Seitenleiste in 2.6.2 und den lebenden Songtexten mit eigenen Bildern in 2.6.3, Film, Kassette, Polaroid und VHS in 2.7.0 – und in 2.8.0 Alben &amp; Soundtracks in der Suche, ähnliche Titel beim Import, zuverlässigere volle Titel, Freundescodes für mehrere und „Jetzt läuft“ im Radio – und in 2.9.0 Podcasts, der Jahresrückblick „Dein Jahr 2026“, der neu gestaltete Freunde-Tab und mehr freie Auswahl im Cutter-Modus – und in 2.10.0 Einladungen direkt in den Raum, mit Raumname und Jam – und in 2.11.0 112 optionale Erfolge, 12 neue Profil-Abzeichen, Titel-Auswahl beim Playlist-Import, das Artist-Profil oben in der Suche und Strg+Pfeiltasten – und in 2.12.0 der verschlüsselte Abgleich zwischen deinen Geräten, Party-Modus, Musik-Wecker, Karaoke, Tempo und das Winter-Paket.</p>
       <div class="meta-line">
-        <span>Aktuell: <strong>2.12.0</strong> · 06.12.2026</span>
+        <span>Aktuell: <strong>2.12.1</strong> · 06.12.2026</span>
         <a href="https://github.com/BellocccYT/cleanmusic/releases" rel="noopener">Alle Releases &amp; Downloads auf GitHub ↗</a>
       </div>
     </section>
 
     <section class="changelog" aria-label="Versionsverlauf">
-      <article class="release latest" id="v2-12-0">
+      <article class="release latest" id="v2-12-1">
+        <div class="release-top">
+          <span class="version">2.12.1</span>
+          <span class="badge">Aktuell</span>
+          <span class="date">06.12.2026</span>
+        </div>
+        <h2>Hotfix: 2.12 startet wieder</h2>
+        <ul>
+          <li><strong>Behoben:</strong> Die installierte und die portable Version von 2.12.0 starteten nicht („Cannot find module ./sync-main“) – dem Paket fehlte eine Datei. Deine Daten waren nie betroffen. Wer 2.12.0 schon hat, lädt 2.12.1 einmal von Hand, weil sich die kaputte Version nicht selbst aktualisieren kann.</li>
+          <li><strong>Behoben:</strong> „Geräte &amp; Abgleich“ am PC brach beim Öffnen mit einem Fehler ab, statt sich mit dem CleanMusic-Server zu verbinden.</li>
+          <li>Ein neuer Test prüft vor jedem Release, dass alle Dateien des Hauptprozesses im Paket landen und der Abgleich ohne Test-Server antwortet.</li>
+        </ul>
+      </article>
+
+      <article class="release" id="v2-12-0">
         <div class="release-top">
           <span class="version">2.12.0</span>
-          <span class="badge">Aktuell</span>
           <span class="date">06.12.2026</span>
         </div>
         <h2>Geräte abgleichen, Party-Modus, Wecker und das Winter-Paket</h2>

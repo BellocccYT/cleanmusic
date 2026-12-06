@@ -11084,6 +11084,10 @@
    * ---------------------------------------------------------------- */
 
   const WHATS_NEW = {
+    '2.12.1': [
+      'Behoben: CleanMusic 2.12.0 startete als installierte bzw. portable Version nicht („Cannot find module ./sync-main“) – dem Paket fehlte eine Datei. Deine Daten waren nie betroffen.',
+      'Behoben: „Geräte & Abgleich“ am PC brach beim Öffnen mit einem Fehler ab, statt sich mit dem CleanMusic-Server zu verbinden.',
+    ],
     '2.12.0': [
       'Winter-Paket: das Theme „Frost“, der Live-Hintergrund „Schneefall“, der Songtext-Stil „Schneekugel“ (eine Glaskugel mit Schneegestöber, Hügel und Bäumen – der Songtext schwebt davor), der Visualizer „Eiskristalle“ sowie App-Symbol, Profil-Rahmen und Teilen-Karte „Frost“. Bis zum 6. Januar für alle kostenlos (❄ am Extra), danach ein normales Supporter-Extra – wer es dann noch aktiv hat, landet einmal automatisch wieder beim Standard.',
       'Vier neue Visualizer-Stile: Spirale, Pixel-EQ, Wellenring und Sternenfeld – in Einstellungen → Darstellung und im Vollbild-Player.',
@@ -11451,6 +11455,10 @@
   // part of the app (2.0.0). Older entries fall back to German – they describe
   // versions that only ever existed in German.
   const WHATS_NEW_EN = {
+    '2.12.1': [
+      'Fixed: the installed and portable CleanMusic 2.12.0 did not start ("Cannot find module ./sync-main") – a file was missing from the package. Your data was never affected.',
+      'Fixed: "Devices & sync" on the PC failed with an error instead of connecting to the CleanMusic server.',
+    ],
     '2.12.0': [
       'Winter pack: the “Frost” theme, the “Snowfall” live background, the “Snow globe” lyric style (a glass globe with swirling snow, a hill and trees – the lyrics float in front), the “Ice crystals” visualizer and the “Frost” app icon, profile frame and share card. Free for everyone until 6 January (❄ on the extra), afterwards a normal supporter extra – if you still have it active then, CleanMusic switches back to the default once.',
       'Four new visualizer styles: Spiral, Pixel EQ, Wave ring and Starfield – in Settings → Appearance and in the fullscreen player.',
