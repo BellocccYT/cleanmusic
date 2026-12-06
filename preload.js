@@ -79,6 +79,7 @@ contextBridge.exposeInMainWorld('cm', {
   partyStop: () => ipcRenderer.invoke('party-stop'),
   partySet: (patch) => ipcRenderer.invoke('party-set', patch),
   partyResolve: (input) => ipcRenderer.invoke('party-resolve', input),
+  listenbrainz: (action, data) => ipcRenderer.invoke('listenbrainz', action, data),
   onPartyState: (listener) => {
     const wrapped = (_event, state) => listener(state);
     ipcRenderer.on('party-state', wrapped);

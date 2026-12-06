@@ -479,6 +479,7 @@
     alarm: loadAlarm(), // music alarm – core/alarm.js
     ambient: loadAmbient(), // background sounds – core/ambient.js + ambient.js
     party: { open: false, url: '', qr: '', ip: '', port: 0, guests: 0, wishes: [], recent: [], autoAccept: false, error: null },
+    scrobble: { available: true, hasToken: false, user: '', enabled: false, loading: false }, // ListenBrainz (2.12)
     achievementFilter: 'all', // view only
   };
 
@@ -3657,6 +3658,7 @@
     const delta = listen.last ? Math.min(2, (now - listen.last) / 1000) : 0;
     listen.secs += delta;
     statsListen(item, delta);
+    scrobbleTick(item);
     listen.last = now;
     // Minutes come from the same stats; sync a few times a minute instead of on
     // every timeupdate.
@@ -7105,6 +7107,12 @@
   let karaokeWeak = 0;
   let karaokeHintKey = '';
   let karaokeSuggested = '';
+  // ListenBrainz (2.12): offline buffer, retry backoff and one scrobble per play.
+  let scrobblePending = [];
+  let scrobbleSent = 0;
+  let scrobbleFailures = 0;
+  let scrobbleTimer = null;
+  let scrobbleLastKey = '';
 
   function karaokeOn() {
     return state.settings.karaoke === true;
@@ -7189,6 +7197,182 @@
     applyKaraoke();
     const output = $('#opt-karaoke-value');
     if (output) output.textContent = `${Math.round(amount * 100)} %`;
+  }
+
+  /* ---------------------------------------------------------------- *
+   * ListenBrainz (2.12): optional scrobbling, off by default. Rules in
+   * core/scrobble.js; the token lives encrypted in the main process.
+   * ---------------------------------------------------------------- */
+
+  function scrobbleAvailable() {
+    return Boolean(bridge && bridge.listenbrainz);
+  }
+
+  function updateScrobbleCounter() {
+    const element = $('#lb-counter');
+    if (!element) return;
+    element.textContent = t('settings.connections.lbCounter', {
+      sent: scrobbleSent,
+      waiting: scrobblePending.length,
+    });
+  }
+
+  async function refreshListenbrainz() {
+    if (!scrobbleAvailable()) return;
+    let result = null;
+    try {
+      result = await bridge.listenbrainz('status');
+    } catch {
+      result = null;
+    }
+    if (result && result.ok !== false) {
+      state.scrobble = Object.assign({}, state.scrobble, result, { loading: false });
+    } else if (result && result.error === 'insecure') {
+      state.scrobble = Object.assign({}, state.scrobble, { available: false, hasToken: false, enabled: false });
+    }
+    if (state.view === 'settings' && settingsTab === 'connections') renderSettings();
+  }
+
+  async function setListenbrainzToken(token) {
+    if (!scrobbleAvailable()) return;
+    const value = String(token || '').trim();
+    if (!value) {
+      toast(t('settings.connections.lbMissingToken'));
+      return;
+    }
+    let result = null;
+    try {
+      result = await bridge.listenbrainz('set-token', { token: value });
+    } catch {
+      result = null;
+    }
+    if (result && result.hasToken) {
+      state.scrobble = Object.assign({}, state.scrobble, result);
+      renderSettings();
+      toast(t('settings.connections.lbConnected', { user: result.user || '?' }));
+      return;
+    }
+    toast(
+      (result && result.error) === 'insecure'
+        ? t('settings.connections.lbInsecure')
+        : t('settings.connections.lbInvalid')
+    );
+  }
+
+  async function setListenbrainzEnabled(enabled) {
+    if (!scrobbleAvailable()) return;
+    let result = null;
+    try {
+      result = await bridge.listenbrainz('set-enabled', { enabled: Boolean(enabled) });
+    } catch {
+      result = null;
+    }
+    if (result && result.ok !== false) state.scrobble = Object.assign({}, state.scrobble, result);
+    updateScrobbleCounter();
+    if (state.scrobble.enabled && scrobblePending.length) flushScrobbles();
+  }
+
+  async function disconnectListenbrainz() {
+    if (!scrobbleAvailable()) return;
+    let result = null;
+    try {
+      result = await bridge.listenbrainz('clear');
+    } catch {
+      result = null;
+    }
+    state.scrobble = Object.assign({}, state.scrobble, result || { hasToken: false, enabled: false, user: '' });
+    scrobblePending = [];
+    clearTimeout(scrobbleTimer);
+    scrobbleTimer = null;
+    scrobbleFailures = 0;
+    renderSettings();
+    toast(t('settings.connections.lbCleared'));
+  }
+
+  function scrobbleTick(item) {
+    if (!window.CMScrobble || !item) return;
+    if (!state.scrobble.enabled || !state.scrobble.hasToken) return;
+    if (!CMScrobble.allowed(item)) return;
+    const key = `${item.id}|${playToken}`;
+    if (scrobbleLastKey === key) return;
+    if (!CMScrobble.qualifies(item, Number(audio.currentTime) || 0)) return;
+    scrobbleLastKey = key;
+    const listen = CMScrobble.listen(item, Date.now());
+    if (!listen) return;
+    scrobblePending = CMScrobble.addToBuffer(scrobblePending, listen);
+    updateScrobbleCounter();
+    flushScrobbles();
+  }
+
+  function flushScrobbles() {
+    if (scrobbleTimer) {
+      clearTimeout(scrobbleTimer);
+      scrobbleTimer = null;
+    }
+    if (!scrobbleAvailable() || !window.CMScrobble) return;
+    if (!state.scrobble.enabled || !state.scrobble.hasToken || !scrobblePending.length) {
+      updateScrobbleCounter();
+      return;
+    }
+    const { batch, rest } = CMScrobble.takeBatch(scrobblePending, CMScrobble.LIMITS.batch);
+    Promise.resolve(bridge.listenbrainz('submit', { listens: batch, type: batch.length > 1 ? 'import' : 'single' }))
+      .then((result) => {
+        if (result && result.ok) {
+          scrobbleSent += Number(result.sent) || batch.length;
+          scrobblePending = rest;
+          scrobbleFailures = 0;
+          updateScrobbleCounter();
+          if (scrobblePending.length) scrobbleTimer = setTimeout(flushScrobbles, 800);
+          return;
+        }
+        scrobbleFailures += 1;
+        scrobblePending = batch.concat(rest).slice(-CMScrobble.LIMITS.buffer);
+        const wait = CMScrobble.backoff(scrobbleFailures, result && result.retryAfter);
+        scrobbleTimer = setTimeout(flushScrobbles, wait);
+        updateScrobbleCounter();
+      })
+      .catch(() => {
+        scrobbleFailures += 1;
+        scrobblePending = batch.concat(rest).slice(-CMScrobble.LIMITS.buffer);
+        scrobbleTimer = setTimeout(flushScrobbles, CMScrobble.backoff(scrobbleFailures));
+        updateScrobbleCounter();
+      });
+  }
+
+  function listenbrainzPanelHtml() {
+    if (!scrobbleAvailable()) return '';
+    const info = state.scrobble || {};
+    return `
+      <div class="panel" id="listenbrainz-panel">
+        <h3>${t('settings.connections.lbTitle')}</h3>
+        <p>${t('settings.connections.lbText')}</p>
+        ${
+          info.available === false
+            ? `<p class="muted small">${t('settings.connections.lbInsecure')}</p>`
+            : info.hasToken
+              ? `<p class="small">${esc(t('settings.connections.lbUser', { user: info.user || '?' }))}</p>
+                 <label class="toggle-row">
+                   <span>
+                     <strong>${t('settings.connections.lbEnable')}</strong>
+                     <small>${t('settings.connections.lbEnableHelp')}</small>
+                   </span>
+                   <input type="checkbox" id="opt-lb-enabled" ${info.enabled ? 'checked' : ''} />
+                 </label>
+                 <p class="muted small" id="lb-counter">${esc(
+                   t('settings.connections.lbCounter', { sent: scrobbleSent, waiting: scrobblePending.length })
+                 )}</p>
+                 <div class="row" style="margin-top:10px">
+                   <button class="btn ghost small danger" data-lb-action="clear">${t('settings.connections.lbClear')}</button>
+                 </div>`
+              : `<div class="row">
+                   <input id="opt-lb-token" type="password" placeholder="${esc(
+                     t('settings.connections.lbToken')
+                   )}" autocomplete="off" spellcheck="false" style="flex:1 1 220px;min-width:0" />
+                   <button class="btn ghost small" data-lb-action="check">${t('settings.connections.lbCheck')}</button>
+                 </div>`
+        }
+        <p class="muted small">${t('settings.connections.lbPrivacy')}</p>
+      </div>`;
   }
 
   function cyclePodcastSpeed() {
@@ -10174,6 +10358,7 @@
       'Hintergrund-Geräusche: Regen, Kaminfeuer, Wellen, Wind und weißes/rosa/braunes Rauschen – komplett live erzeugt, keine Audiodateien, keine Downloads. Mehrere gleichzeitig mischbar mit eigenen Reglern, dazu Presets; Stummschalten und Schlaf-Timer wirken mit. Knopf in der Player-Leiste und Eintrag in der Befehlspalette, der eigene Audio-Kontext wird ausgeschaltet, sobald alles aus ist.',
       'Karaoke-Modus: Entfernt, was in beiden Kanälen gleich ist – meist den Gesang in der Mitte – und behält die Bässe. Stärke 0–100 % blendet weich zwischen Original und Karaoke. Einzuschalten in Einstellungen → Klang oder direkt im Vollbild-Songtext; bei praktisch mono aufgenommenen Titeln sagt eine kurze Meldung, dass es kaum klappt, und bei synchronem Songtext wird der Effekt „Karaoke“ vorgeschlagen.',
       'Party-Modus: Gäste im selben WLAN scannen einen QR-Code und wünschen sich Songs – ohne App, ohne Konto. Jede Party hat einen eigenen Schlüssel, der nur die Gästeseite öffnet (Jetzt-läuft, Suche, Wunsch, eigene Wünsche) und beim Beenden ungültig wird; Steuerung und Warteschlange bleiben beim Host. Du nimmst Wünsche einzeln oder automatisch an, optional nur stream-sichere Titel. Grenzen: 30 Gäste, 3 offene Wünsche je Gast, ein Wunsch alle 30 Sekunden, keine Duplikate. Standardmäßig aus, alles bleibt im lokalen Netz.',
+      'ListenBrainz (optional): Schicke deinen Hörverlauf an die offene Last.fm-Alternative – Standard aus, der Token liegt verschlüsselt im Windows-Schlüsselspeicher. Gezählt wird nach der Hälfte des Titels (höchstens 4 Minuten), nie bei Radio, Podcasts oder 30-Sekunden-Vorschauen. Gesendet werden nur Titel, Artist, Album und Dauer; ohne Netz warten bis zu 500 Einträge im Puffer und werden mit Backoff nachgesendet. Zu finden unter Einstellungen → Verbindungen, „Trennen“ löscht den Token.',
     ],
     '2.11.0': [
       'Optionale Erfolge: 112 Meilensteine fürs Hören, Sammeln, Entdecken und Machen – vom ersten Titel über 5.000 Titel und 1.000 Stunden bis zu allen 27 Motion-Stilen und allen Extras. Jeder Erfolg gibt Punkte; alle 10 Punkte gibt es einen Schlüssel. Damit lassen sich ausschließlich **neue Profil-Abzeichen** freischalten (12 Stück, vom „Anfang“ bis „Marathon“) – alle bestehenden Funktionen, Themes, Hintergründe, Effekte und Extras bleiben unverändert frei nutzbar. Die Erfolge sind standardmäßig aktiv, lassen sich jederzeit abschalten, Fortschritt bleibt lokal und reist im Backup mit. Erreichte Erfolge erscheinen als große Einblendung mit kurzer Fanfare (Ton in der Ansicht abschaltbar). Zu finden unter Bibliothek → Erfolge und als Karte auf der Startseite.',
@@ -10539,6 +10724,7 @@
       'Background sounds: rain, fireplace, waves, wind and white/pink/brown noise – generated live, no audio files, no downloads. Mix several at once with their own sliders, plus presets; mute and the sleep timer apply too. Button in the player bar and an entry in the command palette, and the separate audio context is suspended as soon as everything is off.',
       'Karaoke mode: removes what both channels share – usually the voice in the middle – and keeps the bass. Strength 0–100 % crossfades smoothly between original and karaoke. Switch it in Settings → Sound or right in the fullscreen lyrics; on practically mono recordings a short note says it barely works, and with synced lyrics the “Karaoke” effect is suggested.',
       'Party mode: guests in the same Wi-Fi scan a QR code and request songs – no app, no account. Every party has its own key that only opens the guest page (now playing, search, wish, your wishes) and becomes invalid when the party ends; controls and queue stay with the host. You accept wishes one by one or automatically, optionally stream-safe titles only. Limits: 30 guests, 3 open wishes per guest, one wish every 30 seconds, no duplicates. Off by default, everything stays on the local network.',
+      'ListenBrainz (optional): send your listening history to the open Last.fm alternative – off by default, the token is stored encrypted in the Windows credential store. Counts after half the title (at most 4 minutes), never for radio, podcasts or 30-second previews. Only title, artist, album and duration are sent; offline up to 500 listens wait in a buffer and are retried with backoff. Find it under Settings → Connections, “Disconnect” deletes the token.',
     ],
     '2.11.0': [
       'Optional achievements: 112 milestones for listening, collecting, discovering and creating – from your first track and 5,000 tracks to 1,000 hours, all 27 motion styles and every extra. Every achievement gives points; every 10 points earn a key. Keys unlock **new profile badges only** (12 of them, from “The beginning” to “Marathon”) – every existing feature, theme, background, effect and extra stays freely usable and unchanged. Achievements are enabled by default, can be switched off at any time, progress stays local and travels with your backup. Reached achievements appear as a large overlay with a short fanfare (sound can be switched off in the view). Find them under Library → Achievements and as a card on the home page.',
@@ -25977,6 +26163,7 @@
     renderSettings();
     refreshStartMenu();
     if (settingsTab === 'connections') refreshParty();
+    if (settingsTab === 'connections') refreshListenbrainz();
   }
 
   // Language lives in settings and takes effect on the next start; the button
@@ -26382,6 +26569,8 @@
         </div>
 
         ${partyPanelHtml()}
+
+        ${listenbrainzPanelHtml()}
 
         <div class="panel">
           <h3>${t('settings.connections.musickitTitle')}</h3>
@@ -28099,6 +28288,17 @@ ${updatePanel()}
         return;
       }
 
+      const listenbrainzAction = event.target.closest('[data-lb-action]');
+      if (listenbrainzAction) {
+        if (listenbrainzAction.dataset.lbAction === 'clear') {
+          await disconnectListenbrainz();
+        } else {
+          const field = $('#opt-lb-token');
+          await setListenbrainzToken(field ? field.value : '');
+        }
+        return;
+      }
+
       const partyAction = event.target.closest('[data-party-action]');
       if (partyAction) {
         const action = partyAction.dataset.partyAction;
@@ -28625,6 +28825,11 @@ ${updatePanel()}
 
       if (event.target.id === 'opt-party-safe') {
         setStreamSafe(event.target.checked);
+        return;
+      }
+
+      if (event.target.id === 'opt-lb-enabled') {
+        setListenbrainzEnabled(event.target.checked);
         return;
       }
 
@@ -29890,6 +30095,90 @@ ${updatePanel()}
       }
       return out;
     },
+    // Smoke only: ListenBrainz with a local tone – scrobble after 50 %, none
+    // for previews/radio, buffer on failure, flush and disconnect.
+    listenbrainzSmoke: async (url) => {
+      if (!window.CMScrobble) return { error: 'CMScrobble fehlt' };
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const saved = {
+        queue: state.queue,
+        enabled: state.scrobble.enabled,
+        hasToken: state.scrobble.hasToken,
+        pending: scrobblePending.slice(),
+        sent: scrobbleSent,
+        key: scrobbleLastKey,
+        failures: scrobbleFailures,
+      };
+      const out = {};
+      await refreshListenbrainz();
+      out.enabled = state.scrobble.enabled;
+      out.user = state.scrobble.user;
+      out.hasToken = state.scrobble.hasToken;
+      const play = async (kind) => {
+        state.queue = queueSlice.replace(
+          [
+            {
+              id: `stream:smoke-scrobble-${kind}`,
+              kind,
+              source: kind === 'preview' ? 'deezer' : 'smoke',
+              title: `Scrobble ${kind}`,
+              artist: 'Scrobble Band',
+              album: 'Scrobble Album',
+              url,
+              duration: 40,
+            },
+          ],
+          0,
+          'queue',
+          { shuffleBase: null }
+        );
+        playFromQueue(0);
+        await wait(1400);
+        audio.currentTime = 21;
+        await wait(1300);
+        return { playing: !audio.paused, time: Number(audio.currentTime.toFixed(1)), duration: Number(audio.duration) || 0, src: Boolean(audio.currentSrc) };
+      };
+      try {
+        out.streamPlay = await play('stream');
+        out.afterStream = { sent: scrobbleSent, pending: scrobblePending.length };
+        out.previewPlay = await play('preview');
+        out.afterPreview = { sent: scrobbleSent, pending: scrobblePending.length };
+        out.radioPlay = await play('radio');
+        out.afterRadio = { sent: scrobbleSent, pending: scrobblePending.length };
+      } finally {
+        if (!audio.paused) audio.pause();
+        state.queue = saved.queue;
+        // Keep the real token/enabled state – the smoke's buffer test needs it.
+        scrobblePending = saved.pending;
+        scrobbleSent = saved.sent;
+        scrobbleLastKey = saved.key;
+        scrobbleFailures = saved.failures;
+        clearTimeout(scrobbleTimer);
+        scrobbleTimer = null;
+        updateScrobbleCounter();
+        applyVolume();
+        setNowPlaying(currentItem());
+      }
+      return out;
+    },
+    // Smoke only: one synthetic listen into the buffer and flush it.
+    listenbrainzQueueTest: () => {
+      if (!window.CMScrobble) return { error: 'CMScrobble fehlt' };
+      scrobblePending = CMScrobble.addToBuffer(
+        scrobblePending,
+        CMScrobble.listen(
+          { id: 'stream:smoke-buffer', kind: 'stream', title: 'Buffered Song', artist: 'Buffer Band', album: 'Buffer Album', duration: 200 },
+          Date.now()
+        )
+      );
+      flushScrobbles();
+      return { pending: scrobblePending.length, sent: scrobbleSent };
+    },
+    listenbrainzFlushTest: () => {
+      flushScrobbles();
+      return { pending: scrobblePending.length, sent: scrobbleSent };
+    },
+    listenbrainzPending: () => ({ pending: scrobblePending.length, sent: scrobbleSent }),
     // Smoke only: put a radio entry in the player and wait for its ICY title.
     radioMetaDemo: async (url, name = 'Smoke Radio') => {
       const previousQueue = state.queue;

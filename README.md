@@ -808,6 +808,15 @@ ihre eigenen Optionen; die Tab-Leiste bleibt beim Scrollen oben stehen.
   laufen durch denselben Songwunsch-Weg („von …“ in der Warteschlange). Optional werden
   Wünsche automatisch angenommen; „Nur stream-sichere Titel“ nutzt den bestehenden Filter.
   Standardmäßig **aus**, alles bleibt im lokalen Netz.
+
+- **ListenBrainz** (optional, *Einstellungen → Verbindungen*): Schickt den Hörverlauf an die
+  offene Last.fm-Alternative. **Standardmäßig aus**; der Token liegt verschlüsselt im
+  Windows-Schlüsselspeicher (ohne sicheren Speicher bleibt die Funktion aus). „Prüfen“ zeigt
+  den Benutzernamen, „Trennen“ löscht den Token. Gezählt wird nach **50 % oder 4 Minuten**
+  (Titel mindestens 30 s), **nie** bei Radio, Podcasts oder 30-Sekunden-Vorschauen. Gesendet
+  werden ausschließlich Titel, Artist, Album und Dauer – keine Pfade, Links oder Geräteinfos.
+  Offline warten bis zu 500 Einträge und werden mit Backoff (429 mit `Retry-After` beachtet)
+  nachgesendet.
 - Der **Mini-Player** bleibt beim Wechseln ins kleine Fenster im Hintergrund mit dem Hauptfenster
   verbunden; optional immer im Vordergrund. Er zeigt die aktuelle Songtext-Zeile und die nächste;
   lange Zeilen laufen einmal durch (bei reduzierter Bewegung nicht). Die Windows-Taskleiste hat

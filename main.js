@@ -4815,6 +4815,12 @@ function createMainWindow() {
         }
 
         try {
+          console.log('SMOKE_LISTENBRAINZ:', JSON.stringify(await smokeListenBrainz()));
+        } catch (error) {
+          console.error('SMOKE_LISTENBRAINZ_FAIL:', error.message);
+        }
+
+        try {
           console.log('SMOKE_MIGRATIONS:', JSON.stringify(await smokeMigrations()));
         } catch (error) {
           console.error('SMOKE_MIGRATIONS_FAIL:', error.message);
@@ -10069,6 +10075,134 @@ async function smokeParty() {
   return result;
 }
 
+// ListenBrainz (2.12): fake API + tone, token validation, one scrobble after
+// half the title, none for previews/radio, buffer on failure, flush, clear.
+async function smokeListenBrainz() {
+  if (!isSmoke) throw new Error('ListenBrainz-Smoke ist nur im Smoke-Profil erlaubt.');
+  const tone = smokeToneWav(40, 8000);
+  const fake = { listens: [], fail: 0, token: 'smoke-token', validates: 0, submits: 0 };
+  const reply = (response, status, data) => {
+    const body = JSON.stringify(data);
+    response.writeHead(status, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) });
+    response.end(body);
+  };
+  const server = http.createServer((request, response) => {
+    const chunks = [];
+    request.on('data', (chunk) => chunks.push(chunk));
+    request.on('end', () => {
+      if (request.url === '/tone.wav') {
+        const range = /^bytes=(\d*)-(\d*)$/.exec(String(request.headers.range || ''));
+        if (range) {
+          const start = range[1] ? Number(range[1]) : 0;
+          const end = range[2] ? Math.min(Number(range[2]), tone.length - 1) : tone.length - 1;
+          const slice = tone.subarray(start, end + 1);
+          response.writeHead(206, {
+            'content-type': 'audio/wav',
+            'content-range': `bytes ${start}-${end}/${tone.length}`,
+            'accept-ranges': 'bytes',
+            'content-length': slice.length,
+            'cache-control': 'no-store',
+          });
+          response.end(slice);
+          return;
+        }
+        response.writeHead(200, {
+          'content-type': 'audio/wav',
+          'content-length': tone.length,
+          'accept-ranges': 'bytes',
+          'cache-control': 'no-store',
+        });
+        response.end(tone);
+        return;
+      }
+      if (request.url === '/1/validate-token') {
+        fake.validates += 1;
+        const auth = String(request.headers.authorization || '');
+        if (auth !== `Token ${fake.token}`) return reply(response, 401, { code: 401, message: 'Invalid token.' });
+        return reply(response, 200, { code: 200, message: 'Token valid.', valid: true, user_name: 'SmokeUser' });
+      }
+      if (request.url === '/1/submit-listens') {
+        fake.submits += 1;
+        if (fake.fail > 0) {
+          fake.fail -= 1;
+          return reply(response, 500, { code: 500, error: 'fail' });
+        }
+        let body = {};
+        try {
+          body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+        } catch {
+          body = {};
+        }
+        (Array.isArray(body.payload) ? body.payload : []).forEach((listen) => fake.listens.push(listen));
+        return reply(response, 200, { status: 'ok', code: 200 });
+      }
+      reply(response, 404, { code: 404 });
+    });
+  });
+  const port = await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => resolve(server.address().port));
+  });
+  const base = `http://127.0.0.1:${port}`;
+  const previousBase = listenbrainzBase;
+  listenbrainzBase = base;
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  try {
+    const run = (script) => mainWindow.webContents.executeJavaScript(script);
+    const invalid = await run("window.cm.listenbrainz('set-token', { token: 'wrong-token' })");
+    const setToken = await run("window.cm.listenbrainz('set-token', { token: 'smoke-token' })");
+    const enable = await run("window.cm.listenbrainz('set-enabled', { enabled: true })");
+    const smoke = await run(`window.CleanMusic.listenbrainzSmoke(${JSON.stringify(`${base}/tone.wav`)})`);
+    const listensAfterStream = fake.listens.length;
+    fake.fail = 1;
+    await run('window.CleanMusic.listenbrainzQueueTest()');
+    await wait(1300);
+    const pending = await run('window.CleanMusic.listenbrainzPending()');
+    await run('window.CleanMusic.listenbrainzFlushTest()');
+    await wait(1600);
+    const pendingAfter = await run('window.CleanMusic.listenbrainzPending()');
+    const clear = await run("window.cm.listenbrainz('clear')");
+    const status = await run("window.cm.listenbrainz('status')");
+    const serialized = JSON.stringify(fake.listens);
+    const onlyClean = !/(?:file:|https?:|[A-Z]:\\|\/Users\/|\/home\/)/i.test(serialized);
+    const result = {
+      invalid: Boolean(invalid) && invalid.ok === false,
+      token: Boolean(setToken && setToken.hasToken && setToken.user === 'SmokeUser'),
+      enabled: Boolean(enable && enable.enabled),
+      smoke,
+      listensAfterStream,
+      pending: pending.pending,
+      pendingAfter: pendingAfter.pending,
+      total: fake.listens.length,
+      onlyClean,
+      cleared: Boolean(clear && clear.hasToken === false),
+      statusCleared: Boolean(status && status.hasToken === false),
+      validates: fake.validates,
+      submits: fake.submits,
+    };
+    const ok =
+      result.invalid && result.token && result.enabled &&
+      smoke && smoke.afterStream && smoke.afterStream.sent === 1 &&
+      smoke.afterPreview && smoke.afterPreview.sent === 1 && smoke.afterPreview.pending === 0 &&
+      smoke.afterRadio && smoke.afterRadio.sent === 1 &&
+      result.listensAfterStream === 1 &&
+      result.pending === 1 && result.pendingAfter === 0 && result.total === 2 &&
+      result.onlyClean && result.cleared && result.statusCleared &&
+      result.validates >= 2 && result.submits >= 3;
+    if (!ok) throw new Error(JSON.stringify(result));
+    return result;
+  } finally {
+    listenbrainzBase = previousBase;
+    listenbrainzCache = null;
+    try {
+      fs.rmSync(listenbrainzFile(), { force: true });
+    } catch {
+      /* nothing stored */
+    }
+    await new Promise((resolve) => server.close(resolve));
+  }
+}
+
 async function smokeRemote() {
   if (!isSmoke) throw new Error('Fernbedienungs-Smoke ist nur im Smoke-Profil erlaubt.');
   const defaultOff = !remoteServer && !readConfig().remoteEnabled;
@@ -10307,6 +10441,208 @@ ipcMain.handle('party-set', (event, patch) => {
 ipcMain.handle('party-resolve', (event, input) =>
   event.sender === (mainWindow && mainWindow.webContents) ? resolvePartyWish(input) : null
 );
+
+/* --- ListenBrainz scrobbling (2.12, optional and off by default) ------- *
+ * The token is encrypted with the OS keystore (safeStorage); without secure
+ * storage the feature stays unavailable. Only api.listenbrainz.org is asked,
+ * redirects are refused, and the only fields that leave the app are artist,
+ * title, album and duration. */
+
+let listenbrainzBase = 'https://api.listenbrainz.org';
+let listenbrainzCache = null;
+
+function listenbrainzSecure() {
+  try {
+    if (!safeStorage.isEncryptionAvailable()) return false;
+    if (process.platform === 'linux' && typeof safeStorage.getSelectedStorageBackend === 'function') {
+      return safeStorage.getSelectedStorageBackend() !== 'basic_text';
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function listenbrainzFile() {
+  return path.join(app.getPath('userData'), 'listenbrainz.json');
+}
+
+function listenbrainzRead() {
+  if (listenbrainzCache) return listenbrainzCache;
+  try {
+    const stored = JSON.parse(fs.readFileSync(listenbrainzFile(), 'utf8'));
+    if (!stored || stored.v !== 1 || typeof stored.enc !== 'string') return null;
+    listenbrainzCache = {
+      enc: stored.enc,
+      user: cleanText(stored.user, 120),
+      enabled: Boolean(stored.enabled),
+    };
+    return listenbrainzCache;
+  } catch {
+    return null;
+  }
+}
+
+function listenbrainzWrite(data) {
+  listenbrainzCache = data;
+  try {
+    fs.writeFileSync(
+      listenbrainzFile(),
+      JSON.stringify({ v: 1, enc: data.enc, user: data.user || '', enabled: Boolean(data.enabled) }),
+      'utf8'
+    );
+  } catch {
+    /* a full disk must not break playback */
+  }
+}
+
+function listenbrainzToken() {
+  const stored = listenbrainzRead();
+  if (!stored || !stored.enc) return '';
+  try {
+    return safeStorage.decryptString(Buffer.from(stored.enc, 'base64'));
+  } catch {
+    return '';
+  }
+}
+
+function listenbrainzStatus() {
+  const stored = listenbrainzRead();
+  return {
+    ok: true,
+    available: listenbrainzSecure(),
+    hasToken: Boolean(stored && stored.enc),
+    user: (stored && stored.user) || '',
+    enabled: Boolean(stored && stored.enabled),
+  };
+}
+
+async function listenbrainzRequest(pathname, options = {}) {
+  const token = String(options.token || listenbrainzToken() || '');
+  if (!token) return { ok: false, error: 'no-token' };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  try {
+    const response = await net.fetch(`${listenbrainzBase}${pathname}`, {
+      method: options.method || 'GET',
+      headers: {
+        Authorization: `Token ${token}`,
+        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+      },
+      body: options.body ? JSON.stringify(options.body) : undefined,
+      redirect: 'error',
+      signal: controller.signal,
+    });
+    const retryAfter = Number(
+      (() => {
+        const value = String(response.headers.get('retry-after') || '').trim();
+        if (/^\d+$/.test(value)) return Number(value) * 1000;
+        const at = Date.parse(value);
+        return Number.isFinite(at) ? Math.max(0, at - Date.now()) : 0;
+      })()
+    ) || 0;
+    const data = await response.json().catch(() => ({}));
+    return { ok: response.ok, status: response.status, data, retryAfter };
+  } catch (error) {
+    return {
+      ok: false,
+      status: 0,
+      error: error.name === 'AbortError' ? 'timeout' : friendlyNetError(error).message || error.message,
+      retryAfter: 0,
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function cleanScrobbleListen(raw) {
+  const meta = raw && raw.track_metadata && typeof raw.track_metadata === 'object' ? raw.track_metadata : null;
+  if (!meta) return null;
+  const artist = cleanText(meta.artist_name, 200);
+  const title = cleanText(meta.track_name, 200);
+  const at = Math.round(Number(raw.listened_at));
+  if (!artist || !title || !Number.isFinite(at) || at < 0) return null;
+  const out = { listened_at: at, track_metadata: { artist_name: artist, track_name: title } };
+  const album = cleanText(meta.release_name, 200);
+  if (album) out.track_metadata.release_name = album;
+  const info = meta.additional_info && typeof meta.additional_info === 'object' ? meta.additional_info : {};
+  const duration = Number(info.duration_ms);
+  out.track_metadata.additional_info = { submission_client: 'CleanMusic' };
+  if (Number.isFinite(duration) && duration > 0) {
+    out.track_metadata.additional_info.duration_ms = Math.round(duration);
+  }
+  return out;
+}
+
+ipcMain.handle('listenbrainz', async (event, action, data) => {
+  if (event.sender !== (mainWindow && mainWindow.webContents)) return { ok: false, error: 'forbidden' };
+  if (!listenbrainzSecure()) return { ok: false, error: 'insecure' };
+  const input = data && typeof data === 'object' ? data : {};
+  if (action === 'status') return listenbrainzStatus();
+  if (action === 'clear') {
+    listenbrainzCache = null;
+    try {
+      fs.rmSync(listenbrainzFile(), { force: true });
+    } catch {
+      /* already gone */
+    }
+    return { ok: true, available: true, hasToken: false, user: '', enabled: false };
+  }
+  if (action === 'set-enabled') {
+    const stored = listenbrainzRead();
+    if (!stored || !stored.enc) return { ok: false, error: 'no-token' };
+    listenbrainzWrite(Object.assign({}, stored, { enabled: Boolean(input.enabled) }));
+    return listenbrainzStatus();
+  }
+  if (action === 'set-token') {
+    const token = cleanText(input.token, 200).trim();
+    if (!/^[A-Za-z0-9_-]{8,200}$/.test(token)) return { ok: false, error: 'invalid' };
+    const check = await listenbrainzRequest('/1/validate-token', { token });
+    const user = check.data && check.data.user_name ? cleanText(check.data.user_name, 120) : '';
+    if (!check.ok || !check.data || check.data.valid !== true || !user) {
+      return { ok: false, error: 'invalid', status: check.status };
+    }
+    let enc = '';
+    try {
+      enc = safeStorage.encryptString(token).toString('base64');
+    } catch {
+      return { ok: false, error: 'insecure' };
+    }
+    listenbrainzWrite({ enc, user, enabled: Boolean(input.enabled) });
+    return listenbrainzStatus();
+  }
+  if (action === 'validate') {
+    const check = await listenbrainzRequest('/1/validate-token');
+    if (!check.ok || !check.data || check.data.valid !== true) return { ok: false, error: 'invalid', status: check.status };
+    const stored = listenbrainzRead();
+    if (stored) listenbrainzWrite(Object.assign({}, stored, { user: cleanText(check.data.user_name, 120) }));
+    return listenbrainzStatus();
+  }
+  if (action === 'submit') {
+    const stored = listenbrainzRead();
+    if (!stored || !stored.enc) return { ok: false, error: 'no-token' };
+    const listens = (Array.isArray(input.listens) ? input.listens : [])
+      .slice(0, 50)
+      .map(cleanScrobbleListen)
+      .filter(Boolean);
+    if (!listens.length) return { ok: false, error: 'empty' };
+    const type = listens.length > 1 || input.type === 'import' ? 'import' : 'single';
+    const result = await listenbrainzRequest('/1/submit-listens', {
+      method: 'POST',
+      body: { listen_type: type, payload: listens },
+    });
+    if (!result.ok) {
+      return {
+        ok: false,
+        status: result.status,
+        error: (result.data && result.data.error) || result.error || 'failed',
+        retryAfter: result.retryAfter,
+      };
+    }
+    return { ok: true, status: result.status, sent: listens.length };
+  }
+  return { ok: false, error: 'bad-action' };
+});
 
 ipcMain.on('mini-command', (event, message) => {
   if (!miniWindow || event.sender !== miniWindow.webContents || !message) return;

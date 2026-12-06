@@ -235,6 +235,20 @@ Quellen-Plugin – in CleanMusic.
   Streams heruntergeladen. Grenzen (30 Gäste, 3 offene Wünsche je Gast, ein Wunsch alle
   30 Sekunden, keine Duplikate) verhindern Missbrauch.
 
+## ListenBrainz (optional, ab 2.12)
+
+- **Standardmäßig aus.** Nur wenn du es in den Einstellungen einschaltest, sendet CleanMusic
+  deinen Hörverlauf an `api.listenbrainz.org` (offene Alternative zu Last.fm). Es gibt kein
+  CleanMusic-Konto und keine Verbindung zu anderen Diensten.
+- Der **Token** wird ausschließlich verschlüsselt über den Schlüsselspeicher des Betriebssystems
+  gespeichert (Electron `safeStorage`); ohne sicheren Speicher bleibt die Funktion aus. „Trennen“
+  löscht den Token von der Festplatte.
+- Gesendet werden **nur Titel, Artist, Album und Dauer** (plus Zeitpunkt) – keine Dateipfade,
+  keine Links, keine Geräte- oder Nutzungsdaten. Radio, Podcasts und 30-Sekunden-Vorschauen
+  werden nie gezählt.
+- Ohne Netz warten bis zu 500 Einträge im Arbeitsspeicher und werden mit Backoff nachgesendet;
+  ein Neustart verwirft ungesendete Einträge. Du kannst die Funktion jederzeit ausschalten.
+
 ## Android-App (APK, ab mobile-1.1.0)
 
 - Vertrieb ausschließlich als APK über die GitHub-Releases, ohne Play Store und ohne Amazon

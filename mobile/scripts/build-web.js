@@ -163,6 +163,7 @@ const mustExist = [
   'core/export.js',
   'core/karaoke.js',
   'core/party.js',
+  'core/scrobble.js',
   'core/alarm.js',
   'core/ambient.js',
   'ambient.js',

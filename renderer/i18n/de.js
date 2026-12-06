@@ -211,6 +211,23 @@
     'settings.connections.send': 'Favoriten & Playlists senden',
     'settings.connections.tvNote':
       'Den Link zeigt CleanMusic TV auf dem Startbildschirm (QR-Code). Am Fernseher einmal bestätigen.',
+    'settings.connections.lbTitle': 'ListenBrainz',
+    'settings.connections.lbText':
+      'Schickt deinen Hörverlauf optional an ListenBrainz (offene Alternative zu Last.fm). Der Token wird verschlüsselt im Windows-Schlüsselspeicher gespeichert.',
+    'settings.connections.lbInsecure': 'Ohne sicheren Schlüsselspeicher ist ListenBrainz nicht verfügbar.',
+    'settings.connections.lbUser': 'Angemeldet als {user}',
+    'settings.connections.lbEnable': 'Scrobbling einschalten',
+    'settings.connections.lbEnableHelp': 'Standardmäßig aus. Gezählt wird nach der Hälfte des Titels (höchstens 4 Minuten).',
+    'settings.connections.lbCounter': '{sent} gesendet · {waiting} warten',
+    'settings.connections.lbClear': 'Trennen',
+    'settings.connections.lbToken': 'Token',
+    'settings.connections.lbCheck': 'Prüfen',
+    'settings.connections.lbPrivacy':
+      'Gesendet werden nur Titel, Artist, Album und Dauer – keine Dateipfade, Links oder Geräteinfos. Radio, Podcasts und 30-Sekunden-Vorschauen werden nie gezählt.',
+    'settings.connections.lbMissingToken': 'Bitte einen Token einfügen.',
+    'settings.connections.lbConnected': 'Verbunden als {user}.',
+    'settings.connections.lbInvalid': 'Der Token ist ungültig oder ListenBrainz nicht erreichbar.',
+    'settings.connections.lbCleared': 'ListenBrainz getrennt.',
     'settings.connections.musickitTitle': 'Apple Music · MusicKit',
     'settings.connections.musickitText':
       'Apple Music ist der einzige große Dienst, der Dritten offizielle In-App-Wiedergabe erlaubt. Dafür brauchst du einen MusicKit-Developer-Token aus deinem Apple-Developer-Account.',

@@ -211,6 +211,23 @@
     'settings.connections.send': 'Send favorites & playlists',
     'settings.connections.tvNote':
       'CleanMusic TV shows the link on its start screen (QR code). Confirm once on the TV.',
+    'settings.connections.lbTitle': 'ListenBrainz',
+    'settings.connections.lbText':
+      'Optionally sends your listening history to ListenBrainz (an open alternative to Last.fm). The token is stored encrypted in the Windows credential store.',
+    'settings.connections.lbInsecure': 'Without secure credential storage ListenBrainz is unavailable.',
+    'settings.connections.lbUser': 'Signed in as {user}',
+    'settings.connections.lbEnable': 'Turn scrobbling on',
+    'settings.connections.lbEnableHelp': 'Off by default. Counts after half the title (at most 4 minutes).',
+    'settings.connections.lbCounter': '{sent} sent · {waiting} waiting',
+    'settings.connections.lbClear': 'Disconnect',
+    'settings.connections.lbToken': 'Token',
+    'settings.connections.lbCheck': 'Check',
+    'settings.connections.lbPrivacy':
+      'Only title, artist, album and duration are sent – no file paths, links or device info. Radio, podcasts and 30-second previews are never counted.',
+    'settings.connections.lbMissingToken': 'Please paste a token.',
+    'settings.connections.lbConnected': 'Connected as {user}.',
+    'settings.connections.lbInvalid': 'The token is invalid or ListenBrainz is unreachable.',
+    'settings.connections.lbCleared': 'ListenBrainz disconnected.',
     'settings.connections.musickitTitle': 'Apple Music · MusicKit',
     'settings.connections.musickitText':
       'Apple Music is the only major service that allows official in-app playback for third parties. You need a MusicKit developer token from your Apple developer account.',
