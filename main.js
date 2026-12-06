@@ -44,6 +44,10 @@ const CMAlbums = require('./renderer/core/albums');
 const CMFreeAudio = require('./renderer/core/freeaudio');
 // Podcasts: feed parser, search results and rules – pure logic shared with the renderer.
 const CMPodcasts = require('./renderer/core/podcasts');
+// Party mode rules (2.12): limits, status machine and cleanup.
+const CMParty = require('./renderer/core/party');
+// Guest names go through the same check as the social names (2.12).
+const CMNames = require('./lib/social-names');
 const mt = mainI18n.t;
 const QRCode = require('qrcode');
 const { createSocial, createFakeServer } = require('./social-main');
@@ -4805,6 +4809,12 @@ function createMainWindow() {
         }
 
         try {
+          console.log('SMOKE_PARTY:', JSON.stringify(await smokeParty()));
+        } catch (error) {
+          console.error('SMOKE_PARTY_FAIL:', error.message);
+        }
+
+        try {
           console.log('SMOKE_MIGRATIONS:', JSON.stringify(await smokeMigrations()));
         } catch (error) {
           console.error('SMOKE_MIGRATIONS_FAIL:', error.message);
@@ -8613,6 +8623,11 @@ async function handleRemoteRequest(request, response) {
   if (!isAllowedRemoteIp(peer)) return sendRemoteJson(response, 403, { error: 'forbidden' });
   if (!remoteHostAllowed(request)) return sendRemoteJson(response, 403, { error: 'forbidden' });
   if (!remoteRateAllowed(request)) return sendRemoteJson(response, 429, { error: 'rate-limit' });
+  // Party guests use their own key and may only reach the party page/endpoints.
+  if (url.pathname === '/party' || url.pathname.startsWith('/api/party/')) {
+    await handlePartyRequest(request, response, url);
+    return;
+  }
   if (!remoteAuthorized(request, url)) return sendRemoteJson(response, 401, { error: 'unauthorized' });
 
   if (request.method === 'GET' && url.pathname === '/') {
@@ -8795,6 +8810,304 @@ function startRemoteServer(port, { smoke = false } = {}) {
       resolve(server.address().port);
     });
   });
+}
+
+/* --- Party mode (2.12): guests in the same Wi-Fi wish songs ------------- *
+ * A second, separate key per party (generated on start, invalid after stop).
+ * The party key opens only /party and /api/party/*; the host key on the same
+ * server stays untouched. Accepted wishes run through the renderer's normal
+ * song-request path (requestedBy = guest name), which also enforces the
+ * "stream-safe" filter when it is on. */
+
+let party = null; // { open, key, startedServer, guests, wishes, autoAccept, nextId }
+let partyTrackCache = new Map();
+let partyWishTracks = new Map(); // wish id → safe catalogue track
+
+function partyAuthorized(request, url) {
+  if (!party || !party.open) return false;
+  if (!remoteHostAllowed(request) || !isAllowedRemoteIp(request.socket.remoteAddress)) return false;
+  const expected = String(party.key || '');
+  const supplied = String(request.headers['x-cm-key'] || url.searchParams.get('k') || '');
+  if (!expected || !supplied) return false;
+  const a = Buffer.from(expected);
+  const b = Buffer.from(supplied);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+function partyGuestKey(request, url, body) {
+  return String(
+    request.headers['x-cm-guest'] || (body && body.guest) || url.searchParams.get('g') || ''
+  ).slice(0, 80);
+}
+
+function partyWishView(wish) {
+  return {
+    id: wish.id,
+    name: wish.name,
+    title: wish.title,
+    artist: wish.artist,
+    status: wish.status,
+    reason: wish.reason,
+    at: wish.at,
+  };
+}
+
+function partyGuestView(guestKey) {
+  if (!party || !party.open) return { ok: false, error: 'closed' };
+  const clean = CMParty.normalize(party);
+  const guest = clean.guests.find((row) => row.key === guestKey);
+  if (!guest) return { ok: false, error: 'guest' };
+  const track = playerState.track
+    ? { title: remoteText(playerState.track.title), artist: remoteText(playerState.track.artist) }
+    : null;
+  const playingNow = (wish) => {
+    if (!track || wish.status !== 'accepted') return false;
+    const sameTitle = wish.title.trim().toLowerCase() === track.title.trim().toLowerCase();
+    const wishArtist = wish.artist.trim().toLowerCase();
+    const trackArtist = track.artist.trim().toLowerCase();
+    return sameTitle && (!wishArtist || !trackArtist || trackArtist.startsWith(wishArtist));
+  };
+  return {
+    ok: true,
+    open: true,
+    name: guest.name,
+    autoAccept: Boolean(party.autoAccept),
+    now: track ? { title: track.title, artist: track.artist, playing: Boolean(playerState.playing) } : null,
+    wishes: CMParty.ownWishes(clean, guestKey)
+      .slice(0, 20)
+      .map((wish) => Object.assign(partyWishView(wish), { playing: playingNow(wish) })),
+  };
+}
+
+async function partyPublic() {
+  if (!party || !party.open) return { open: false, error: null };
+  const ip = isSmoke ? '127.0.0.1' : remoteLanAddress();
+  const port = remoteServer && remoteServer.listening ? remoteServer.address().port : 0;
+  const url = ip && port ? `http://${ip}:${port}/party?k=${encodeURIComponent(party.key)}` : '';
+  let qr = '';
+  if (url) {
+    try {
+      qr = await QRCode.toDataURL(url, { errorCorrectionLevel: 'M', margin: 1, width: 220 });
+    } catch {
+      qr = '';
+    }
+  }
+  return {
+    open: true,
+    url,
+    qr,
+    ip,
+    port,
+    guests: party.guests.length,
+    autoAccept: Boolean(party.autoAccept),
+    wishes: party.wishes.filter((wish) => wish.status === 'waiting').map(partyWishView),
+    recent: party.wishes.slice(-20).reverse().map(partyWishView),
+    error: null,
+  };
+}
+
+function sendPartyState() {
+  partyPublic()
+    .then((state) => sendToRenderer('party-state', state))
+    .catch(() => {});
+}
+
+async function startParty() {
+  if (party && party.open) return partyPublic();
+  const config = readConfig();
+  const wanted = isSmoke ? 0 : Math.max(0, Math.min(65535, Number(config.remotePort) || 4790));
+  let startedServer = false;
+  if (!remoteServer || !remoteServer.listening) {
+    try {
+      await startRemoteServer(wanted, { smoke: isSmoke });
+      startedServer = true;
+    } catch {
+      try {
+        await startRemoteServer(0, { smoke: isSmoke });
+        startedServer = true;
+      } catch (error) {
+        return { open: false, error: friendlyNetError(error).message || 'Der Server konnte nicht gestartet werden.' };
+      }
+    }
+  }
+  party = {
+    open: true,
+    key: crypto.randomBytes(24).toString('hex'),
+    startedServer,
+    guests: [],
+    wishes: [],
+    autoAccept: false,
+    nextId: 0,
+    startedAt: Date.now(),
+  };
+  partyTrackCache.clear();
+  partyWishTracks.clear();
+  return partyPublic();
+}
+
+async function stopParty() {
+  if (!party) return { open: false };
+  const startedServer = party.startedServer;
+  party = null;
+  partyTrackCache.clear();
+  partyWishTracks.clear();
+  if (startedServer) await stopRemoteServer();
+  sendToRenderer('party-state', { open: false });
+  return { open: false };
+}
+
+async function acceptPartyWish(id) {
+  if (!party) return { ok: false, reason: 'closed' };
+  const wish = party.wishes.find((row) => row.id === id && row.status === 'waiting');
+  if (!wish) return { ok: false, reason: 'not-found' };
+  let result = null;
+  try {
+    result = await callRenderer(
+      'partyAccept',
+      { track: partyWishTracks.get(wish.id) || null, title: wish.title, artist: wish.artist, by: wish.name },
+      15000
+    );
+  } catch {
+    result = { ok: false, reason: 'failed' };
+  }
+  const ok = Boolean(result && result.ok);
+  const resolved = CMParty.resolve(
+    { open: true, guests: party.guests, wishes: party.wishes },
+    id,
+    ok ? 'accepted' : 'declined',
+    ok ? '' : (result && result.reason) || 'failed'
+  );
+  party.wishes = resolved.party.wishes;
+  sendPartyState();
+  return { ok, reason: ok ? '' : (result && result.reason) || 'failed' };
+}
+
+async function resolvePartyWish(input) {
+  if (!party) return { ok: false, reason: 'closed' };
+  const id = String((input && input.id) || '');
+  const action = input && input.action === 'decline' ? 'decline' : 'accept';
+  const wish = party.wishes.find((row) => row.id === id && row.status === 'waiting');
+  if (!wish) return { ok: false, reason: 'not-found' };
+  if (action === 'decline') {
+    wish.status = 'declined';
+    wish.reason = String((input && input.reason) || 'host').slice(0, 40);
+    sendPartyState();
+    return { ok: true };
+  }
+  return acceptPartyWish(id);
+}
+
+async function handlePartyRequest(request, response, url) {
+  if (!partyAuthorized(request, url)) return sendRemoteJson(response, 401, { error: 'unauthorized' });
+
+  if (request.method === 'GET' && url.pathname === '/party') {
+    let html;
+    try {
+      html = await fsp.readFile(path.join(ROOT, 'renderer', 'remote', 'party.html'), 'utf8');
+    } catch {
+      return sendRemoteJson(response, 500, { error: 'unavailable' });
+    }
+    html = html.replace('<html lang="de">', `<html lang="${mainI18n.language()}">`);
+    const body = Buffer.from(html, 'utf8');
+    response.writeHead(200, {
+      'content-type': 'text/html; charset=utf-8',
+      'content-length': body.length,
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+      'content-security-policy':
+        "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src https: data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    });
+    response.end(body);
+    return;
+  }
+
+  if (request.method === 'POST' && url.pathname === '/api/party/join') {
+    let body;
+    try {
+      body = await readRemoteBody(request);
+    } catch {
+      return sendRemoteJson(response, 400, { error: 'bad-request' });
+    }
+    const checked = CMNames.checkName(body.name);
+    if (!checked.ok) return sendRemoteJson(response, 400, { error: 'name', message: checked.reason });
+    const supplied = String(body.guest || '').slice(0, 80);
+    const known = party.guests.find((row) => row.key === supplied);
+    const key = known ? known.key : crypto.randomBytes(24).toString('hex');
+    const joined = CMParty.join(party, { key, name: checked.name }, Date.now());
+    if (!joined.ok) return sendRemoteJson(response, 429, { error: joined.reason });
+    party.guests = joined.party.guests;
+    sendPartyState();
+    return sendRemoteJson(response, 200, { ok: true, guest: key, name: checked.name, state: partyGuestView(key) });
+  }
+
+  if (request.method === 'GET' && url.pathname === '/api/party/state') {
+    const guest = partyGuestKey(request, url, null);
+    const view = partyGuestView(guest);
+    return sendRemoteJson(response, view.ok ? 200 : 401, view);
+  }
+
+  if (request.method === 'GET' && url.pathname === '/api/party/search') {
+    const query = String(url.searchParams.get('q') || '').trim().slice(0, 120);
+    if (!query) return sendRemoteJson(response, 200, { tracks: [] });
+    const results = await Promise.allSettled([
+      fetchJson(`https://itunes.apple.com/search?term=${encodeURIComponent(query)}&media=music&entity=song&limit=30&country=DE`),
+      fetchJson(`https://api.deezer.com/search?q=${encodeURIComponent(query)}&limit=30`),
+    ]);
+    const tracks = [];
+    const seen = new Set();
+    results.forEach((result, index) => {
+      if (result.status !== 'fulfilled') return;
+      const list = index === 0 ? normalizeItunes(result.value) : normalizeDeezer(result.value);
+      list.forEach((track) => {
+        const safe = safeRemoteTrack(track);
+        if (!safe) return;
+        const ref = `${safe.source}:${safe.id}`;
+        if (seen.has(ref)) return;
+        seen.add(ref);
+        const id = `p${party.nextId = (party.nextId || 0) + 1}`;
+        partyTrackCache.set(id, safe);
+        tracks.push({ id, title: safe.title, artist: safe.artist, cover: safe.artwork, source: safe.source });
+      });
+    });
+    while (partyTrackCache.size > 120) partyTrackCache.delete(partyTrackCache.keys().next().value);
+    return sendRemoteJson(response, 200, { tracks: tracks.slice(0, 20) });
+  }
+
+  if (request.method === 'POST' && url.pathname === '/api/party/wish') {
+    let body;
+    try {
+      body = await readRemoteBody(request);
+    } catch {
+      return sendRemoteJson(response, 400, { error: 'bad-request' });
+    }
+    const guestKey = partyGuestKey(request, url, body);
+    const guest = party.guests.find((row) => row.key === guestKey);
+    if (!guest) return sendRemoteJson(response, 401, { error: 'guest' });
+    const track = partyTrackCache.get(String(body.track || ''));
+    if (!track) return sendRemoteJson(response, 400, { error: 'track' });
+    const wishId = `p${party.nextId = (party.nextId || 0) + 1}`;
+    const added = CMParty.addWish(
+      party,
+      { id: wishId, guestKey, name: guest.name, title: track.title, artist: track.artist, ref: `${track.source}:${track.id}` },
+      Date.now()
+    );
+    if (!added.ok) {
+      const status = added.reason === 'rate' ? 429 : added.reason === 'limit' || added.reason === 'duplicate' ? 409 : 400;
+      return sendRemoteJson(response, status, { error: added.reason });
+    }
+    party.wishes = added.party.wishes;
+    partyWishTracks.set(wishId, track);
+    sendPartyState();
+    let accepted = false;
+    if (party.autoAccept) {
+      const result = await acceptPartyWish(wishId);
+      accepted = Boolean(result && result.ok);
+    }
+    return sendRemoteJson(response, 200, { ok: true, accepted, state: partyGuestView(guestKey) });
+  }
+
+  sendRemoteJson(response, 404, { error: 'not-found' });
 }
 
 function smokeWavDataUrl() {
@@ -9589,6 +9902,173 @@ async function smokeStartMenu() {
   return result;
 }
 
+// Party mode (2.12): guest key on its own endpoints only, limits, accept via
+// the renderer's song-request path, invalid key and free port after stop.
+async function smokeParty() {
+  if (!isSmoke) throw new Error('Party-Smoke ist nur im Smoke-Profil erlaubt.');
+  await stopParty();
+  const started = await startParty();
+  if (!started.open || !started.port) throw new Error(`Party startet nicht: ${JSON.stringify(started)}`);
+  const base = `http://127.0.0.1:${started.port}`;
+  const partyKey = party.key;
+  const hostKey = String(readConfig().remoteKey || '');
+  const url = (path, key = partyKey) => `${base}${path}${path.includes('?') ? '&' : '?'}k=${encodeURIComponent(key)}`;
+  // Plain http.request without keep-alive: Node's fetch reuses connections and
+  // the remote server's timeouts reset them, which shows up as ECONNRESET.
+  const request = (path, options = {}) =>
+    new Promise((resolve) => {
+      const headers = { 'X-CM-Key': options.hostKey || partyKey, ...(options.headers || {}) };
+      if (options.guest) headers['X-CM-Guest'] = options.guest;
+      let body = null;
+      if (options.body) {
+        body = Buffer.from(JSON.stringify(options.body));
+        headers['content-type'] = 'application/json';
+        headers['content-length'] = String(body.length);
+      }
+      const req = http.request(
+        {
+          host: '127.0.0.1',
+          port: started.port,
+          path: options.href || url(path, options.key),
+          method: options.method || 'GET',
+          headers,
+          agent: false,
+        },
+        (response) => {
+          const chunks = [];
+          response.on('data', (chunk) => chunks.push(chunk));
+          response.on('end', () => {
+            let data = {};
+            try {
+              data = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+            } catch {
+              data = {};
+            }
+            resolve({ status: response.statusCode || 0, headers: response.headers, body: Buffer.concat(chunks).toString('utf8'), data });
+          });
+        }
+      );
+      req.on('error', () => resolve({ status: 0, headers: {}, body: '', data: {} }));
+      if (body) req.write(body);
+      req.end();
+    });
+  const call = (path, options = {}) => request(path, options);
+  const pageResponse = await request('/party');
+  const page = pageResponse.body;
+  const pageCsp = String(pageResponse.headers['content-security-policy'] || '').includes("default-src 'none'");
+  const pageInline = !/<(?:script|link)[^>]+(?:src|href)=["']https?:/i.test(page);
+  const guestOnHostApi = await call('/api/state');
+  const noGuest = await call('/api/party/state');
+  const foreignHost = await new Promise((resolve) => {
+    const req = http.request(
+      { host: '127.0.0.1', port: started.port, path: url('/api/party/state'), method: 'GET', headers: { Host: 'evil.example' }, agent: false },
+      (response) => {
+        response.resume();
+        resolve(response.statusCode || 0);
+      }
+    );
+    req.on('error', () => resolve(0));
+    req.end();
+  });
+  const partyKeyDiffers = !hostKey || partyKey !== hostKey;
+  const hostOnPartyPage = hostKey ? (await request('/party', { key: hostKey, hostKey })).status : 0;
+  const hostOnHostApi = hostKey ? (await request('/api/state', { key: hostKey, hostKey })).status : 0;
+
+  const badName = await call('/api/party/join', { method: 'POST', body: { name: 'x' } });
+  const lena = await call('/api/party/join', { method: 'POST', body: { name: 'Lena' } });
+  const max = await call('/api/party/join', { method: 'POST', body: { name: 'Max' } });
+  const guestA = lena.data && lena.data.guest;
+  const guestB = max.data && max.data.guest;
+  const rejoin = await call('/api/party/join', { method: 'POST', body: { name: 'Lena', guest: guestA } });
+  const guestCount = party.guests.length;
+
+  const tracks = ['Party Song A', 'Party Song B', 'Party Song C', 'Party Song D'].map((title, index) => ({
+    id: `smoke-party-${index}`,
+    source: 'deezer',
+    sourceLabel: 'Deezer',
+    title,
+    artist: 'Smoke Band',
+    preview: `https://cdnt-preview.dzcdn.net/smoke-party-${index}.mp3`,
+    duration: 180,
+    artwork: '',
+    link: `https://www.deezer.com/track/smoke-party-${index}`,
+  }));
+  tracks.forEach((track, index) => partyTrackCache.set(`t${index}`, track));
+  const wish = (guest, track) => call('/api/party/wish', { method: 'POST', guest, body: { track, guest } });
+  const first = await wish(guestA, 't0');
+  const rate = await wish(guestA, 't1');
+  party.wishes.forEach((row) => {
+    if (row.guestKey === guestA) row.at -= 31000;
+  });
+  const second = await wish(guestA, 't1');
+  party.wishes.forEach((row) => {
+    if (row.guestKey === guestA) row.at -= 31000;
+  });
+  const third = await wish(guestA, 't2');
+  const limit = await wish(guestA, 't3');
+  const duplicate = await wish(guestB, 't0');
+
+  const wishA = party.wishes.find((row) => row.title === 'Party Song A');
+  const accepted = await mainWindow.webContents.executeJavaScript(
+    `window.cm.partyResolve(${JSON.stringify({ id: wishA.id, action: 'accept' })})`
+  );
+  const queue = await mainWindow.webContents.executeJavaScript('window.CleanMusic.queue()');
+  const queuedByLena = Array.isArray(queue.items) && queue.items.some((item) => item.by === 'Lena');
+  const guestState = await call('/api/party/state', { guest: guestA });
+  const acceptedWish = (guestState.data.wishes || []).find((wishRow) => wishRow.id === wishA.id);
+  const wishB = party.wishes.find((row) => row.title === 'Party Song B');
+  const declined = await mainWindow.webContents.executeJavaScript(
+    `window.cm.partyResolve(${JSON.stringify({ id: wishB.id, action: 'decline' })})`
+  );
+  const guestAfterDecline = await call('/api/party/state', { guest: guestA });
+  const declinedWish = (guestAfterDecline.data.wishes || []).find((wishRow) => wishRow.id === wishB.id);
+
+  await stopParty();
+  const afterStop = await call('/api/party/state', { guest: guestA });
+  const portFree = !remoteServer;
+
+  const result = {
+    page: pageResponse.status,
+    csp: pageCsp,
+    inline: pageInline,
+    guestOnHostApi: guestOnHostApi.status,
+    noGuest: noGuest.status,
+    foreignHost,
+    keyDiffers: partyKeyDiffers,
+    hostOnParty: hostOnPartyPage,
+    hostOnHostApi,
+    badName: badName.status,
+    join: lena.status,
+    guestCount,
+    rejoinKeepsKey: rejoin.data && rejoin.data.guest === guestA,
+    first: first.status,
+    rate: rate.status,
+    second: second.status,
+    third: third.status,
+    limit: limit.status,
+    duplicate: duplicate.status,
+    accepted: Boolean(accepted && accepted.ok),
+    queuedByLena,
+    acceptedStatus: acceptedWish && acceptedWish.status,
+    declined: Boolean(declined && declined.ok),
+    declinedStatus: declinedWish && declinedWish.status,
+    afterStop: afterStop.status,
+    portFree,
+  };
+  const ok =
+    result.page === 200 && result.csp && result.inline &&
+    result.guestOnHostApi === 401 && result.noGuest === 401 && result.foreignHost === 403 &&
+    result.keyDiffers && result.hostOnParty === 401 && (hostKey ? result.hostOnHostApi === 200 : true) &&
+    result.badName === 400 && result.join === 200 && result.guestCount === 2 && result.rejoinKeepsKey &&
+    result.first === 200 && result.rate === 429 && result.second === 200 && result.third === 200 &&
+    result.limit === 409 && result.duplicate === 409 &&
+    result.accepted && result.queuedByLena && result.acceptedStatus === 'accepted' &&
+    result.declined && result.declinedStatus === 'declined' &&
+    (result.afterStop === 0 || result.afterStop === 401) && result.portFree;
+  if (!ok) throw new Error(JSON.stringify(result));
+  return result;
+}
+
 async function smokeRemote() {
   if (!isSmoke) throw new Error('Fernbedienungs-Smoke ist nur im Smoke-Profil erlaubt.');
   const defaultOff = !remoteServer && !readConfig().remoteEnabled;
@@ -9813,6 +10293,20 @@ ipcMain.handle('remote-set', (event, patch) => event.sender === (mainWindow && m
   ? setRemoteEnabled(Boolean(patch && patch.enabled), patch && patch.port)
   : null);
 ipcMain.handle('remote-rotate', (event) => event.sender === (mainWindow && mainWindow.webContents) ? rotateRemoteKey() : null);
+
+// Party mode (2.12): own lifecycle and keys; the host remote is untouched.
+ipcMain.handle('party-get', (event) => (event.sender === (mainWindow && mainWindow.webContents) ? partyPublic() : null));
+ipcMain.handle('party-start', (event) => (event.sender === (mainWindow && mainWindow.webContents) ? startParty() : null));
+ipcMain.handle('party-stop', (event) => (event.sender === (mainWindow && mainWindow.webContents) ? stopParty() : null));
+ipcMain.handle('party-set', (event, patch) => {
+  if (event.sender !== (mainWindow && mainWindow.webContents) || !party) return { open: false };
+  if (patch && typeof patch.autoAccept === 'boolean') party.autoAccept = patch.autoAccept;
+  sendPartyState();
+  return partyPublic();
+});
+ipcMain.handle('party-resolve', (event, input) =>
+  event.sender === (mainWindow && mainWindow.webContents) ? resolvePartyWish(input) : null
+);
 
 ipcMain.on('mini-command', (event, message) => {
   if (!miniWindow || event.sender !== miniWindow.webContents || !message) return;

@@ -1,0 +1,378 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>CleanMusic Party</title>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --panel: #141a24;
+    --panel3: #1d2532;
+    --text: #e9edf5;
+    --muted: #97a3b8;
+    --accent: #5b8cff;
+    --ok: #35e0c0;
+    --warn: #ffb547;
+    --bad: #ff6b7a;
+    --border: #263042;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    min-height: 100vh;
+    background: radial-gradient(1200px 700px at 10% -10%, #17213a, var(--bg)) fixed;
+    color: var(--text);
+    font: 15px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    padding: 16px 14px 96px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  h1 { font-size: 20px; margin: 0 0 2px; letter-spacing: -0.01em; }
+  .sub { margin: 0 0 16px; color: var(--muted); font-size: 12.5px; }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 14px;
+    margin-bottom: 12px;
+  }
+  .now-title { font-size: 16px; font-weight: 700; }
+  .now-artist { color: var(--muted); font-size: 13px; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  input[type='search'], input[type='text'] {
+    flex: 1 1 auto; min-width: 0;
+    background: var(--panel3); color: var(--text);
+    border: 1px solid var(--border); border-radius: 999px;
+    padding: 10px 14px; font: inherit; font-size: 14px;
+  }
+  input:focus { outline: 2px solid rgba(91, 140, 255, 0.45); outline-offset: 1px; }
+  button {
+    font: inherit; cursor: pointer;
+    border: 1px solid transparent; border-radius: 999px;
+    padding: 10px 16px; background: var(--accent); color: #08111f; font-weight: 700;
+  }
+  button.ghost { background: var(--panel3); color: var(--text); border-color: var(--border); font-weight: 600; }
+  button:disabled { opacity: 0.45; cursor: default; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li.song {
+    display: flex; gap: 10px; align-items: center;
+    padding: 8px 0; border-top: 1px solid var(--border);
+  }
+  li.song:first-child { border-top: 0; }
+  li.song .meta { flex: 1 1 auto; min-width: 0; }
+  .t { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .a { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cover { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; background: var(--panel3); }
+  .status { font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
+  .status.waiting { color: var(--warn); background: rgba(255, 181, 71, 0.14); }
+  .status.accepted { color: var(--ok); background: rgba(53, 224, 192, 0.14); }
+  .status.declined { color: var(--bad); background: rgba(255, 107, 122, 0.14); }
+  .status.playing { color: #08111f; background: var(--ok); }
+  .hint { color: var(--muted); font-size: 12px; margin: 8px 0 0; }
+  .hint.bad { color: var(--bad); }
+  .hidden { display: none !important; }
+  .title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+  .title-row strong { font-size: 13px; }
+  .big { font-size: 17px; padding: 14px 20px; width: 100%; }
+  .note { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+  <h1 id="title">CleanMusic Party</h1>
+  <p class="sub" id="sub">Wünsch dir was – kein Konto nötig.</p>
+
+  <section class="card hidden" id="join">
+    <div class="title-row"><strong id="joinTitle">Wie heißt du?</strong></div>
+    <div class="row">
+      <input id="name" type="text" maxlength="24" autocomplete="off" spellcheck="false" placeholder="Name" />
+    </div>
+    <p class="hint" id="joinHint"></p>
+    <button class="big" id="joinBtn" style="margin-top:10px">Mitmachen</button>
+  </section>
+
+  <main id="app" class="hidden">
+    <section class="card">
+      <div class="title-row"><strong id="nowTitle">Läuft gerade</strong></div>
+      <div class="now-title" id="nowTrack">–</div>
+      <div class="now-artist" id="nowArtist"></div>
+    </section>
+
+    <section class="card">
+      <div class="row">
+        <input id="search" type="search" placeholder="Song suchen" autocomplete="off" spellcheck="false" />
+        <button class="ghost" id="searchBtn">Suchen</button>
+      </div>
+      <ul id="results"></ul>
+      <p class="hint" id="searchHint"></p>
+    </section>
+
+    <section class="card">
+      <div class="title-row"><strong id="mineTitle">Deine Wünsche</strong><span class="note" id="mineCount"></span></div>
+      <ul id="mine"></ul>
+      <p class="hint" id="mineHint"></p>
+    </section>
+
+    <p class="note" id="foot"></p>
+  </main>
+
+<script>
+(function () {
+  'use strict';
+  const TEXT = {
+    de: {
+      title: 'CleanMusic Party',
+      sub: 'Wünsch dir was – kein Konto nötig.',
+      joinTitle: 'Wie heißt du?',
+      joinBtn: 'Mitmachen',
+      namePlaceholder: 'Name',
+      nowTitle: 'Läuft gerade',
+      nothing: 'Gerade läuft nichts.',
+      searchTitle: 'Song suchen',
+      searchPlaceholder: 'Titel oder Artist',
+      searchBtn: 'Suchen',
+      searching: 'Wird gesucht …',
+      noHits: 'Keine Treffer.',
+      wish: 'Wünschen',
+      mineTitle: 'Deine Wünsche',
+      mineEmpty: 'Noch keine Wünsche.',
+      waiting: 'wartet',
+      accepted: 'angenommen',
+      declined: 'abgelehnt',
+      playing: 'läuft',
+      rate: 'Bitte 30 Sekunden warten.',
+      limit: 'Höchstens 3 offene Wünsche.',
+      duplicate: 'Der Titel steht schon auf der Liste.',
+      closed: 'Die Party ist gerade nicht offen.',
+      guest: 'Bitte zuerst mitmachen.',
+      name: 'Bitte einen gültigen Namen eingeben.',
+      track: 'Der Titel ist nicht mehr verfügbar.',
+      fail: 'Das hat nicht geklappt.',
+      sent: 'Wunsch gesendet.',
+      sentAuto: 'Wunsch angenommen.',
+      safe: 'Es laufen nur stream-sichere Titel.',
+      reload: 'Verbindung verloren – neu laden.',
+    },
+    en: {
+      title: 'CleanMusic Party',
+      sub: 'Make a wish – no account needed.',
+      joinTitle: 'What is your name?',
+      joinBtn: 'Join',
+      namePlaceholder: 'Name',
+      nowTitle: 'Now playing',
+      nothing: 'Nothing playing right now.',
+      searchTitle: 'Search a song',
+      searchPlaceholder: 'Title or artist',
+      searchBtn: 'Search',
+      searching: 'Searching …',
+      noHits: 'No results.',
+      wish: 'Request',
+      mineTitle: 'Your wishes',
+      mineEmpty: 'No wishes yet.',
+      waiting: 'waiting',
+      accepted: 'accepted',
+      declined: 'declined',
+      playing: 'playing',
+      rate: 'Please wait 30 seconds.',
+      limit: 'At most 3 open wishes.',
+      duplicate: 'That track is already on the list.',
+      closed: 'The party is not open right now.',
+      guest: 'Please join first.',
+      name: 'Please enter a valid name.',
+      track: 'This track is no longer available.',
+      fail: 'That did not work.',
+      sent: 'Wish sent.',
+      sentAuto: 'Wish accepted.',
+      safe: 'Only stream-safe tracks are allowed.',
+      reload: 'Connection lost – please reload.',
+    },
+  };
+  const lang = (document.documentElement.lang || 'de').toLowerCase().startsWith('en') ? 'en' : 'de';
+  const T = TEXT[lang];
+  const key = new URLSearchParams(location.search).get('k') || '';
+  const store = {
+    get guest() { try { return localStorage.getItem('cm.party.guest') || ''; } catch { return ''; } },
+    set guest(value) { try { localStorage.setItem('cm.party.guest', value); } catch { /* private mode */ } },
+    get name() { try { return localStorage.getItem('cm.party.name') || ''; } catch { return ''; } },
+    set name(value) { try { localStorage.setItem('cm.party.name', value); } catch { /* private mode */ } },
+  };
+  let state = null;
+  let toastTimer = null;
+
+  const $ = (id) => document.getElementById(id);
+  function setText() {
+    document.title = T.title;
+    $('title').textContent = T.title;
+    $('sub').textContent = T.sub;
+    $('joinTitle').textContent = T.joinTitle;
+    $('joinBtn').textContent = T.joinBtn;
+    $('name').placeholder = T.namePlaceholder;
+    $('nowTitle').textContent = T.nowTitle;
+    $('search').placeholder = T.searchPlaceholder;
+    $('searchBtn').textContent = T.searchBtn;
+    $('mineTitle').textContent = T.mineTitle;
+    $('foot').textContent = 'CleanMusic · local only';
+  }
+
+  function call(path, options = {}) {
+    const url = `${path}${path.includes('?') ? '&' : '?'}k=${encodeURIComponent(key)}`;
+    const headers = { 'X-CM-Key': key, 'X-CM-Guest': store.guest };
+    if (options.body) headers['Content-Type'] = 'application/json';
+    return fetch(url, {
+      method: options.method || 'GET',
+      headers,
+      body: options.body ? JSON.stringify(options.body) : undefined,
+      cache: 'no-store',
+    })
+      .then((response) => response.json().catch(() => ({})).then((data) => ({ status: response.status, data })))
+      .catch(() => ({ status: 0, data: {} }));
+  }
+
+  function say(elementId, text, bad) {
+    const element = $(elementId);
+    if (!element) return;
+    element.textContent = text || '';
+    element.classList.toggle('bad', Boolean(bad));
+    clearTimeout(toastTimer);
+    if (text && elementId === 'searchHint') {
+      toastTimer = setTimeout(() => { element.textContent = ''; }, 4000);
+    }
+  }
+
+  function reasonText(reason) {
+    if (reason === 'rate') return T.rate;
+    if (reason === 'limit') return T.limit;
+    if (reason === 'duplicate') return T.duplicate;
+    if (reason === 'closed') return T.closed;
+    if (reason === 'guest') return T.guest;
+    if (reason === 'name') return T.name;
+    if (reason === 'track') return T.track;
+    return T.fail;
+  }
+
+  function renderState() {
+    const open = Boolean(state && state.ok);
+    $('join').classList.toggle('hidden', open || !store.name);
+    if (!store.name) $('join').classList.remove('hidden');
+    $('app').classList.toggle('hidden', !open);
+    if (!state) return;
+    if (!state.ok) {
+      if (state.error === 'guest') {
+        store.guest = '';
+        $('join').classList.remove('hidden');
+        $('app').classList.add('hidden');
+      }
+      return;
+    }
+    const now = state.now;
+    $('nowTrack').textContent = now && now.title ? now.title : T.nothing;
+    $('nowArtist').textContent = now && now.artist ? now.artist : '';
+    const wishes = Array.isArray(state.wishes) ? state.wishes : [];
+    $('mineCount').textContent = String(wishes.length);
+    $('mine').innerHTML = wishes
+      .map((wish) => {
+        const status = wish.playing ? 'playing' : wish.status;
+        const label = T[status] || status;
+        return `<li class="song"><div class="meta"><div class="t">${escapeHtml(wish.title)}</div><div class="a">${escapeHtml(wish.artist || '')}</div></div><span class="status ${status}">${label}</span></li>`;
+      })
+      .join('');
+    $('mineHint').textContent = wishes.length ? '' : T.mineEmpty;
+    if (state.autoAccept) $('foot').textContent = T.sentAuto;
+  }
+
+  function escapeHtml(value) {
+    return String(value == null ? '' : value).replace(/[&<>"']/g, (character) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    })[character]);
+  }
+
+  async function refresh() {
+    const result = await call('/api/party/state');
+    if (result.status === 401) {
+      state = { ok: false, error: 'guest' };
+    } else if (!result.status) {
+      say('mineHint', T.reload, true);
+      return;
+    } else {
+      state = result.data;
+    }
+    renderState();
+  }
+
+  async function join() {
+    const name = $('name').value.trim();
+    if (!name) {
+      say('joinHint', T.name, true);
+      return;
+    }
+    $('joinBtn').disabled = true;
+    const result = await call('/api/party/join', { method: 'POST', body: { name, guest: store.guest } });
+    $('joinBtn').disabled = false;
+    if (!result.data || !result.data.ok) {
+      say('joinHint', result.data && result.data.message ? result.data.message : reasonText(result.data && result.data.error), true);
+      return;
+    }
+    store.name = result.data.name;
+    store.guest = result.data.guest;
+    say('joinHint', '');
+    state = result.data.state || null;
+    renderState();
+    refresh();
+  }
+
+  async function search() {
+    const query = $('search').value.trim();
+    if (!query) return;
+    say('searchHint', T.searching);
+    const result = await call('/api/party/search?q=' + encodeURIComponent(query));
+    if (!result.status) {
+      say('searchHint', T.reload, true);
+      return;
+    }
+    const tracks = (result.data && result.data.tracks) || [];
+    say('searchHint', tracks.length ? '' : T.noHits);
+    $('results').innerHTML = tracks
+      .map((track, index) => `
+        <li class="song">
+          ${track.cover ? `<img class="cover" src="${escapeHtml(track.cover)}" alt="" loading="lazy" />` : '<span class="cover"></span>'}
+          <div class="meta"><div class="t">${escapeHtml(track.title)}</div><div class="a">${escapeHtml(track.artist || '')}</div></div>
+          <button class="ghost" data-index="${index}" data-track="${escapeHtml(track.id)}">${T.wish}</button>
+        </li>`)
+      .join('');
+  }
+
+  async function wish(trackId, button) {
+    button.disabled = true;
+    const result = await call('/api/party/wish', { method: 'POST', body: { track: trackId, guest: store.guest } });
+    button.disabled = false;
+    if (!result.data || !result.data.ok) {
+      say('searchHint', reasonText(result.data && result.data.error), true);
+      return;
+    }
+    say('searchHint', result.data.accepted ? T.sentAuto : T.sent);
+    state = result.data.state || state;
+    renderState();
+  }
+
+  $('joinBtn').addEventListener('click', join);
+  $('searchBtn').addEventListener('click', search);
+  $('search').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') search();
+  });
+  $('results').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-track]');
+    if (button) wish(button.dataset.track, button);
+  });
+
+  setText();
+  if (!key) {
+    $('join').classList.remove('hidden');
+    say('joinHint', T.closed, true);
+    return;
+  }
+  if (store.name) refresh();
+  else $('join').classList.remove('hidden');
+  setInterval(() => { if (store.name) refresh(); }, 5000);
+})();
+</script>
+</body>
+</html>

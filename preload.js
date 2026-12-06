@@ -74,6 +74,16 @@ contextBridge.exposeInMainWorld('cm', {
   remoteGet: () => ipcRenderer.invoke('remote-get'),
   remoteSet: (patch) => ipcRenderer.invoke('remote-set', patch),
   remoteRotate: () => ipcRenderer.invoke('remote-rotate'),
+  partyGet: () => ipcRenderer.invoke('party-get'),
+  partyStart: () => ipcRenderer.invoke('party-start'),
+  partyStop: () => ipcRenderer.invoke('party-stop'),
+  partySet: (patch) => ipcRenderer.invoke('party-set', patch),
+  partyResolve: (input) => ipcRenderer.invoke('party-resolve', input),
+  onPartyState: (listener) => {
+    const wrapped = (_event, state) => listener(state);
+    ipcRenderer.on('party-state', wrapped);
+    return () => ipcRenderer.removeListener('party-state', wrapped);
+  },
   tvPairSend: (input) => ipcRenderer.invoke('tv-pair-send', input),
   diagnosticCopy: () => ipcRenderer.invoke('diagnostic-copy'),
   diagnosticError: (message) => ipcRenderer.send('diagnostic-error', { message: String(message || '') }),

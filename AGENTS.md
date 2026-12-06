@@ -374,6 +374,7 @@ Web-App (2.6.0, `web/`): Dieselbe Oberfläche aus `renderer/` läuft im Browser 
 - `renderer/core/ambient.js` – Hintergrund-Geräusche, Regeln (2.12, `window.CMAmbient`; Test `test/ambient.test.js`, Smoke `SMOKE_AMBIENT`): `SOUNDS`, `PRESETS`, `normalize`, `activeSounds`, `gain`, `withPreset`/`withLevel`.
 - `renderer/ambient.js` – Hintergrund-Geräusche, Web-Audio-Engine (2.12, `window.CMAmbientEngine`): eigener AudioContext, Rausch-Buffer und Filter je Geräusch, LFOs, Kamin-Knackser, `apply`/`stop`/`status`/`signal`; wird bei „alles aus“ suspendiert.
 - `renderer/core/karaoke.js` – Karaoke-Regeln (2.12, reine Logik, `window.CMKaraoke`, **vor `visualizer.js`** geladen, auch in `mobile/scripts/build-web.js`; Test `test/karaoke.test.js`, Smoke `SMOKE_KARAOKE`): `clampAmount`, `blend` (dry/wet/Bass), `monoHint`, `available`, `LOWPASS_HZ`; die Kette selbst in `visualizer.js` (`setKaraoke`, `karaokeLevels`, `outputSignal`).
+- `renderer/core/party.js` – Party-Modus, Regeln (2.12, reine Logik, `window.CMParty`, vor app.js, von `main.js` per `require`; Test `test/party.test.js`, Smoke `SMOKE_PARTY`): `LIMITS`, `join`, `canWish`/`addWish`, `resolve`, `prune`, `ownWishes`, `openWishes`, `trackKey`.
 - `renderer/core/freeaudio.js` – freie Quellen für den Cutter-Modus (Lizenzprüfung je Datei, eine Titel-Form für Openverse/Wikimedia Commons/Internet Archive/incompetech, Merge, Länge-/Lizenz-/Quelle-Filter), geladen als `window.CMFreeAudio`, von `main.js` per `require`; Test `test/freeaudio.test.js`.
 - `renderer/core/wrapped.js` – „Dein Jahr 2026“ (reine Logik, `window.CMWrapped`): Zeitfenster (`availability`/`isOpen`), Kennzahlen aus `CMStats.review` + Verlauf/Favoriten/Playlists/Taste (`metrics`), Folienplan (`plan`), Farben (`PALETTES`/`paint`/`contrast`) und Textvarianten (`textKeys`/`TEXT_KEYS`/`badges`); Test `test/wrapped.test.js`, Smoke `SMOKE_WRAPPED`. Darstellung in `renderer/wrapped-story.js` (`window.CMWrappedStory.open`, Overlay, Folien, Musik, PNG-Teilen-Karte) und `renderer/wrapped.css`; Screenshots per `tools/shoot-wrapped.js`.
 - `renderer/core/cosmetics.js` – kosmetische Extras (2.12, `window.CMCosmetics`, vor `core/supporter.js` geladen): Listen `PLAYER_SKINS`/`APP_ICONS`/`AVATAR_FRAMES`/`CARD_DESIGNS` (je `id`/`label`/`labelEn`, Standard zuerst), `DEFAULTS`, `clean`/`known`/`label`, Paletten für die Teilen-Bilder (`cardPalette` → Rückblick-PNG, `wrappedPalette` → Wrapped-Karte) und `drawDeco` (neon/paper/snow/gold auf einem Canvas). Was gesperrt ist, steht nur in `core/supporter.js`. Test `test/cosmetics.test.js`.
@@ -706,3 +707,29 @@ Hinweis), Werkzeug `data-ly-tool="karaoke"` im Vollbild-Songtext, `SETTINGS_DEFA
 `BACKUP_SETTINGS`. i18n `karaoke.*` beidsprachig. Smoke `SMOKE_KARAOKE` (zwei lokale Stereo-WAVs über http:
 gleicher Ton L+R → mit Karaoke fast still, nur links → hörbar, aus → wieder Original, stumm → 0; misst
 `outputSignal()` nach der Kette).
+
+Party-Modus (2.12): Reine Regeln in `renderer/core/party.js` (`window.CMParty`, vor app.js, von `main.js`
+per `require`; Test `test/party.test.js`): `LIMITS` (30 Gäste, 3 wartende Wünsche je Gast, 30 s Abstand,
+200 Wünsche, 1 h Aufbewahrung), `join` (bekannter Schlüssel aktualisiert den Namen), `canWish`/`addWish`
+(Party offen, Gast bekannt, Titel da, Limit, Abstand, Duplikat über normalisierten Titel+Artist),
+`resolve` (accepted/declined + Grund), `prune`, `ownWishes`, `openWishes`, `trackKey`. `main.js` Abschnitt
+„Party mode“: `party` (open, eigener `key` aus 24 Byte, `startedServer`, guests, wishes, autoAccept, nextId),
+`partyTrackCache`/`partyWishTracks`, `startParty` (startet den Fernbedienungs-Server bei Bedarf – Smoke Port 0,
+sonst konfigurierter Port, Fallback 0; `startedServer` merkt sich, ob die Party ihn gestartet hat), `stopParty`
+(löscht Schlüssel/Caches, stoppt den Server nur, wenn die Party ihn gestartet hat), `partyPublic` (QR über
+`QRCode.toDataURL`, URL `/party?k=…`, Gästezahl, offene Wünsche), `partyGuestView` (Jetzt-läuft, eigene Wünsche,
+`playing` über Titel/Artist-Abgleich), `handlePartyRequest` (`GET /party` Gästeseite, `POST /api/party/join` mit
+`CMNames.checkName` und 24-Byte-Gästeschlüssel, `GET /api/party/state`, `GET /api/party/search` Katalog wie die
+Fernbedienung, `POST /api/party/wish` mit `CMParty.addWish`, Status 429/409/400, Auto-Accept). Routing in
+`handleRemoteRequest` **vor** der Host-Schlüsselprüfung; `partyAuthorized` akzeptiert nur den Party-Schlüssel,
+`remoteAuthorized` nur den Host-Schlüssel (Gäste kommen an keine Host-Endpunkte). Annahme über
+`callRenderer('partyAccept', { track, by })` → Renderer `case 'partyAccept'` (nur Deezer/Apple-Vorschauen mit
+https, Queue-Sperre, Streamsicher-Filter, Duplikat, `enqueue(..., { requestedBy })`). IPC `party-get/start/stop/set/
+resolve`, `preload.js` `partyGet/partyStart/partyStop/partySet/partyResolve/onPartyState` (`party-state`).
+Gästeseite `renderer/remote/party.html` (inline CSS/JS, de/en, Name in `localStorage`, Poll alle 5 s, Suche,
+Wunsch, Status „wartet/angenommen/abgelehnt/läuft“). Host-Panel in Einstellungen → Verbindungen
+(`partyPanelHtml`: QR, Link, Gästezahl, Auto-Accept, „Nur stream-sichere Titel“ = bestehender `streamSafe`,
+offene Wünsche mit ✓/✕, Start/Stopp), `refreshParty` beim Öffnen, `onPartyState` zeichnet neu. i18n `party.*`
+beidsprachig. Smoke `SMOKE_PARTY` (eigene Seite/Schlüssel, Party-Schlüssel auf Host-API 401 und umgekehrt,
+fremder Host 403, Namensprüfung, zwei Gäste, Rate 429, Limit/Doppel 409, Annehmen landet mit „von Lena“ in der
+Warteschlange, Ablehnen, nach Stopp Schlüssel ungültig und Port frei; keine Netzabfragen außer der Seite).

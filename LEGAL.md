@@ -222,6 +222,19 @@ Quellen-Plugin – in CleanMusic.
   behandeln. Keine Cloud, Telemetrie oder lokalen Dateipfade: die Fernbedienung sucht nur im
   öffentlichen Vorschau-Katalog und lädt keine Streams herunter.
 
+## Party-Modus (ab 2.12)
+
+- Standardmäßig **aus**. Beim Start erzeugt CleanMusic einen **eigenen** Schlüssel für die Party;
+  er wird beim Beenden ungültig. Der Schlüssel öffnet nur die Gästeseite (Jetzt-läuft, Suche,
+  Wunsch senden, eigene Wünsche) – keine Wiedergabesteuerung, keine Lautstärke, keine
+  Warteschlangen-Bearbeitung. Der Schlüssel der Handy-Fernbedienung bleibt unverändert.
+- Es gelten dieselben Netzwerkregeln wie bei der Fernbedienung (nur Loopback/private IPv4,
+  `Host`-Prüfung, Begrenzung pro IP, unverschlüsseltes HTTP im privaten WLAN). Gästenamen
+  werden geprüft; es gibt kein Konto, keine E-Mail-Adresse und keinen Server im Internet.
+- Angenommene Wünsche laufen durch den normalen Songwunsch-Weg der App; es werden keine
+  Streams heruntergeladen. Grenzen (30 Gäste, 3 offene Wünsche je Gast, ein Wunsch alle
+  30 Sekunden, keine Duplikate) verhindern Missbrauch.
+
 ## Android-App (APK, ab mobile-1.1.0)
 
 - Vertrieb ausschließlich als APK über die GitHub-Releases, ohne Play Store und ohne Amazon

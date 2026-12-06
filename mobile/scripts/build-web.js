@@ -162,6 +162,7 @@ const mustExist = [
   'core/focus.js',
   'core/export.js',
   'core/karaoke.js',
+  'core/party.js',
   'core/alarm.js',
   'core/ambient.js',
   'ambient.js',

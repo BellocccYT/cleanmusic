@@ -799,6 +799,15 @@ ihre eigenen Optionen; die Tab-Leiste bleibt beim Scrollen oben stehen.
 - **Sicherheit:** Erlaube die Windows-Firewall beim ersten Dialog nur für **Private Netzwerke**.
   Die Verbindung ist unverschlüsseltes HTTP im LAN. Verwende sie nicht in fremden/öffentlichen
   WLANs und teile QR-Code oder Link nur mit vertrauten Geräten.
+- **Party-Modus** (*Einstellungen → Verbindungen → Party-Modus*): Gäste im selben WLAN scannen
+  einen QR-Code und wünschen sich Songs – ohne App, ohne Konto. Jede Party bekommt einen
+  **eigenen Schlüssel**, der beim Beenden ungültig wird; er öffnet nur die Gästeseite
+  (Jetzt-läuft, Suche, Wunsch, eigene Wünsche) und niemals Steuerung, Lautstärke oder
+  Warteschlange. Der normale Fernbedienungs-Schlüssel bleibt unverändert. Grenzen: 30 Gäste,
+  3 offene Wünsche je Gast, ein Wunsch alle 30 Sekunden, keine Duplikate. Angenommene Wünsche
+  laufen durch denselben Songwunsch-Weg („von …“ in der Warteschlange). Optional werden
+  Wünsche automatisch angenommen; „Nur stream-sichere Titel“ nutzt den bestehenden Filter.
+  Standardmäßig **aus**, alles bleibt im lokalen Netz.
 - Der **Mini-Player** bleibt beim Wechseln ins kleine Fenster im Hintergrund mit dem Hauptfenster
   verbunden; optional immer im Vordergrund. Er zeigt die aktuelle Songtext-Zeile und die nächste;
   lange Zeilen laufen einmal durch (bei reduzierter Bewegung nicht). Die Windows-Taskleiste hat

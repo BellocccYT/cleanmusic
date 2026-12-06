@@ -478,6 +478,7 @@
     radioLogQuery: '', // search inside the radio history (view only)
     alarm: loadAlarm(), // music alarm – core/alarm.js
     ambient: loadAmbient(), // background sounds – core/ambient.js + ambient.js
+    party: { open: false, url: '', qr: '', ip: '', port: 0, guests: 0, wishes: [], recent: [], autoAccept: false, error: null },
     achievementFilter: 'all', // view only
   };
 
@@ -10172,6 +10173,7 @@
       'Musik-Wecker: Weckzeit mit Wochentagen, Ziel aus Favoriten (gemischt), „Meine Sender“, einer Playlist oder einem Mix, Schlummern 5/10 Minuten und Einblenden 30–120 Sekunden. Zur Weckzeit kommt das Fenster nach vorn, die Musik startet leise und wird lauter; eine Karte bietet „Schlummern“ und „Aus“. Optional hält CleanMusic den PC wach (Standard aus). Ehrlich: der Wecker klingelt nur, wenn die App läuft – keine Windows-Aufgabenplanung, kein Aufwecken aus dem Standby. Zu finden im Schlaf-Timer-Menü und in der Befehlspalette.',
       'Hintergrund-Geräusche: Regen, Kaminfeuer, Wellen, Wind und weißes/rosa/braunes Rauschen – komplett live erzeugt, keine Audiodateien, keine Downloads. Mehrere gleichzeitig mischbar mit eigenen Reglern, dazu Presets; Stummschalten und Schlaf-Timer wirken mit. Knopf in der Player-Leiste und Eintrag in der Befehlspalette, der eigene Audio-Kontext wird ausgeschaltet, sobald alles aus ist.',
       'Karaoke-Modus: Entfernt, was in beiden Kanälen gleich ist – meist den Gesang in der Mitte – und behält die Bässe. Stärke 0–100 % blendet weich zwischen Original und Karaoke. Einzuschalten in Einstellungen → Klang oder direkt im Vollbild-Songtext; bei praktisch mono aufgenommenen Titeln sagt eine kurze Meldung, dass es kaum klappt, und bei synchronem Songtext wird der Effekt „Karaoke“ vorgeschlagen.',
+      'Party-Modus: Gäste im selben WLAN scannen einen QR-Code und wünschen sich Songs – ohne App, ohne Konto. Jede Party hat einen eigenen Schlüssel, der nur die Gästeseite öffnet (Jetzt-läuft, Suche, Wunsch, eigene Wünsche) und beim Beenden ungültig wird; Steuerung und Warteschlange bleiben beim Host. Du nimmst Wünsche einzeln oder automatisch an, optional nur stream-sichere Titel. Grenzen: 30 Gäste, 3 offene Wünsche je Gast, ein Wunsch alle 30 Sekunden, keine Duplikate. Standardmäßig aus, alles bleibt im lokalen Netz.',
     ],
     '2.11.0': [
       'Optionale Erfolge: 112 Meilensteine fürs Hören, Sammeln, Entdecken und Machen – vom ersten Titel über 5.000 Titel und 1.000 Stunden bis zu allen 27 Motion-Stilen und allen Extras. Jeder Erfolg gibt Punkte; alle 10 Punkte gibt es einen Schlüssel. Damit lassen sich ausschließlich **neue Profil-Abzeichen** freischalten (12 Stück, vom „Anfang“ bis „Marathon“) – alle bestehenden Funktionen, Themes, Hintergründe, Effekte und Extras bleiben unverändert frei nutzbar. Die Erfolge sind standardmäßig aktiv, lassen sich jederzeit abschalten, Fortschritt bleibt lokal und reist im Backup mit. Erreichte Erfolge erscheinen als große Einblendung mit kurzer Fanfare (Ton in der Ansicht abschaltbar). Zu finden unter Bibliothek → Erfolge und als Karte auf der Startseite.',
@@ -10536,6 +10538,7 @@
       'Music alarm: alarm time with weekdays, a target from the favorites (shuffled), “My stations”, a playlist or a mix, snooze 5/10 minutes and a 30–120 second fade-in. At the alarm time the window comes forward, the music starts quietly and grows louder; a card offers “Snooze” and “Off”. Optionally CleanMusic keeps the PC awake (off by default). Honest: the alarm only rings while the app runs – no Windows task scheduler, no waking from standby. Find it in the sleep-timer menu and the command palette.',
       'Background sounds: rain, fireplace, waves, wind and white/pink/brown noise – generated live, no audio files, no downloads. Mix several at once with their own sliders, plus presets; mute and the sleep timer apply too. Button in the player bar and an entry in the command palette, and the separate audio context is suspended as soon as everything is off.',
       'Karaoke mode: removes what both channels share – usually the voice in the middle – and keeps the bass. Strength 0–100 % crossfades smoothly between original and karaoke. Switch it in Settings → Sound or right in the fullscreen lyrics; on practically mono recordings a short note says it barely works, and with synced lyrics the “Karaoke” effect is suggested.',
+      'Party mode: guests in the same Wi-Fi scan a QR code and request songs – no app, no account. Every party has its own key that only opens the guest page (now playing, search, wish, your wishes) and becomes invalid when the party ends; controls and queue stay with the host. You accept wishes one by one or automatically, optionally stream-safe titles only. Limits: 30 guests, 3 open wishes per guest, one wish every 30 seconds, no duplicates. Off by default, everything stays on the local network.',
     ],
     '2.11.0': [
       'Optional achievements: 112 milestones for listening, collecting, discovering and creating – from your first track and 5,000 tracks to 1,000 hours, all 27 motion styles and every extra. Every achievement gives points; every 10 points earn a key. Keys unlock **new profile badges only** (12 of them, from “The beginning” to “Marathon”) – every existing feature, theme, background, effect and extra stays freely usable and unchanged. Achievements are enabled by default, can be switched off at any time, progress stays local and travels with your backup. Reached achievements appear as a large overlay with a short fanfare (sound can be switched off in the view). Find them under Library → Achievements and as a card on the home page.',
@@ -25032,6 +25035,30 @@
           return { ok: true };
         });
         break;
+      case 'partyAccept':
+        answerPlayerCall(callId, () => {
+          const track = value && value.track;
+          const by = requestName(value && value.by);
+          if (!track || !['apple', 'deezer'].includes(track.source) || !/^https:\/\//i.test(track.preview || '')) {
+            return { ok: false, reason: 'track' };
+          }
+          if (!by) return { ok: false, reason: 'guest' };
+          // Stream-safe on: catalogue previews never pass the licence filter.
+          if (streamSafeOn()) return { ok: false, reason: 'not-safe' };
+          if (state.settings.queueLock) return { ok: false, reason: 'locked' };
+          const entry = previewEntry(track);
+          const key = matchKey(entry);
+          const { items, index } = state.queue;
+          if (
+            (items[index] && matchKey(items[index]) === key) ||
+            items.slice(index + 1).some((row) => matchKey(row) === key)
+          ) {
+            return { ok: false, reason: 'duplicate' };
+          }
+          enqueue([entry], 'end', { requestedBy: by, requestedAt: Date.now() });
+          return { ok: true };
+        });
+        break;
       case 'remoteRadio':
         answerPlayerCall(callId, () => {
           const station = value && value.station;
@@ -25949,6 +25976,7 @@
     showView('settings');
     renderSettings();
     refreshStartMenu();
+    if (settingsTab === 'connections') refreshParty();
   }
 
   // Language lives in settings and takes effect on the next start; the button
@@ -25970,6 +25998,145 @@
       <p class="muted small">${t('settings.language.note')}</p>
       <p class="muted small">${t('settings.language.partial')}</p>
     </div>`;
+  }
+
+  // Party mode (2.12): host panel with QR, open wishes and the auto-accept
+  // switch. Guests use their own key and page; the phone remote is separate.
+  function partyAvailable() {
+    return Boolean(bridge && bridge.partyStart);
+  }
+
+  function partyPanelHtml() {
+    if (!partyAvailable()) return '';
+    const data = state.party || {};
+    const wishes = Array.isArray(data.wishes) ? data.wishes : [];
+    return `
+      <div class="panel" id="party-panel">
+        <h3>${t('party.title')}</h3>
+        <p>${t('party.intro')}</p>
+        ${
+          data.open
+            ? `<div class="row party-open" style="align-items:flex-start;gap:14px;flex-wrap:wrap">
+                ${
+                  data.qr
+                    ? `<img src="${esc(data.qr)}" alt="${esc(t('party.qrAlt'))}" width="150" height="150"
+                         style="border-radius:10px;background:white;padding:5px" />`
+                    : ''
+                }
+                <div style="flex:1 1 220px;min-width:0">
+                  <strong>${t('party.openOnPhone')}</strong>
+                  <p class="small"><a href="${esc(data.url || '')}" id="party-link">${esc(data.url || '')}</a></p>
+                  <p class="muted small">${esc(t('party.guestsHere', { count: Number(data.guests) || 0 }))}</p>
+                  <label class="toggle-row">
+                    <span>
+                      <strong>${t('party.autoAccept')}</strong>
+                      <small>${t('party.autoAcceptHelp')}</small>
+                    </span>
+                    <input type="checkbox" id="opt-party-auto" ${data.autoAccept ? 'checked' : ''} />
+                  </label>
+                  <label class="toggle-row">
+                    <span>
+                      <strong>${t('party.safe')}</strong>
+                      <small>${t('party.safeHelp')}</small>
+                    </span>
+                    <input type="checkbox" id="opt-party-safe" ${streamSafeOn() ? 'checked' : ''} />
+                  </label>
+                </div>
+              </div>
+              <div class="row" style="margin-top:10px">
+                <button class="btn ghost small danger" data-party-action="stop">${t('party.stop')}</button>
+                <button class="btn ghost small" data-party-action="refresh">${t('party.refresh')}</button>
+              </div>
+              <h4 class="party-head">${esc(t('party.wishesTitle', { count: wishes.length }))}</h4>
+              ${
+                wishes.length
+                  ? `<ul class="party-wishes">${wishes
+                      .map(
+                        (wish) => `<li class="party-wish">
+                          <div class="party-wish-song">
+                            <strong>${esc(wish.title)}</strong>
+                            <small>${esc(
+                              [wish.artist, t('party.by', { name: wish.name })].filter(Boolean).join(' · ')
+                            )}</small>
+                          </div>
+                          <span class="row" style="gap:6px">
+                            <button class="btn primary small" data-party-action="accept" data-party-id="${esc(
+                              wish.id
+                            )}">✓ ${t('party.accept')}</button>
+                            <button class="btn ghost small" data-party-action="decline" data-party-id="${esc(
+                              wish.id
+                            )}">✕ ${t('party.decline')}</button>
+                          </span>
+                        </li>`
+                      )
+                      .join('')}</ul>`
+                  : `<p class="muted small">${t('party.noWishes')}</p>`
+              }`
+            : `<div class="row">
+                 <button class="btn primary" data-party-action="start">${t('party.start')}</button>
+                 <button class="btn ghost small" data-party-action="refresh">${t('party.refresh')}</button>
+               </div>
+               ${data.error ? `<p class="muted small">${esc(data.error)}</p>` : ''}`
+        }
+        <p class="muted small">${t('party.localNote')}</p>
+      </div>`;
+  }
+
+  async function refreshParty() {
+    if (!partyAvailable()) return;
+    try {
+      const result = await bridge.partyGet();
+      if (result) state.party = Object.assign({}, state.party, result);
+    } catch {
+      /* panel keeps its last state */
+    }
+    if (state.view === 'settings' && settingsTab === 'connections') renderSettings();
+  }
+
+  async function startPartyMode() {
+    if (!partyAvailable()) return;
+    let result = null;
+    try {
+      result = await bridge.partyStart();
+    } catch (error) {
+      result = { open: false, error: error.message };
+    }
+    state.party = Object.assign({}, state.party, result || {});
+    renderSettings();
+    if (state.party.error) toast(state.party.error);
+    else toast(t('party.started'));
+  }
+
+  async function stopPartyMode() {
+    if (!partyAvailable()) return;
+    let result = null;
+    try {
+      result = await bridge.partyStop();
+    } catch {
+      result = null;
+    }
+    state.party = Object.assign({}, state.party, result || { open: false, wishes: [], recent: [], url: '', qr: '' });
+    renderSettings();
+    toast(t('party.stopped'));
+  }
+
+  async function resolvePartyWishUi(id, action) {
+    if (!partyAvailable()) return;
+    let result = null;
+    try {
+      result = await bridge.partyResolve({ id, action });
+    } catch {
+      result = null;
+    }
+    if (result && !result.ok && result.reason !== 'not-found') {
+      toast(t('party.declinedReason', { reason: partyReasonText(result.reason) }));
+    }
+    await refreshParty();
+  }
+
+  function partyReasonText(reason) {
+    const key = `party.reason.${reason}`;
+    return CMI18n.has(key) ? t(key) : t('party.reason.failed');
   }
 
   function renderSettings() {
@@ -26213,6 +26380,8 @@
           </div>
           <p class="muted small">${t('settings.connections.tvNote')}</p>
         </div>
+
+        ${partyPanelHtml()}
 
         <div class="panel">
           <h3>${t('settings.connections.musickitTitle')}</h3>
@@ -27930,6 +28099,18 @@ ${updatePanel()}
         return;
       }
 
+      const partyAction = event.target.closest('[data-party-action]');
+      if (partyAction) {
+        const action = partyAction.dataset.partyAction;
+        if (action === 'start') await startPartyMode();
+        else if (action === 'stop') await stopPartyMode();
+        else if (action === 'refresh') await refreshParty();
+        else if (action === 'accept' || action === 'decline') {
+          await resolvePartyWishUi(partyAction.dataset.partyId, action);
+        }
+        return;
+      }
+
       const tvPair = event.target.closest('[data-tv-pair]');
       if (tvPair) {
         if (!bridge.tvPairSend) {
@@ -28433,6 +28614,17 @@ ${updatePanel()}
 
       if (event.target.id === 'opt-karaoke') {
         setKaraoke(event.target.checked);
+        return;
+      }
+
+      if (event.target.id === 'opt-party-auto') {
+        state.party.autoAccept = event.target.checked;
+        if (bridge.partySet) bridge.partySet({ autoAccept: state.party.autoAccept }).catch(() => {});
+        return;
+      }
+
+      if (event.target.id === 'opt-party-safe') {
+        setStreamSafe(event.target.checked);
         return;
       }
 
@@ -29235,6 +29427,12 @@ ${updatePanel()}
       });
     }
     if (bridge.onPluginsChanged) bridge.onPluginsChanged(() => refreshPlugins(false));
+    if (bridge.onPartyState) {
+      bridge.onPartyState((next) => {
+        state.party = Object.assign({}, state.party, next || {});
+        if (state.view === 'settings' && settingsTab === 'connections') renderSettings();
+      });
+    }
     if (bridge.onStageScene) bridge.onStageScene(applyStageScene);
     if (bridge.stageGet) bridge.stageGet().then(applyStageScene).catch(() => {});
     if (bridge.onMediaRedirect) bridge.onMediaRedirect(onMediaRedirectEvent);
@@ -31044,7 +31242,7 @@ ${updatePanel()}
       upcoming: state.queue.upcoming,
       length: state.queue.items.length,
       current: currentItem() ? currentItem().title : null,
-      items: state.queue.items.map((entry) => ({ id: entry.id, title: entry.title, queued: Boolean(entry.queued), autoplay: Boolean(entry.autoplay) })),
+      items: state.queue.items.map((entry) => ({ id: entry.id, title: entry.title, queued: Boolean(entry.queued), autoplay: Boolean(entry.autoplay), by: entry.requestedBy || '' })),
       autoplayPending: Boolean(autoplayTask),
     }),
     enqueueAt: (key, index, mode) => enqueue(entryAt(key, index), mode),
