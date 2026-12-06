@@ -1856,16 +1856,19 @@
     // Auch in der installierten App sichtbar: dort fehlt die Adresszeile, also
     // ist der Knopf der einzige Weg, den Helfer (nach-)zuverbinden.
     const connected = Boolean(helper.ready);
-    // Nur zeigen, wenn ein eigener Helfer bekannt ist (Port 4791, gemerkte
-    // Adresse oder ?helper=) – sonst gibt es für Besucher nichts zu verbinden.
+    // Knopf oben nur, wenn ein eigener Helfer bekannt ist (Port 4791, gemerkte
+    // Adresse oder ?helper=) – sonst steht dort für Besucher nichts an.
     const known = connected || helper.needsPassword || helperCandidates().length > 0;
     if (button) button.hidden = connected || !known;
     if (row) {
-      row.hidden = !known;
+      // Der Eintrag in der Seitenleiste (am Handy im „Mehr“-Blatt) ist immer
+      // sichtbar. Sonst käme ein Gerät, das den Helfer noch nicht kennt, nie an
+      // den Verbinden-Dialog – genau der Fall „kein Knopf auf Handy und PC“.
+      row.hidden = false;
       const title = row.querySelector('#cm-connect-title');
       const sub = row.querySelector('#cm-connect-sub');
       const off = row.querySelector('#cm-connect-off');
-      if (title) title.textContent = connected ? 'Volle Titel' : 'Volle Titel';
+      if (title) title.textContent = 'Volle Titel';
       if (sub) sub.textContent = connected ? `Verbunden mit ${helperLabel()}` : 'Mit dem Quellen-Helfer verbinden';
       if (off) off.hidden = !connected;
       row.classList.toggle('connected', connected);
@@ -1879,10 +1882,11 @@
       box.id = 'cm-connect-dialog';
       box.className = 'cm-modal';
       box.innerHTML = `
-        <div class="cm-modal-card" role="dialog" aria-modal="true" aria-labelledby="cm-connect-title">
-          <h2 id="cm-connect-title">Quellen-Helfer verbinden</h2>
+        <div class="cm-modal-card" role="dialog" aria-modal="true" aria-labelledby="cm-connect-dialog-title">
+          <h2 id="cm-connect-dialog-title">Quellen-Helfer verbinden</h2>
           <p class="cm-modal-text">Volle Titel kommen von deinem eigenen Quellen-Helfer auf deinem Rechner oder Server.
-            Adresse und Passwort bleiben auf diesem Gerät und erscheinen nicht in der Adresszeile.</p>
+            Adresse und Passwort bleiben auf diesem Gerät und erscheinen nicht in der Adresszeile.
+            Ohne Helfer bleibt die App bei den 30-Sekunden-Vorschauen – das ist kein Fehler.</p>
           <label class="cm-field"><span>Adresse</span>
             <input id="cm-helper-url" type="url" inputmode="url" autocomplete="url" spellcheck="false"
               placeholder="https://dein-server.example" /></label>
@@ -2058,6 +2062,11 @@
     // (Safari, Firefox) erklärt er in zwei Sätzen, wo es langgeht.
     else offerInstall();
     syncConnectButton();
+    // Gemerkten Helfer sofort prüfen – aber nur, wenn überhaupt eine Adresse
+    // bekannt ist (Port 4791, gemerkte Adresse, ?helper=). Ohne das blieb der
+    // Zustand bis zum ersten Öffnen der Plugin-Karte auf „verbinden“ stehen,
+    // und ein verbundenes Gerät zeigte nach dem Neuladen gar nichts.
+    probeHelper();
   });
 
   /* ------------------------------------------------------------------ *

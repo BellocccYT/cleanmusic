@@ -285,6 +285,23 @@ async function main() {
   }
   assert.ok(bridge.includes('CMLyricsPhotos'), 'bridge.js nutzt das Bilder-Modul');
 
+  // Verbinden-Eintrag: der Eintrag in der Seitenleiste ist immer sichtbar,
+  // sonst käme ein Gerät ohne bekannten Helfer nie an den Dialog; beim Start
+  // wird eine schon bekannte Adresse sofort geprüft.
+  assert.ok(bridge.includes('row.hidden = false'), 'bridge.js zeigt den Verbinden-Eintrag immer');
+  const startHandler = bridge.slice(bridge.indexOf("if (installedAlready()) root.dataset.standalone = '1';"));
+  assert.ok(
+    startHandler.slice(0, 900).includes('probeHelper()'),
+    'bridge.js prüft beim Start einen schon bekannten Helfer'
+  );
+  const css = fs.readFileSync(path.join(__dirname, '..', 'web', 'web.css'), 'utf8');
+  const rowRule = css.slice(css.indexOf('.cm-connect-row {'), css.indexOf('.cm-connect-main {'));
+  assert.ok(rowRule.includes('display: flex'), 'web.css zeigt den Verbinden-Eintrag auch am Desktop');
+  assert.ok(
+    css.includes('.cm-connect-row[hidden]'),
+    'web.css kann den Eintrag trotzdem ausblenden'
+  );
+
   const build = fs.readFileSync(path.join(__dirname, '..', 'web', 'scripts', 'build.js'), 'utf8');
   assert.ok(build.includes("'lyrics-photos.js'"), 'build.js kopiert lyrics-photos.js');
   assert.ok(
