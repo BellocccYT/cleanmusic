@@ -1101,13 +1101,17 @@
 
     lyricsGet: async (query) => {
       const input = query && typeof query === 'object' ? query : {};
+      // Shared matching rules (renderer/core/lyrics-match.js): the record that
+      // belongs to the playing title, not merely the first search hit.
+      const LM = typeof window !== 'undefined' ? window.CMLyricsMatch : null;
+      const wanted = LM ? LM.wantedOf(input) : null;
       const title = cleanText(input.title, 200).trim();
       const artist = cleanText(input.artist, 200)
         .split(/,|;| & | feat\.? | ft\.? /i)[0]
         .trim();
-      if (!title) return { lines: [], plain: '', error: 'Kein Titel.' };
-      const duration = Math.round(Number(input.duration) || 0);
-      const key = `${artist}|${title}`.toLowerCase();
+      const meta = wanted || { title, artist, album: cleanText(input.album, 200).trim(), duration: Math.round(Number(input.duration) || 0) };
+      if (!meta.title) return { lines: [], plain: '', error: 'Kein Titel.' };
+      const key = `${artist}|${title}|${meta.duration || 0}`.toLowerCase();
       if (!input.refresh && lyricsCache.has(key)) return lyricsCache.get(key);
 
       const pick = (entry) =>
@@ -1116,52 +1120,154 @@
               lines: parseLrc(entry.syncedLyrics),
               plain: cleanLyrics(entry.plainLyrics || ''),
               instrumental: Boolean(entry.instrumental),
+              id: Number(entry.id) || 0,
+              duration: Math.round(Number(entry.duration) || 0),
             }
           : null;
 
+      const rowsOf = (list) => {
+        const seen = new Set();
+        const rows = [];
+        (Array.isArray(list) ? list : []).forEach((entry) => {
+          if (!entry || typeof entry !== 'object') return;
+          const id = Number(entry.id) || 0;
+          const rowKey = id
+            ? `id:${id}`
+            : [entry.trackName || '', entry.artistName || '', entry.albumName || '', Number(entry.duration) || 0].join('|');
+          if (seen.has(rowKey)) return;
+          seen.add(rowKey);
+          rows.push(entry);
+        });
+        return rows;
+      };
+
+      const altSummary = (entry) => {
+        if (!entry || typeof entry !== 'object') return null;
+        const id = Number(entry.id) || 0;
+        if (!id && !entry.syncedLyrics && !entry.plainLyrics) return null;
+        return {
+          id,
+          title: cleanText(entry.trackName || entry.name || '', 200),
+          artist: cleanText(entry.artistName || '', 200),
+          album: cleanText(entry.albumName || '', 200),
+          duration: Math.round(Number(entry.duration) || 0),
+          synced: Boolean(entry.syncedLyrics),
+          plain: Boolean(entry.plainLyrics),
+          instrumental: Boolean(entry.instrumental),
+        };
+      };
+
+      const alternativesOf = (entries, chosenId) => {
+        const ordered = LM ? LM.rank(entries, wanted).map((row) => row.entry) : entries;
+        const seen = new Set();
+        const rows = [];
+        ordered.concat(entries.filter((entry) => !ordered.includes(entry))).forEach((entry) => {
+          const row = altSummary(entry);
+          if (!row) return;
+          if (chosenId && row.id === chosenId) return;
+          const rowKey = row.id ? `id:${row.id}` : `${row.title}|${row.artist}|${row.duration}`;
+          if (seen.has(rowKey)) return;
+          seen.add(rowKey);
+          rows.push(row);
+        });
+        return rows.slice(0, 12);
+      };
+
+      const searchUrl = (plan) => {
+        const search = new URLSearchParams();
+        Object.keys(plan || {}).forEach((name) => {
+          if (plan[name]) search.set(name, String(plan[name]));
+        });
+        return `https://lrclib.net/api/search?${search}`;
+      };
+
+      const wantedId = Math.round(Number(input.id) || 0);
+      let entries = [];
       let result = null;
+      let match = { best: null, rows: [], weak: false, instrumental: false };
       let unreachable = false;
-      try {
-        const params = new URLSearchParams({ track_name: title, artist_name: artist });
-        if (input.album) params.set('album_name', cleanText(input.album, 200));
-        if (duration) params.set('duration', String(duration));
-        result = pick(await requestJson(`https://lrclib.net/api/get?${params}`));
-        if (!result || (!result.lines.length && !result.plain)) {
-          const list = await requestJson(
-            `https://lrclib.net/api/search?${new URLSearchParams({ track_name: title, artist_name: artist })}`
-          );
-          const entries = Array.isArray(list) ? list : [];
-          const best =
-            entries.find((entry) => entry && entry.syncedLyrics) || entries.find((entry) => entry && entry.plainLyrics);
-          if (best) result = pick(best);
+
+      if (wantedId) {
+        try {
+          result = pick(await requestJson(`https://lrclib.net/api/get/${wantedId}`));
+        } catch (error) {
+          return { lines: [], plain: '', error: 'Diese Songtext-Version ist gerade nicht erreichbar.' };
         }
-      } catch {
-        unreachable = true;
+        if (!result || (!result.lines.length && !result.plain)) {
+          return { lines: [], plain: '', error: 'Diese Songtext-Version ist nicht mehr verfügbar.' };
+        }
+      } else {
+        const plans = LM ? LM.queries(wanted) : [{ track_name: meta.title, artist_name: meta.artist }];
+        try {
+          if (meta.title && meta.artist) {
+            const exact = new URLSearchParams({ track_name: meta.title, artist_name: meta.artist });
+            if (meta.album) exact.set('album_name', meta.album);
+            if (meta.duration) exact.set('duration', String(meta.duration));
+            try {
+              const entry = await requestJson(`https://lrclib.net/api/get?${exact}`);
+              if (entry) entries.push(entry);
+            } catch (error) {
+              if (!/HTTP 404/.test(String(error && error.message))) throw error;
+            }
+          }
+          if (plans[0]) entries = entries.concat(rowsOf(await requestJson(searchUrl(plans[0]))));
+        } catch {
+          unreachable = true;
+        }
+        entries = rowsOf(entries);
+        match = LM
+          ? LM.pickBest(entries, wanted)
+          : { best: entries.length ? { entry: entries[0], score: 0, gap: 0 } : null, weak: !entries.length, instrumental: false };
+        if (LM && (!match.best || match.weak) && plans[1]) {
+          try {
+            entries = rowsOf(entries.concat(rowsOf(await requestJson(searchUrl(plans[1])))));
+            match = LM.pickBest(entries, wanted);
+          } catch {
+            unreachable = true;
+          }
+        }
+        result = match.best ? pick(match.best.entry) : null;
       }
+
+      const alternatives = wantedId ? [] : alternativesOf(entries, result ? result.id : 0);
+
       if (!result || (!result.lines.length && !result.plain)) {
-        if (!(result && result.instrumental) && artist) {
+        if (!(match.instrumental || (result && result.instrumental)) && meta.artist) {
           try {
             const ovh = await requestJson(
-              `https://api.lyrics.ovh/v1/${encodeURIComponent(artist)}/${encodeURIComponent(title)}`
+              `https://api.lyrics.ovh/v1/${encodeURIComponent(meta.artist)}/${encodeURIComponent(meta.title)}`
             );
             const plain = cleanLyrics((ovh && ovh.lyrics) || '');
-            if (plain) result = { lines: [], plain, instrumental: false, source: 'ovh' };
+            if (plain) result = { lines: [], plain, instrumental: false, source: 'ovh', id: 0, duration: meta.duration || 0 };
           } catch {
             /* keine Ausweichquelle */
           }
         }
       }
       if (unreachable && (!result || (!result.lines.length && !result.plain))) {
-        return { lines: [], plain: '', error: 'Die Songtext-Suche ist gerade nicht erreichbar.' };
+        return { lines: [], plain: '', alternatives, error: 'Die Songtext-Suche ist gerade nicht erreichbar.' };
       }
+      const instrumentalOnly = match.instrumental || Boolean(result && result.instrumental);
       const out =
         result && (result.lines.length || result.plain)
-          ? { lines: result.lines, plain: result.plain, source: result.source || 'lrclib', error: null }
+          ? {
+              lines: result.lines,
+              plain: result.plain,
+              source: result.source || 'lrclib',
+              id: result.id || 0,
+              duration: result.duration || 0,
+              alternatives,
+              weak: Boolean(match.weak),
+              error: null,
+            }
           : {
               lines: [],
               plain: '',
               source: '',
-              error: result && result.instrumental ? 'Instrumental – kein Songtext.' : 'Kein Songtext gefunden.',
+              id: 0,
+              alternatives,
+              weak: true,
+              error: instrumentalOnly ? 'Instrumental – kein Songtext.' : 'Kein Songtext gefunden.',
             };
       lyricsCache.set(key, out);
       if (lyricsCache.size > 120) lyricsCache.delete(lyricsCache.keys().next().value);

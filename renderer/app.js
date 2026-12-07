@@ -628,6 +628,18 @@
     scheduleSync();
   }
 
+  // 2.13: one-time move to per-title offsets. A profile that never set a global
+  // offset should not have every song shifted by a correction meant for one
+  // video. The marker keeps a later, deliberate uncheck exactly as it is.
+  function migrateLyricsOffsetScope() {
+    if (state.settings.lyricsOffsetPerTrackMigrated === true) return;
+    if (!(Number(state.settings.lyricsOffset) || 0) && !Object.keys(state.lyricsOffsets || {}).length) {
+      state.settings.lyricsOffsetPerTrack = true;
+    }
+    state.settings.lyricsOffsetPerTrackMigrated = true;
+    saveSettings();
+  }
+
   function syncDiagnosticState() {
     if (!bridge.diagnosticState) return;
     const viz = window.CMVisualizer;
@@ -10927,6 +10939,8 @@
     audio.addEventListener('loadedmetadata', () => {
       pushPresence();
       const item = currentItem();
+      // 2.13: the first lyrics request may have run without the real length.
+      if (item && item.kind !== 'radio' && Number.isFinite(audio.duration)) retryLyricsWithDuration(audio.duration);
       // Podcasts: resume where the episode was stopped and enable episode controls.
       onPodcastLoaded(item);
       // "Continue listening": jump to the saved spot once per title.
@@ -11084,6 +11098,11 @@
    * ---------------------------------------------------------------- */
 
   const WHATS_NEW = {
+    '2.13.0': [
+      'Songtexte passen jetzt von allein zum Titel: CleanMusic prüft Titel, Künstler, Album und Länge und entfernt Video-Rauschen wie „(Official Video)“, „– Topic“ oder „(Remastered)“ aus der Suche. Genommen wird die Fassung, die wirklich läuft – nicht mehr der erste Treffer. Eine zwei Minuten kürzere Fassung landet nie über dem richtigen Titel, Karaoke-, Tribute-, Nightcore- und Instrumental-Aufnahmen werden aussortiert, und ein Live-Titel bekommt die Live-Zeilen.',
+      'War die Länge beim ersten Abruf noch unbekannt (etwa bei einem Plugin-Titel, der gerade erst lädt), fragt CleanMusic automatisch noch einmal, sobald die echte Länge feststeht.',
+      'Der Zeitversatz gilt jetzt standardmäßig nur für den laufenden Titel und bleibt dort gemerkt – eine Korrektur bei einem Video mit Vorspann verstellt nicht mehr alle anderen Songs. Zurücksetzen geht weiterhin unter Einstellungen → Songtext.',
+    ],
     '2.12.1': [
       'Behoben: CleanMusic 2.12.0 startete als installierte bzw. portable Version nicht („Cannot find module ./sync-main“) – dem Paket fehlte eine Datei. Deine Daten waren nie betroffen.',
       'Behoben: „Geräte & Abgleich“ am PC brach beim Öffnen mit einem Fehler ab, statt sich mit dem CleanMusic-Server zu verbinden.',
@@ -11455,6 +11474,11 @@
   // part of the app (2.0.0). Older entries fall back to German – they describe
   // versions that only ever existed in German.
   const WHATS_NEW_EN = {
+    '2.13.0': [
+      'Lyrics now match the song on their own: CleanMusic checks title, artist, album and length and strips video noise like “(Official Video)”, “- Topic” or “(Remastered)” from the search. It picks the version that is actually playing instead of the first hit. A two-minute-shorter edit never wins over the right title, karaoke, tribute, nightcore and instrumental records are filtered out, and a live title gets the live lines.',
+      'If the length was still unknown on the first request (e.g. a plugin title that is just loading), CleanMusic asks again automatically once the real length is known.',
+      'The time offset now applies to the running title only by default and is remembered there – correcting a video with an intro no longer shifts every other song. Reset it under Settings → Lyrics.',
+    ],
     '2.12.1': [
       'Fixed: the installed and portable CleanMusic 2.12.0 did not start ("Cannot find module ./sync-main") – a file was missing from the package. Your data was never affected.',
       'Fixed: "Devices & sync" on the PC failed with an error instead of connecting to the CleanMusic server.',
@@ -12186,6 +12210,11 @@
     sync: { active: false, undo: [], dirty: false, selected: -1 },
     // C1: word timings for the list view, built with the lines.
     wordTimes: [],
+    // 2.13: the length that was sent with the last request (0 = unknown) and
+    // whether the match was only a guess – then one more try with the length.
+    fetchedDuration: 0,
+    weak: false,
+    durationRetry: false,
   };
   // C7: last lyrics survive a restart / offline session.
   let lyricsCacheStore = CMLyrics.offsetMap(readJSON(STORAGE.lyricsCache, {}));
@@ -12573,6 +12602,9 @@
           fromCache: false,
           cacheAt: 0,
           wordTimes: [],
+          fetchedDuration: 0,
+          weak: false,
+          durationRetry: false,
         });
         stopLyricsSync(false);
         renderLyrics();
@@ -12587,6 +12619,7 @@
       lyricsState.sync.dirty = false;
     }
     const cached = refresh ? null : lyricsCacheShow(key);
+    const sentDuration = Math.round((item.duration || (Number.isFinite(audio.duration) ? audio.duration : 0)) || 0);
     Object.assign(lyricsState, {
       key,
       lines: cached && Array.isArray(cached.lines) ? cached.lines : [],
@@ -12600,6 +12633,9 @@
       fromCache: Boolean(cached),
       cacheAt: cached ? cached.at || 0 : 0,
       wordTimes: [],
+      fetchedDuration: sentDuration,
+      weak: false,
+      durationRetry: false,
     });
     renderLyrics();
     let result;
@@ -12608,7 +12644,7 @@
         title: item.title || '',
         artist: item.artist || '',
         album: item.album || '',
-        duration: Math.round(item.duration || (Number.isFinite(audio.duration) ? audio.duration : 0) || 0),
+        duration: sentDuration,
         refresh,
       });
     } catch (error) {
@@ -12634,6 +12670,8 @@
         selectedId: cached.id || 0,
         fromCache: true,
         wordTimes: [],
+        weak: false,
+        durationRetry: false,
       });
       renderLyrics();
       pushPlayerState();
@@ -12651,6 +12689,8 @@
       fromCache: false,
       cacheAt: 0,
       wordTimes: [],
+      weak: result.weak === true,
+      durationRetry: false,
     });
     if (usable) {
       lyricsCacheRemember(key, {
@@ -12663,6 +12703,20 @@
     }
     renderLyrics();
     pushPlayerState();
+  }
+
+  // 2.13: a lyrics answer fetched before the real length was known can be the
+  // wrong version. Once the audio reports its length, ask again – but only
+  // when the first answer was a weak guess and only once per title.
+  function retryLyricsWithDuration(seconds) {
+    if (!lyricsOn() || lyricsHold || !lyricsState.key || lyricsState.durationRetry) return;
+    if (lyricsState.fetchedDuration > 0 || lyricsState.weak !== true) return;
+    const item = currentItem();
+    if (!item || item.kind === 'radio') return;
+    if (Number(item.duration) > 0) return;
+    if (!(Number(seconds) > 30)) return;
+    lyricsState.durationRetry = true;
+    ensureLyrics(true);
   }
 
   // C5: load one of the other LRCLIB versions the user picked.
@@ -12700,6 +12754,8 @@
       fromCache: false,
       cacheAt: 0,
       wordTimes: [],
+      weak: false,
+      durationRetry: false,
     });
     lyricsCacheRemember(key, {
       lines: lyricsState.lines,
@@ -30346,6 +30402,7 @@ ${updatePanel()}
     applyTheme();
     applyBackground();
     applyCosmetics();
+    migrateLyricsOffsetScope();
     applyLayout();
     window.addEventListener('error', (event) => {
       console.error(`Renderer error: ${event.message}`);
@@ -33169,6 +33226,56 @@ ${updatePanel()}
         Object.assign(lyricsState, saved.data);
         renderLyrics();
       }
+    },
+    // 2.13: der automatische Abgleich nimmt die Fassung mit passender Länge
+    // und Artist und lehnt Karaoke bzw. eine zwei Minuten kürzere Fassung ab.
+    lyricsMatchTest: () => {
+      const LM = window.CMLyricsMatch;
+      if (!LM) return { error: 'lyrics-match fehlt' };
+      const wanted = LM.wantedOf({
+        title: 'One More Time (Official Video)',
+        artist: 'Daft Punk - Topic',
+        duration: 320,
+      });
+      const decoy = {
+        id: 1,
+        trackName: 'One More Time',
+        artistName: 'Daft Punk',
+        albumName: 'Glowsticks Of Steel',
+        duration: 201.7,
+        syncedLyrics: '[00:30.00] One more time',
+      };
+      const right = {
+        id: 2,
+        trackName: 'One More Time',
+        artistName: 'Daft Punk',
+        albumName: 'Discovery',
+        duration: 320,
+        syncedLyrics: '[00:32.00] One more time',
+      };
+      const karaoke = {
+        id: 3,
+        trackName: 'One More Time',
+        artistName: 'Daft Punk',
+        albumName: 'Karaoke Hits',
+        duration: 320,
+        syncedLyrics: '[00:30.00] One more time',
+      };
+      const pick = LM.pickBest([decoy, karaoke, right], wanted);
+      const queries = LM.queries(wanted);
+      return {
+        title: wanted.title,
+        artist: wanted.artist,
+        best: pick.best ? pick.best.entry.id : 0,
+        rejected: pick.rows.filter((row) => row.reject).length,
+        ranking: pick.rows.map((row) => row.entry.id),
+        weak: pick.weak,
+        queries: queries.length,
+        exact:
+          Boolean(queries[0]) &&
+          queries[0].track_name === 'One More Time' &&
+          queries[0].artist_name === 'Daft Punk',
+      };
     },
     // C1/C3/C4/C5/C7: karaoke spans, per-title offset, sync editor, versions
     // panel and the offline cache – all without network access.

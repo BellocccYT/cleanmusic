@@ -176,6 +176,7 @@ const mustExist = [
   'assets/achievements/achievement.ogg',
   'core/lyricvideo.js',
   'core/lyrics.js',
+  'core/lyrics-match.js',
   'core/resume.js',
   'core/wrapped.js',
   'wrapped-story.js',

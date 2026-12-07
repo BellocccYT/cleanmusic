@@ -55,7 +55,7 @@
     lyricsSize: 'm', // s | m | l | xl
     lyricsAlign: 'left', // left | center
     lyricsOffset: 0, // seconds, + = lines come earlier
-    lyricsOffsetPerTrack: false, // C3: offset changes apply only to the current title
+    lyricsOffsetPerTrack: true, // C3/2.13: a nudge applies to this title only (never spoils every other song)
     lyricsScroll: true,
     lyricsDim: true,
     lyricsFocus: false, // big lyrics, no cover

@@ -50,6 +50,8 @@ const CMFreeAudio = require('./renderer/core/freeaudio');
 const CMPodcasts = require('./renderer/core/podcasts');
 // Party mode rules (2.12): limits, status machine and cleanup.
 const CMParty = require('./renderer/core/party');
+// Songtext-Abgleich (2.13): which LRCLIB record belongs to the playing title.
+const CMLyricsMatch = require('./renderer/core/lyrics-match');
 // Guest names go through the same check as the social names (2.12).
 const CMNames = require('./lib/social-names');
 const mt = mainI18n.t;
@@ -3856,6 +3858,26 @@ function createMainWindow() {
             })()
           `);
           console.log('SMOKE_V15:', JSON.stringify(v15));
+
+          // 2.13: automatischer Songtext-Abgleich (reine Regeln, offline).
+          try {
+            const match = await mainWindow.webContents.executeJavaScript('window.CleanMusic.lyricsMatchTest()');
+            if (
+              !(
+                match &&
+                match.best === 2 &&
+                match.rejected === 2 &&
+                match.exact &&
+                match.queries === 2 &&
+                match.weak === false
+              )
+            ) {
+              throw new Error(JSON.stringify(match));
+            }
+            console.log('SMOKE_LYRICS_MATCH:', JSON.stringify(match));
+          } catch (error) {
+            console.error('SMOKE_LYRICS_MATCH_FAIL:', error.message);
+          }
 
           // Lyrics: a title that turns out to be a 30-s preview gets the static view (and back).
           try {
@@ -10500,6 +10522,7 @@ async function smokeSync() {
       dataKey: Boolean(dataKey),
       pushedB: pushedB.status,
       applied: Boolean(applied && applied.ok),
+      syncError: (applied && applied.error) || '',
       favorites: applied && applied.favorites,
       playlists: applied && applied.playlists,
       theme: applied && applied.theme,
@@ -12173,24 +12196,67 @@ function lyricAlternatives(list, duration = 0) {
   return rows.slice(0, LYRICS_ALT_LIMIT);
 }
 
-async function lrclibSearch(title, artist, album = '', duration = 0) {
-  const params = new URLSearchParams();
-  if (title) params.set('track_name', title);
-  if (artist) params.set('artist_name', artist);
-  if (album) params.set('album_name', album);
-  if (duration) params.set('duration', String(duration));
-  const list = await lrclibJson(`https://lrclib.net/api/search?${params}`);
+// LRCLIB search with an explicit query object ({ track_name, artist_name,
+// album_name, duration } or { q }). The rules for those objects live in
+// renderer/core/lyrics-match.js so Web-App and Android send the same queries.
+async function lrclibSearch(params) {
+  const search = new URLSearchParams();
+  Object.keys(params || {}).forEach((key) => {
+    if (params[key]) search.set(key, String(params[key]));
+  });
+  const list = await lrclibJson(`https://lrclib.net/api/search?${search}`);
   return Array.isArray(list) ? list : [];
+}
+
+// Same record twice? Keep the first (the exact answer comes before search hits).
+function lyricRows(list) {
+  const seen = new Set();
+  const rows = [];
+  (Array.isArray(list) ? list : []).forEach((entry) => {
+    if (!entry || typeof entry !== 'object') return;
+    const id = Number(entry.id) || 0;
+    const key = id
+      ? `id:${id}`
+      : [
+          entry.trackName || entry.name || '',
+          entry.artistName || '',
+          entry.albumName || '',
+          Number(entry.duration) || 0,
+        ].join('|');
+    if (seen.has(key)) return;
+    seen.add(key);
+    rows.push(entry);
+  });
+  return rows;
+}
+
+// Other versions for the C5 panel: the closest fit first (title, artist,
+// duration), then everything else the search found – never the visible one.
+function lyricsAlternatives(entries, wanted, chosenId = 0) {
+  const ranked = CMLyricsMatch.rank(entries, wanted).map((row) => row.entry);
+  const ordered = ranked.concat(entries.filter((entry) => !ranked.includes(entry)));
+  const seen = new Set();
+  const rows = [];
+  ordered.forEach((entry) => {
+    const summary = lyricSummary(entry);
+    if (!summary) return;
+    if (chosenId && Number(summary.id) === Number(chosenId)) return;
+    const key = summary.id
+      ? `id:${summary.id}`
+      : `${summary.title}|${summary.artist}|${summary.album}|${summary.duration}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    rows.push(summary);
+  });
+  return rows.slice(0, LYRICS_ALT_LIMIT);
 }
 
 ipcMain.handle('lyrics-get', async (_event, query) => {
   const input = query && typeof query === 'object' ? query : {};
-  const title = cleanText(input.title, 200).trim();
-  const artist = cleanText(input.artist, 200)
-    .split(/,|;| & | feat\.? | ft\.? /i)[0]
-    .trim();
-  const album = cleanText(input.album, 200).trim();
-  const duration = Math.round(Number(input.duration) || 0);
+  // Cleaned metadata and the matching rules are shared with the Web-App and
+  // Android (renderer/core/lyrics-match.js): title noise from video titles
+  // ("(Official Video)", "Artist - Topic") is removed before asking LRCLIB.
+  const wanted = CMLyricsMatch.wantedOf(input);
   const wantedId = Math.round(Number(input.id) || 0);
 
   // C5: manual search across LRCLIB (title/artist/album or a free-text query).
@@ -12199,22 +12265,20 @@ ipcMain.handle('lyrics-get', async (_event, query) => {
     let list = [];
     let error = null;
     try {
-      if (q) {
-        list = await lrclibJson(`https://lrclib.net/api/search?${new URLSearchParams({ q })}`);
-        list = Array.isArray(list) ? list : [];
-      } else {
-        if (!title) return { results: [], error: 'Kein Suchbegriff.' };
-        list = await lrclibSearch(title, artist, album, duration);
-      }
+      if (q) list = lyricRows(await lrclibSearch({ q }));
+      else if (wanted.title) {
+        const plan = CMLyricsMatch.queries(wanted)[0] || { track_name: wanted.title };
+        list = lyricRows(await lrclibSearch(plan));
+      } else return { results: [], error: 'Kein Suchbegriff.' };
     } catch {
       error = 'Die Songtext-Suche ist gerade nicht erreichbar.';
     }
-    const results = lyricAlternatives(list, duration);
+    const results = q ? lyricAlternatives(list, wanted.duration) : lyricsAlternatives(list, wanted, 0);
     return { results, error: error || (results.length ? null : 'Kein Songtext gefunden.') };
   }
 
-  if (!title && !wantedId) return { lines: [], plain: '', error: 'Kein Titel.' };
-  const key = `${artist}|${title}`.toLowerCase();
+  if (!wanted.title && !wantedId) return { lines: [], plain: '', error: 'Kein Titel.' };
+  const key = `${wanted.artist}|${wanted.title}|${wanted.duration}`.toLowerCase();
   if (!input.refresh && !wantedId && lyricsCache.has(key)) return lyricsCache.get(key);
 
   const pick = (entry) => {
@@ -12224,67 +12288,93 @@ ipcMain.handle('lyrics-get', async (_event, query) => {
       plain: cleanText(entry.plainLyrics || '', 20000),
       instrumental: Boolean(entry.instrumental),
       id: Number(entry.id) || 0,
-      title: cleanText(entry.trackName || title, 200),
-      artist: cleanText(entry.artistName || artist, 200),
+      title: cleanText(entry.trackName || wanted.title, 200),
+      artist: cleanText(entry.artistName || wanted.artist, 200),
+      duration: Math.round(Number(entry.duration) || 0),
     };
   };
-  const params = new URLSearchParams();
-  if (title) params.set('track_name', title);
-  if (artist) params.set('artist_name', artist);
-  if (album) params.set('album_name', album);
-  if (duration) params.set('duration', String(duration));
 
+  let entries = [];
+  let plans = [];
   let result = null;
-  let alternatives = [];
+  let match = { best: null, rows: [], weak: false, instrumental: false };
   let unreachable = false;
 
   if (wantedId) {
-    // C5: the user picked another version from the list.
+    // C5: the user picked this version on purpose – no scoring, no fallback.
     try {
-      result = pick(await lrclibJson(`https://lrclib.net/api/get/${wantedId}`));
-      if (!result || (!result.lines.length && !result.plain)) {
-        return { lines: [], plain: '', error: 'Diese Songtext-Version ist nicht mehr verfügbar.' };
-      }
+      const entry = await lrclibJson(`https://lrclib.net/api/get/${wantedId}`);
+      if (entry) entries.push(entry);
     } catch {
       return { lines: [], plain: '', error: 'Diese Songtext-Version ist gerade nicht erreichbar.' };
     }
-  } else {
-    try {
-      const exact = await lrclibJson(`https://lrclib.net/api/get?${params}`);
-      result = pick(exact);
-      // One search for the version list (also fills the gap when /get misses
-      // because the album or duration differs slightly).
-      let list = [];
-      try {
-        list = await lrclibSearch(title, artist, album, duration);
-      } catch {
-        list = [];
-      }
-      if (!result || (!result.lines.length && !result.plain)) {
-        const best =
-          list.find((entry) => entry && entry.syncedLyrics) || list.find((entry) => entry && entry.plainLyrics);
-        if (best) result = pick(best);
-      }
-      alternatives = lyricAlternatives(
-        list.filter((entry) => !result || Number(entry.id) !== Number(result.id)),
-        duration
-      );
-    } catch {
-      unreachable = true;
+    result = pick(entries[0]);
+    if (!result || (!result.lines.length && !result.plain)) {
+      return { lines: [], plain: '', error: 'Diese Songtext-Version ist nicht mehr verfügbar.' };
     }
+  } else {
+    plans = CMLyricsMatch.queries(wanted);
+    // 1) /get needs a track and an artist and often is the exact answer.
+    if (wanted.title && wanted.artist) {
+      const params = new URLSearchParams({ track_name: wanted.title, artist_name: wanted.artist });
+      if (wanted.album) params.set('album_name', wanted.album);
+      if (wanted.duration) params.set('duration', String(wanted.duration));
+      try {
+        const exact = await lrclibJson(`https://lrclib.net/api/get?${params}`);
+        if (exact) entries.push(exact);
+      } catch {
+        unreachable = true;
+      }
+    }
+    // 2) One search – it also fills the versions panel.
+    if (plans[0]) {
+      try {
+        entries = entries.concat(await lrclibSearch(plans[0]));
+      } catch {
+        unreachable = true;
+      }
+    }
+    entries = lyricRows(entries);
+    match = CMLyricsMatch.pickBest(entries, wanted);
+    // 3) The first query was only a guess (cleaned title, channel name …):
+    //    one more search with the other variant, then take the better fit.
+    if ((!match.best || match.weak) && plans[1]) {
+      try {
+        entries = lyricRows(entries.concat(await lrclibSearch(plans[1])));
+        match = CMLyricsMatch.pickBest(entries, wanted);
+      } catch {
+        unreachable = true;
+      }
+    }
+    result = match.best ? pick(match.best.entry) : null;
   }
+
+  // Versions list: closest fit first; empty when the user pinned a version.
+  const alternatives = wantedId ? [] : lyricsAlternatives(entries, wanted, result ? result.id : 0);
 
   // Fallback: another free, key-less lyrics database. Only plain lyrics
   // (no timestamps), and never for a title LRCLIB explicitly calls instrumental.
   if (!result || (!result.lines.length && !result.plain)) {
-    if (!(result && result.instrumental)) {
-      const plain = await lyricsOvh(title, artist);
-      if (plain) result = { lines: [], plain, instrumental: false, source: 'ovh', id: 0, title, artist };
+    if (!(match.instrumental || (result && result.instrumental))) {
+      const plain = await lyricsOvh(wanted.title || wanted.rawTitle, wanted.artist);
+      if (plain) {
+        result = {
+          lines: [],
+          plain,
+          instrumental: false,
+          source: 'ovh',
+          id: 0,
+          title: wanted.rawTitle || wanted.title,
+          artist: wanted.artist,
+          duration: wanted.duration,
+        };
+      }
     }
   }
   if (unreachable && (!result || (!result.lines.length && !result.plain))) {
     return { lines: [], plain: '', alternatives, error: 'Die Songtext-Suche ist gerade nicht erreichbar.' };
   }
+  const instrumentalOnly = match.instrumental || Boolean(result && result.instrumental);
   const out =
     result && (result.lines.length || result.plain)
       ? {
@@ -12292,10 +12382,13 @@ ipcMain.handle('lyrics-get', async (_event, query) => {
           plain: result.plain,
           source: result.source || 'lrclib',
           id: result.id || 0,
-          title: result.title || title,
-          artist: result.artist || artist,
-          album,
+          title: result.title || wanted.title,
+          artist: result.artist || wanted.artist,
+          album: wanted.album,
+          duration: result.duration || 0,
           alternatives,
+          match: match.best ? { score: match.best.score, gap: match.best.gap } : null,
+          weak: Boolean(match.weak),
           error: null,
         }
       : {
@@ -12304,9 +12397,11 @@ ipcMain.handle('lyrics-get', async (_event, query) => {
           source: '',
           id: 0,
           alternatives,
-          error: result && result.instrumental ? 'Instrumental - kein Songtext.' : 'Kein Songtext gefunden.',
+          match: match.best ? { score: match.best.score, gap: match.best.gap } : null,
+          weak: true,
+          error: instrumentalOnly ? 'Instrumental - kein Songtext.' : 'Kein Songtext gefunden.',
         };
-  if (key && title) {
+  if (key && wanted.title) {
     lyricsCache.set(key, out);
     if (lyricsCache.size > 200) lyricsCache.delete(lyricsCache.keys().next().value);
   }
