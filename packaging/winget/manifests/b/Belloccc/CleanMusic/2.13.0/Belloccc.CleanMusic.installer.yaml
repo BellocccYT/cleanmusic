@@ -17,6 +17,6 @@ ReleaseDate: 2026-12-08
 Installers:
   - Architecture: x64
     InstallerUrl: https://github.com/BellocccYT/cleanmusic/releases/download/v2.13.0/CleanMusic-2.13.0-setup.exe
-    InstallerSha256: CC45632C6A7AA64FE20548AA98C2FECB6D33A2575FD1438AA0A205907143387D
+    InstallerSha256: 833CF47AF495BEEF134F1A6B2FC8F130155F9CB4A91745265755B0427C2C7671
 ManifestType: installer
 ManifestVersion: 1.28.0
