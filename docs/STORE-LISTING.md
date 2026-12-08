@@ -1,6 +1,6 @@
 # Microsoft Store – Listing-Texte
 
-Stand: 08.12.2026, für CleanMusic 2.12.1. Zum Kopieren in das Partner Center.
+Stand: 08.12.2026, für CleanMusic 2.13.0. Zum Kopieren in das Partner Center.
 Ablauf und Fallstricke stehen in `docs/PLAN-DISTRIBUTION.md`, Abschnitt 2.
 
 ## Produkt
@@ -143,7 +143,7 @@ Zugriff auf das Internet" also ja. Das erhöht die Altersfreigabe, ist aber kein
 
 ## „Neues in dieser Version"
 
-> Erste Store-Version auf Basis von 2.12.1: Geräte-Abgleich ohne Konto, Party-Modus per QR-Code,
+> Erste Store-Version auf Basis von 2.13.0: Geräte-Abgleich ohne Konto, Party-Modus per QR-Code,
 > Musik-Wecker, Karaoke, Hintergrund-Geräusche, Tempo 0,8×–1,25×, Playlist-Export, Fokus-Timer,
 > Radio-Verlauf und 112 Erfolge.
 
@@ -170,7 +170,7 @@ Paket bauen: `npm.cmd run pack:itch` → `release/CleanMusic-<version>-win.zip` 
 | Classification | Application |
 | Pricing | „No payments" (Spenden laufen über Ko-fi) |
 | Release status | Released |
-| Version | 2.12.1 |
+| Version | 2.13.0 |
 | Platforms | Windows, Linux (AppImage separat als zweiter Upload) |
 | Tags | music, tool, desktop, windows, linux, radio, playlist |
 | Cover | 630×500 px (Pflicht) – ein 16:9-Screenshot mit Logo reicht |

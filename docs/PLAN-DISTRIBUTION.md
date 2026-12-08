@@ -1,6 +1,6 @@
 # Verteilung & Reichweite
 
-Stand: 08.12.2026 (App 2.12.1)
+Stand: 08.12.2026 (App 2.13.0)
 
 Dieses Dokument sammelt die Kanäle, die für eine kostenlose Desktop-App wirklich
 funktionieren, und was dafür im Repository vorbereitet ist. Es geht **nicht** um
@@ -114,7 +114,7 @@ Grenzen, die man kennen muss:
 - **Updates kommen vom Store**, nicht von GitHub. Für Nutzer beider Wege heißt
   das: Store-Nutzer bekommen Versionen etwas später.
 - Die Store-Version muss eine **höhere** Versionsnummer haben als die zuletzt
-  eingereichte, und sie ist vierteilig (`2.12.1.0`).
+  eingereichte, und sie ist vierteilig (`2.13.0.0`).
 - Store-Listing braucht: 4+ Screenshots (16:9), Icon 300×300, Beschreibung de/en,
   Altersfreigabe, Datenschutz-URL (`https://bellocccyt.github.io/cleanmusic/privacy/`).
 
@@ -170,7 +170,7 @@ Nicht per Massenmail. Pro Portal die Redaktionsadresse bzw. das Kontaktformular
 nehmen, eine Mail, ein Thema. Was sie brauchen, alles in einem Block:
 
 ```
-CleanMusic 2.12.1 – alle Musikdienste in einem Fenster (Windows, Linux, kostenlos, Open Source)
+CleanMusic 2.13.0 – alle Musikdienste in einem Fenster (Windows, Linux, kostenlos, Open Source)
 
 CleanMusic bündelt Spotify, YouTube Music, Deezer, Apple Music, Qobuz und Bandcamp
 als offizielle Web-Player in einem Fenster – daneben laufen eigene Dateien und
@@ -302,7 +302,7 @@ Stand 08.12.2026. Alle drei brauchen ein Konto, das nur du anlegen kannst.
    - Kind of project **Downloadable**
    - Pricing **No payments** (Spenden laufen über Ko-fi, nicht über itch – sonst brauchst du
      Auszahlungsdaten und Steuerformulare)
-3. **Upload:** `release/CleanMusic-2.12.1-win.zip` (gebaut mit `npm.cmd run pack:itch`,
+3. **Upload:** `release/CleanMusic-2.13.0-win.zip` (gebaut mit `npm.cmd run pack:itch`,
    112 MB, `CleanMusic.exe` liegt oben im Archiv). Häkchen **Windows** setzen,
    „This file will be played in the browser" **aus**.
    Linux optional: das AppImage als zweiten Upload mit Häkchen **Linux**.

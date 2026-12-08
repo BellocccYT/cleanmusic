@@ -1,11 +1,12 @@
 # CleanMusic – Presskit
 
-**Stand:** CleanMusic 2.12.1 · **Projekt:** Open Source (MIT) · **Kontakt:** [GitHub-Issues](https://github.com/BellocccYT/cleanmusic/issues)
+**Stand:** CleanMusic 2.13.0 · **Projekt:** Open Source (MIT) · **Kontakt:** [GitHub-Issues](https://github.com/BellocccYT/cleanmusic/issues)
 
-> **Aktueller Stand (2.12.1):** Die Feature-Liste weiter unten stammt von 1.11. Heute dazu:
+> **Aktueller Stand (2.13.0):** Die Feature-Liste weiter unten stammt von 1.11. Heute dazu:
 > 28 Songtext-Stile, 112 optionale Erfolge, Podcasts, Jahresrückblick, Geräte-Abgleich ohne Konto,
 > Party-Modus per QR-Code, Karaoke, Musik-Wecker, Radio mit Titelanzeige, Alben & Soundtracks in der
-> Suche, englische Oberfläche. Zahlen aus dem alten Text (16 Themes, 5 Visualizer-Stile, 7
+> Suche, englische Oberfläche, Songtext-Abgleich (Text passt zum laufenden Titel) und ehrliche
+> Titellisten (Cover klar markiert). Zahlen aus dem alten Text (16 Themes, 5 Visualizer-Stile, 7
 > Songtext-Effekte) bitte nicht mehr zitieren – aktuelle Werte stehen auf der Website.
 
 
