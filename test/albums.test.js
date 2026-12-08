@@ -201,7 +201,15 @@ const DEEZER_HK = {
     });
     const zelda = A.merge([], list, 'Zelda Breath of the Wild OST');
     assert.ok(!zelda.some((album) => album.title.startsWith('Outer Wilds')), '1 of 3 words is not enough');
-    assert.equal(zelda[0].title, 'Breath of the Wild (The Legend of Zelda)', 'non-cover soundtrack first');
+    assert.ok(zelda.every((album) => album.derivative === true), 'piano/covers and cover projects are marked derivative');
+    assert.equal(A.bestMatch(zelda, 'Zelda Breath of the Wild OST'), null, 'no original → no auto-open');
+    const official = A.fromDeezer({
+      data: [deezerAlbum(14, 'The Legend of Zelda: Breath of the Wild (Original Soundtrack)', 'Nintendo', 211)],
+    });
+    const mixed = A.merge([], list.concat(official), 'Zelda Breath of the Wild OST');
+    assert.equal(mixed[0].title, 'The Legend of Zelda: Breath of the Wild (Original Soundtrack)');
+    assert.equal(mixed[0].derivative, false);
+    assert.equal(A.bestMatch(mixed, 'Zelda Breath of the Wild OST').title, mixed[0].title, 'the original opens');
     const knight = A.merge([], A.fromDeezer({ data: [deezerAlbum(20, 'Knight Rider', 'X', 12)] }), 'Hollow Knight');
     assert.deepEqual(plain(knight), [], 'two words: both needed');
     const artist = A.merge([], A.fromDeezer({ data: [deezerAlbum(21, 'UNDERTALE Soundtrack', 'Toby Fox', 101)] }), 'Toby Fox');
@@ -213,6 +221,68 @@ const DEEZER_HK = {
     );
     assert.equal(cjk.length, 1, 'scripts without spaces match inside words');
     assert.equal(A.merge([], list, 'Zelda covers')[0].title.includes('Covers'), true, 'a cover search keeps covers up');
+  });
+
+  await check('covers: "Mario Party 8" is not "Mario Party, The Themes"', () => {
+    // The real Deezer/Apple answer for a Nintendo soundtrack: no official
+    // album, only cover projects ("Arcade Player", 8-bit/lofi re-recordings).
+    const deezer = A.fromDeezer({
+      data: [
+        deezerAlbum(101, 'Mario Party, The Themes', 'Arcade Player', 32),
+        deezerAlbum(102, 'Mario Party 2, The Themes', 'Arcade Player', 17),
+        deezerAlbum(103, 'Western Land 8 Bit (Mario Party 2)', 'Bulby', 1, 'single'),
+        deezerAlbum(104, 'Mario Party Lofi Superstars', 'PalKid', 5, 'ep'),
+      ],
+    });
+    const apple = A.fromApple({
+      results: [appleAlbum(105, 'Mario Party, The Themes', 'Arcade Player', 32, { primaryGenreName: 'Soundtracks' })],
+    });
+
+    const albums = A.merge(apple, deezer, 'Mario Party 8 Soundtrack');
+    assert.ok(
+      !albums.some((album) => album.title === 'Mario Party, The Themes' || album.title === 'Mario Party 2, The Themes'),
+      'other parts of the series and albums without the number stay out'
+    );
+    assert.ok(albums.length > 0, 'the 8-bit/lofi singles still show (marked)');
+    assert.ok(albums.every((album) => album.derivative === true), 'every hit is a cover/arrangement');
+    assert.equal(A.bestMatch(albums, 'Mario Party 8 Soundtrack'), null, 'no cover opens as if it were the OST');
+
+    const withOriginal = A.merge(
+      apple,
+      deezer.concat(A.fromDeezer({ data: [deezerAlbum(106, 'Mario Party 8 (Original Soundtrack)', 'Nintendo', 30)] })),
+      'Mario Party 8 Soundtrack'
+    );
+    assert.equal(withOriginal[0].title, 'Mario Party 8 (Original Soundtrack)');
+    assert.equal(withOriginal[0].derivative, false);
+    assert.equal(A.bestMatch(withOriginal, 'Mario Party 8 Soundtrack').title, 'Mario Party 8 (Original Soundtrack)');
+
+    const ost = A.merge(apple, deezer.concat(A.fromDeezer({ data: [deezerAlbum(106, 'Mario Party 8 (Original Soundtrack)', 'Nintendo', 30)] })), 'Mario Party OST');
+    const coverAlbum = ost.find((album) => album.title === 'Mario Party, The Themes');
+    assert.ok(coverAlbum && coverAlbum.derivative === true, 'cover project is flagged');
+    assert.equal(ost[0].derivative, false, 'the original leads');
+    assert.equal(A.bestMatch(ost, 'Mario Party OST').derivative, false);
+
+    const onlyCovers = A.merge(apple, deezer, 'Mario Party OST');
+    assert.ok(onlyCovers.length > 0 && onlyCovers.every((album) => album.derivative === true));
+    assert.equal(A.bestMatch(onlyCovers, 'Mario Party OST'), null, 'without an original nothing opens');
+
+    const unrelated = A.fromDeezer({ data: [deezerAlbum(107, 'Mario Party', '1 Eyed Man Child', 11)] });
+    assert.equal(A.bestMatch(unrelated, 'Mario Party OST'), null, 'a same-named album is no soundtrack');
+
+    const arrangement = A.merge(
+      [],
+      A.fromApple({
+        results: [appleAlbum(108, 'The Wild (Music from "the Legend of Zelda: Breath of the Wild")', 'Ro Panuganti', 5)],
+      }),
+      'Zelda Breath of the Wild Soundtrack'
+    );
+    assert.equal(arrangement.length, 1, 'the album still shows up');
+    assert.equal(A.bestMatch(arrangement, 'Zelda Breath of the Wild Soundtrack'), null, 'the game name only in brackets is no OST');
+
+    assert.equal(A.albumDerivative({ title: 'Mario Party 8', artist: 'Arcade Player' }), true, 'cover projects by artist');
+    assert.equal(A.albumDerivative({ title: 'Mario Party 8', artist: 'Nintendo' }), false);
+    assert.equal(A.missingNumbers({ title: 'Mario Party 2', artist: 'X' }, ['mario', 'party', '8']), true);
+    assert.equal(A.missingNumbers({ title: 'Mario Party 8', artist: 'X' }, ['mario', 'party', '8']), false);
   });
 
   await check('search(): two terms, both catalogues, partial failures', async () => {

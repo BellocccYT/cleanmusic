@@ -16,7 +16,7 @@
 > Inoffizielles Projekt. Nicht verbunden mit Spotify, Apple, Google/YouTube,
 > Amazon, TIDAL, Deezer oder SoundCloud.
 
-**Version 2.12.1**
+**Version 2.13.0**
 
 Ein Startpunkt für alle großen Musik-Streaming-Dienste. Jeder Dienst läuft in
 seinem **eigenen offiziellen Web-Player** in einem eingebetteten Browser-Fenster
@@ -173,7 +173,10 @@ Apple Music und Deezer – Cover, Name, Artist, Titelzahl. Ein Klick öffnet die
 mit **Alle abspielen**, **Zur Warteschlange** und **Als Playlist speichern**; die Titel
 spielen wie jeder Katalogtreffer (30-s-Vorschau bzw. voller Titel über ein Quellen-Plugin).
 Findet ein Plugin nur das ganze OST als ein stundenlanges Video (über 20 Minuten), bietet
-der Treffer **Titelliste suchen** an und öffnet das passende Album.
+der Treffer **Titelliste suchen** an und öffnet das passende Album. Cover, 8-Bit-, Lo-Fi-
+und Piano-Fassungen sind als **Cover** gekennzeichnet und werden nie als Original-Titelliste
+geöffnet; fehlt das Original im Katalog (etwa bei Nintendo-Soundtracks), sagt CleanMusic
+das offen, statt ein Album mit ähnlichem Namen zu zeigen.
 
 ### Podcasts
 

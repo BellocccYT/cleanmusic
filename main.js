@@ -90,6 +90,10 @@ const isSmokeVisualizer = process.argv.includes('--smoke-visualizer');
 const isSmokeXeneon = process.argv.includes('--smoke-xeneon');
 const isSmokeStreamerbot = process.argv.includes('--smoke-streamerbot');
 const isAutostart = process.argv.includes('--autostart');
+// Windows Store (MSIX): Electron sets process.windowsStore in package builds.
+// The Store owns updates and the appx manifest declares cleanmusic://, so the
+// self-updater and the registry protocol registration must stay out of the way.
+const WINDOWS_STORE = process.platform === 'win32' && process.windowsStore === true;
 const APP_USER_MODEL_ID = 'de.cleanmusic.launcher';
 if (process.platform === 'win32') app.setAppUserModelId(APP_USER_MODEL_ID);
 // Updater test: pretend to be 0.0.1 and download the latest release into a
@@ -5038,6 +5042,7 @@ function createMainWindow() {
           const albumsOk = Boolean(albums) && !albums.error &&
             albums.module === true && albums.bridge === true &&
             albums.cards === 2 && albums.firstSoundtrack === true &&
+            albums.coverTag === true && albums.coversNote === true &&
             albums.albumsFirst === true && albums.jumpHiddenFirst === true &&
             albums.afterTracks === true && albums.jump === true &&
             albums.viewOpen === true && albums.rows === 30 && albums.title === 'Smoke Quest (Original Soundtrack)' &&
@@ -12997,7 +13002,7 @@ function handleDeepLinkArgs(argv) {
 }
 
 function registerProtocol() {
-  if (isSmoke || !app.isPackaged) return;
+  if (isSmoke || WINDOWS_STORE || !app.isPackaged) return;
   try {
     if (process.env.PORTABLE_EXECUTABLE_FILE) app.setAsDefaultProtocolClient('cleanmusic', process.env.PORTABLE_EXECUTABLE_FILE, []);
     else app.setAsDefaultProtocolClient('cleanmusic');
@@ -13323,8 +13328,8 @@ function isNewerVersion(latest, current) {
 let installedCache = null;
 function isInstalledCopy() {
   if (installedCache !== null) return installedCache;
-  installedCache = false;
-  if (process.platform === 'win32' && app.isPackaged && !process.env.PORTABLE_EXECUTABLE_FILE) {
+  installedCache = WINDOWS_STORE;
+  if (!installedCache && process.platform === 'win32' && app.isPackaged && !process.env.PORTABLE_EXECUTABLE_FILE) {
     try {
       installedCache = fs.readdirSync(path.dirname(process.execPath)).some((name) => /^Uninstall .+\.exe$/i.test(name));
     } catch {
@@ -13338,6 +13343,8 @@ const SETUP_UPDATE_DIR = path.join(app.getPath('temp'), 'cleanmusic-update');
 
 // What this copy of CleanMusic can replace by itself.
 function updateTarget() {
+  // Store builds are updated by the Microsoft Store – never by us.
+  if (WINDOWS_STORE) return null;
   if (process.platform === 'win32' && process.env.PORTABLE_EXECUTABLE_FILE) {
     return {
       kind: 'portable',
@@ -13398,6 +13405,7 @@ function publicUpdate() {
   return Object.assign({}, updateState, {
     installable: Boolean(target),
     kind: target ? target.kind : null,
+    store: WINDOWS_STORE,
     auto: updateConfig().auto,
     asset: updateState.asset ? { name: updateState.asset.name, size: updateState.asset.size } : null,
   });
@@ -13413,6 +13421,10 @@ function setUpdate(patch) {
 }
 
 async function checkForUpdates() {
+  if (WINDOWS_STORE) {
+    setUpdate({ status: 'store', latest: null, checkedAt: Date.now() });
+    return publicUpdate();
+  }
   if (updateTask) return updateTask;
   if (updateState.status === 'downloading' || updateState.status === 'ready') return publicUpdate();
 
@@ -13604,7 +13616,7 @@ function cleanupSetupDir(folder = SETUP_UPDATE_DIR) {
 }
 
 function cleanupSetupUpdate() {
-  if (!isInstalledCopy()) return;
+  if (WINDOWS_STORE || !isInstalledCopy()) return;
   setTimeout(() => cleanupSetupDir(), 15000);
 }
 

@@ -15,15 +15,19 @@
  *     ("Zelda Breath of the Wild OST" → "Zelda Breath of the Wild"),
  *   - fromApple/fromDeezer: one album shape for both catalogues,
  *   - merge(apple, deezer, term): interleave, drop duplicates, drop albums
- *     that share too few words with the term, rank (soundtrack albums first
- *     for soundtrack searches, covers/remixes/singles lower),
+ *     that share too few words with the term (a number in the term must
+ *     match: "Mario Party 8" is not "Mario Party 2"), rank (original
+ *     soundtracks first for soundtrack searches, covers/remixes/singles
+ *     lower) and mark covers as `derivative`,
  *   - search(term, getJson) / loadAlbum(ref, getJson, normalizers): the whole
  *     request plan for main.js, mobile/src/native.js and web/bridge.js –
  *     every bridge passes its own getJson (fixed hosts itunes.apple.com and
  *     api.deezer.com only),
  *   - isLongVideo(entry) / albumQueryFor(entry) / bestMatch(albums, term):
  *     a plugin hit longer than ~20 minutes is probably the whole OST – the
- *     "Titelliste suchen" button looks up its album.
+ *     "Titelliste suchen" button looks up its album. bestMatch never opens
+ *     a cover/arrangement as if it were the original soundtrack; then the
+ *     album list stays visible instead.
  *
  * Pure logic (no DOM): loaded before app.js as window.CMAlbums, required by
  * main.js, tested in test/albums.test.js.
@@ -61,7 +65,30 @@
 
   // Covers, remixes and tributes – fine, but not the original soundtrack.
   const DERIVATIVE =
-    /(?:^|[^\p{L}\p{N}])(?:covers?|remix(?:es|ed)?|nightcore|lo-?fi|tribute|karaoke|piano|violin|guitar|flute|cello|harp|ukulele|versions?|arrange(?:d|ments?)|orchestrated|8-?bit|chiptunes?|trap|medley|reimagined|in\s+the\s+style\s+of)(?=$|[^\p{L}\p{N}])/iu;
+    /(?:^|[^\p{L}\p{N}])(?:covers?|remix(?:es|ed)?|nightcore|lo[\s-]?fi|tribute|karaoke|piano|violin|guitar|flute|cello|harp|ukulele|versions?|arrange(?:d|ments?)|orchestrated|8[\s-]?bit|chiptunes?|trap|medley|reimagined|in\s+the\s+style\s+of)(?=$|[^\p{L}\p{N}])/iu;
+
+  // Cover and arrangement projects that fill the catalogues with
+  // re-recordings of game and film music. Apple even tags some of them as
+  // genre "Soundtracks", so the genre alone says nothing – these names do.
+  const COVER_PROJECTS = Object.freeze([
+    'arcade player',
+    'the greatest bits',
+    '8 bit arcade',
+    'chiptune punks',
+    'streaming music studios',
+    'piano cartel',
+    'blue brew music',
+    'qumu',
+    'video game music box',
+    'gamechops',
+    'daigoro789',
+    'atinpiano',
+    'crazygrouptrio',
+    '8 bit era',
+    'super 8 bit era',
+    'lofi lia',
+    'palkid',
+  ]);
 
   // Video titles that announce the whole album even without a length.
   const LONG_TITLE =
@@ -159,6 +186,18 @@
     return hits / words.length;
   }
 
+  // How much of the term sits in the album's *main* title (and artist) – the
+  // game name only inside brackets ("The Wild (Music from „Zelda …“)") is a
+  // different album, not the score itself.
+  function outsideCoverage(album, words) {
+    if (!words.length) return 1;
+    const main = norm(
+      `${String(album.title || '').replace(/[([][^)\]]*[)\]]/g, ' ')} ${album.artist}`
+    );
+    const hits = words.filter((word) => hasWord(main, word)).length;
+    return hits / words.length;
+  }
+
   // How much of the album title is the term (1 = nothing but the term).
   function closenessOf(album, words) {
     if (!words.length) return 0;
@@ -178,6 +217,28 @@
 
   function isDerivative(value) {
     return DERIVATIVE.test(String(value || ''));
+  }
+
+  function isCoverProject(artist) {
+    const value = norm(artist);
+    if (!value) return false;
+    return COVER_PROJECTS.some((name) => value === name || value.startsWith(`${name} `));
+  }
+
+  // A cover, an arrangement or one of the catalogue's cover projects – fine
+  // to listen to, but never the original soundtrack.
+  function albumDerivative(album) {
+    if (!album) return false;
+    return isDerivative(album.title) || isDerivative(album.artist) || isCoverProject(album.artist);
+  }
+
+  // A number in the term is a strong discriminator ("Mario Party 8" is not
+  // "Mario Party 2"): an album without it is a different game or film.
+  function missingNumbers(album, words) {
+    const numbers = (Array.isArray(words) ? words : []).filter((word) => /^\d{1,4}$/.test(word));
+    if (!numbers.length) return false;
+    const hay = norm(`${album.title} ${album.artist}`);
+    return numbers.some((word) => !hasWord(hay, word));
   }
 
   function albumKey(album) {
@@ -258,18 +319,27 @@
   function scoreAlbum(album, term, words, soundtrackQuery) {
     const coverage = coverageOf(album, words);
     let score = coverage * 10 + closenessOf(album, words) * 2;
-    const derivative = isDerivative(album.title) && !isDerivative(term);
+    const derivative = albumDerivative(album) && !isDerivative(term);
     const soundtrack = isSoundtrackAlbum(album) && !derivative;
     if (soundtrackQuery && soundtrack) score += 4;
-    if (soundtrackQuery && /(?:^|[^\p{L}])original(?=$|[^\p{L}])/iu.test(album.title)) score += 1;
-    if (derivative) score -= soundtrackQuery ? 3 : 1;
+    if (soundtrackQuery && soundtrack && /(?:^|[^\p{L}])original(?=$|[^\p{L}])/iu.test(album.title)) score += 1;
+    if (derivative) score -= soundtrackQuery ? 6 : 2;
     // A soundtrack search wants a track list, not a single.
     if (album.tracks && album.tracks <= 1) score -= soundtrackQuery ? 4 : 2;
     else if (album.tracks && album.tracks < 4) score -= soundtrackQuery ? 2 : 1;
-    return { score: Math.round(score * 100) / 100, coverage: Math.round(coverage * 100) / 100, soundtrack };
+    return {
+      score: Math.round(score * 100) / 100,
+      coverage: Math.round(coverage * 100) / 100,
+      soundtrack,
+      derivative,
+    };
   }
 
-  function minCoverage(words) {
+  function minCoverage(words, soundtrackQuery = false) {
+    if (!words.length) return 1;
+    // An OST search with up to three words must hit all of them – otherwise
+    // "Mario Party 8" happily shows "Mario Party, The Themes".
+    if (soundtrackQuery) return words.length <= 3 ? 1 : 0.6;
     return words.length <= 2 ? 1 : 0.5;
   }
 
@@ -283,7 +353,7 @@
     const second = Array.isArray(deezer) ? deezer : [];
     const words = coreWords(term);
     const soundtrackQuery = isSoundtrackQuery(term);
-    const min = minCoverage(words);
+    const min = minCoverage(words, soundtrackQuery);
     const seen = new Set();
     const pool = [];
     const max = Math.max(first.length, second.length);
@@ -298,7 +368,7 @@
     }
     return pool
       .map((album, order) => Object.assign({}, album, scoreAlbum(album, term, words, soundtrackQuery), { order }))
-      .filter((album) => album.coverage >= min)
+      .filter((album) => album.coverage >= min && !missingNumbers(album, words))
       .sort((a, b) => b.score - a.score || a.order - b.order)
       .slice(0, Math.max(0, Number(limit) || LIMITS.results))
       .map((album) => {
@@ -495,14 +565,25 @@
   }
 
   // The album to open straight away for "Titelliste suchen" – or none.
+  // An OST search must not auto-open a cover/arrangement album as if it
+  // were the original: then the list stays visible and the user decides.
   function bestMatch(albums, term) {
     const words = coreWords(term);
-    const min = words.length <= 2 ? 1 : 0.6;
+    const soundtrackQuery = isSoundtrackQuery(term);
+    const min = soundtrackQuery ? 1 : words.length <= 2 ? 1 : 0.6;
     return (
       (Array.isArray(albums) ? albums : []).find((album) => {
         if (!album || !album.id) return false;
         const coverage = typeof album.coverage === 'number' ? album.coverage : coverageOf(album, words);
-        return coverage >= min && (!album.tracks || album.tracks >= 2);
+        if (coverage < min) return false;
+        if (missingNumbers(album, words)) return false;
+        if (album.tracks && album.tracks < 2) return false;
+        if (soundtrackQuery && (album.derivative === true || albumDerivative(album))) return false;
+        // "Mario Party OST" must not open an indie album that happens to be
+        // called "Mario Party" – the album itself has to look like a score.
+        if (soundtrackQuery && !isSoundtrackAlbum(album)) return false;
+        if (soundtrackQuery && outsideCoverage(album, words) < min) return false;
+        return true;
       }) || null
     );
   }
@@ -529,6 +610,9 @@
     coreWords,
     isSoundtrackAlbum,
     isDerivative,
+    isCoverProject,
+    albumDerivative,
+    missingNumbers,
     albumKey,
     fromApple,
     fromDeezer,

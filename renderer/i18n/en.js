@@ -1082,6 +1082,13 @@
     'albums.searching': 'Looking for albums & soundtracks …',
     'albums.jump': 'See {count} albums & soundtracks ↓',
     'albums.soundtrack': 'Soundtrack',
+    'albums.cover': 'Cover',
+    'albums.coverKind': 'Cover/arrangement',
+    'albums.coverNote': 'This is a cover or arrangement – not the original recording of the game or film.',
+    'albums.coversOnly':
+      'Only covers & arrangements found – the original soundtrack is not in Apple Music & Deezer.',
+    'albums.noOriginal':
+      'No original soundtrack found – the catalogues only have covers/arrangements. The whole video stays the best option.',
     'albums.tracks': '{count} tracks',
     'albums.oneTrack': '1 track',
     'albums.loading': 'Loading the album “{name}” …',
@@ -2557,6 +2564,9 @@
     'upd.autoText':
       'Queries the CleanMusic releases on GitHub. No personal data is sent.',
     'upd.check': 'Check now',
+    'upd.store': 'Updates come from the Microsoft Store.',
+    'upd.storeText':
+      'This build was installed through the Microsoft Store. The Store keeps it up to date, so the update check in the app is switched off.',
     'upd.availableTitle': 'CleanMusic {version} is here – do you want to update?',
     'upd.haveVersion': 'You have {version}.',
     'upd.downloadAndroid': 'Download {size}, then Android asks to install.',

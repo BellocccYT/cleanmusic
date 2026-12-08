@@ -8978,6 +8978,7 @@
 
   function albumCardHtml(album, index) {
     const meta = [album.artist, albumCountText(album.tracks), album.year].filter(Boolean).join(' · ');
+    const tag = album.derivative ? t('albums.cover') : album.soundtrack ? t('albums.soundtrack') : '';
     return `
       <button class="artist-album album-card" data-search-album="${index}" title="${esc(
         [album.title, album.artist].filter(Boolean).join(' – ')
@@ -8988,7 +8989,7 @@
               ? `<img src="${esc(album.cover)}" alt="" loading="lazy" draggable="false" />`
               : '<span class="artist-album-blank">♪</span>'
           }
-          ${album.soundtrack ? `<span class="album-tag">${t('albums.soundtrack')}</span>` : ''}
+          ${tag ? `<span class="album-tag${album.derivative ? ' cover' : ''}">${esc(tag)}</span>` : ''}
         </span>
         <strong>${esc(album.title)}</strong>
         <small>${esc(meta)}</small>
@@ -9025,11 +9026,13 @@
     }
     if (!result.albums.length) return hide();
     host.hidden = false;
+    const coversOnly = result.albums.every((album) => album.derivative === true);
     host.innerHTML = `
       <div class="results-head">
         <span class="results-title">${ICONS.album} ${t('albums.title')}</span>
         <span class="muted small">${t('albums.sub')}</span>
       </div>
+      ${coversOnly ? `<p class="muted small album-covers-note">${t('albums.coversOnly')}</p>` : ''}
       <div class="artist-albums album-results">${result.albums.map(albumCardHtml).join('')}</div>`;
     if (jump) {
       jump.hidden = first;
@@ -9043,6 +9046,10 @@
 
   async function openSearchAlbum(album) {
     if (!album || !album.id || !albumsAvailable()) return null;
+    const lib = albumsLib();
+    if (lib && typeof lib.albumDerivative === 'function' && typeof album.derivative !== 'boolean') {
+      album = Object.assign({}, album, { derivative: lib.albumDerivative(album) });
+    }
     if (state.selection.ids.size) clearSelection();
     const ref = `${album.source}:${album.id}`;
     const from = state.view === 'album' ? (state.albumPage && state.albumPage.from) || 'search' : state.view;
@@ -9089,6 +9096,7 @@
     }
     const album = page.album;
     const lib = albumsLib();
+    const derivative = Boolean(album.derivative);
     if (page.loading) {
       host.innerHTML = `<div class="page"><div class="search-status"><span class="spinner small"></span><span>${t(
         'albums.loading',
@@ -9099,15 +9107,17 @@
     const list = page.tracks;
     const count = list.length;
     const seconds = lib ? lib.totalSeconds(list) : 0;
-    const kind = album.soundtrack
-      ? t('albums.soundtrack')
-      : album.type === 'single'
-        ? t('artist.kindSingle')
-        : album.type === 'ep'
-          ? t('artist.kindEp')
-          : album.type === 'compile'
-            ? t('artist.kindCompilation')
-            : t('artist.kindAlbum');
+    const kind = derivative
+      ? t('albums.coverKind')
+      : album.soundtrack
+        ? t('albums.soundtrack')
+        : album.type === 'single'
+          ? t('artist.kindSingle')
+          : album.type === 'ep'
+            ? t('artist.kindEp')
+            : album.type === 'compile'
+              ? t('artist.kindCompilation')
+              : t('artist.kindAlbum');
     const artist = album.artist
       ? `<span class="artist-link" data-artist="${esc(album.artist)}"${
           album.source === 'deezer' && album.artistId ? ` data-artist-deezer="${esc(album.artistId)}"` : ''
@@ -9133,6 +9143,7 @@
             <div class="eyebrow">${esc(kind)}</div>
             <h2>${esc(album.title)}</h2>
             <p>${meta}</p>
+            ${derivative ? `<p class="muted small album-cover-note">${t('albums.coverNote')}</p>` : ''}
             ${
               count
                 ? `<div class="row">
@@ -9199,7 +9210,9 @@
     }
     const best = lib.bestMatch(result && result.albums, query);
     if (best) return openSearchAlbum(best);
-    toast(t('albums.noTracklist'));
+    const albums = result && Array.isArray(result.albums) ? result.albums : [];
+    const onlyCovers = albums.length > 0 && albums.every((album) => album.derivative === true);
+    toast(t(onlyCovers ? 'albums.noOriginal' : 'albums.noTracklist'));
     const input = $('#global-search');
     if (input) input.value = query;
     buildSearch(query);
@@ -11102,6 +11115,7 @@
       'Songtexte passen jetzt von allein zum Titel: CleanMusic prüft Titel, Künstler, Album und Länge und entfernt Video-Rauschen wie „(Official Video)“, „– Topic“ oder „(Remastered)“ aus der Suche. Genommen wird die Fassung, die wirklich läuft – nicht mehr der erste Treffer. Eine zwei Minuten kürzere Fassung landet nie über dem richtigen Titel, Karaoke-, Tribute-, Nightcore- und Instrumental-Aufnahmen werden aussortiert, und ein Live-Titel bekommt die Live-Zeilen.',
       'War die Länge beim ersten Abruf noch unbekannt (etwa bei einem Plugin-Titel, der gerade erst lädt), fragt CleanMusic automatisch noch einmal, sobald die echte Länge feststeht.',
       'Der Zeitversatz gilt jetzt standardmäßig nur für den laufenden Titel und bleibt dort gemerkt – eine Korrektur bei einem Video mit Vorspann verstellt nicht mehr alle anderen Songs. Zurücksetzen geht weiterhin unter Einstellungen → Songtext.',
+      'Titellisten aus dem Katalog sind jetzt ehrlich: Cover, 8-Bit-/Lo-Fi-/Piano-Fassungen und bekannte Cover-Projekte werden als „Cover“ markiert, stehen hinter den Original-Soundtracks und werden nie als Titelliste eines langen OST-Videos geöffnet. Fehlt das Original ganz (z. B. bei Nintendo-Soundtracks), sagt CleanMusic das – statt eines fremden Albums mit ähnlichem Namen. Auch Zahlen müssen passen: „Mario Party 8“ zeigt nicht mehr „Mario Party, The Themes“.',
     ],
     '2.12.1': [
       'Behoben: CleanMusic 2.12.0 startete als installierte bzw. portable Version nicht („Cannot find module ./sync-main“) – dem Paket fehlte eine Datei. Deine Daten waren nie betroffen.',
@@ -11478,6 +11492,7 @@
       'Lyrics now match the song on their own: CleanMusic checks title, artist, album and length and strips video noise like “(Official Video)”, “- Topic” or “(Remastered)” from the search. It picks the version that is actually playing instead of the first hit. A two-minute-shorter edit never wins over the right title, karaoke, tribute, nightcore and instrumental records are filtered out, and a live title gets the live lines.',
       'If the length was still unknown on the first request (e.g. a plugin title that is just loading), CleanMusic asks again automatically once the real length is known.',
       'The time offset now applies to the running title only by default and is remembered there – correcting a video with an intro no longer shifts every other song. Reset it under Settings → Lyrics.',
+      'Catalogue track lists are honest now: covers, 8-bit/lo-fi/piano versions and known cover projects are tagged “Cover”, ranked behind the original soundtracks and never opened as the track list of a long OST video. If the original is missing entirely (e.g. Nintendo soundtracks), CleanMusic says so instead of showing a foreign album with a similar name. Numbers have to match too: “Mario Party 8” no longer shows “Mario Party, The Themes”.',
     ],
     '2.12.1': [
       'Fixed: the installed and portable CleanMusic 2.12.0 did not start ("Cannot find module ./sync-main") – a file was missing from the package. Your data was never affected.',
@@ -25041,6 +25056,8 @@
         return t('upd.ready', { version: info.latest });
       case 'error':
         return info.error || t('upd.error');
+      case 'store':
+        return t('upd.store');
       default:
         return '';
     }
@@ -25054,6 +25071,16 @@
   }
 
   function updatePanel() {
+    if (updateInfo && updateInfo.store) {
+      return `
+      <div class="panel" id="update-panel">
+        <h3>${t('upd.title')}</h3>
+        <p class="muted small">${t('upd.storeText')}</p>
+        <div class="row" style="margin-top:10px">
+          <span class="muted small" id="update-status">${esc(updateStatusText())}</span>
+        </div>
+      </div>`;
+    }
     const auto = updateInfo ? updateInfo.auto : true;
     return `
       <div class="panel" id="update-panel">
@@ -32092,6 +32119,16 @@ ${updatePanel()}
             (document.querySelector('#album-results [data-search-album="0"] strong') || {}).textContent ===
               'Smoke Quest (Original Soundtrack)'
         );
+        out.coverTag = Boolean(
+          document.querySelector('#album-results [data-search-album="1"] .album-tag.cover') &&
+            (document.querySelector('#album-results [data-search-album="1"] strong') || {}).textContent ===
+              'Smoke Quest (Piano Covers)'
+        );
+        // Only covers in the catalogue: the list says so instead of pretending.
+        const coversOnlyList = fakeAlbums.filter((album) => album.derivative);
+        state.albumSearch = { query: 'Smoke Quest OST', albums: coversOnlyList, loading: false, errors: [] };
+        renderAlbumResults();
+        out.coversNote = Boolean($('#album-results .album-covers-note'));
         const order = (a, b) => Boolean(a && b && a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
         out.albumsFirst = order($('#album-results'), $('#search-results'));
         out.jumpHiddenFirst = $('#album-jump').hidden;

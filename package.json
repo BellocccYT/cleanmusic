@@ -1,9 +1,9 @@
 {
   "name": "cleanmusic",
   "productName": "CleanMusic",
-  "version": "2.12.1",
+  "version": "2.13.0",
   "private": true,
-  "description": "CleanMusic â€“ The Music Launcher. Alle Streaming-Dienste an einem Ort, lokale Wiedergabe, Favoriten, Playlists, Cutter-Modus, Vollbild-Player mit Visualizer, Discord Rich Presence und optionale Quellen-Plugins.",
+  "description": "CleanMusic – The Music Launcher. Alle Streaming-Dienste an einem Ort, lokale Wiedergabe, Favoriten, Playlists, Cutter-Modus, Vollbild-Player mit Visualizer, Discord Rich Presence und optionale Quellen-Plugins.",
   "author": "CleanMusic",
   "license": "MIT",
   "main": "main.js",
@@ -22,6 +22,8 @@
     "smoke:update": "electron . --smoke --smoke-update",
     "smoke:mobile": "node mobile/scripts/build-web.js && electron mobile/scripts/smoke.js",
     "build:win": "electron-builder --win",
+    "build:store": "electron-builder --win appx --publish never",
+    "pack:itch": "electron-builder --win zip --publish never",
     "build:linux": "electron-builder --linux AppImage",
     "build:dir": "electron-builder --win dir",
     "build:web": "node web/scripts/build.js",
@@ -34,7 +36,7 @@
   "build": {
     "appId": "de.cleanmusic.launcher",
     "productName": "CleanMusic",
-    "copyright": "Copyright Â© 2026 CleanMusic",
+    "copyright": "Copyright © 2026 CleanMusic",
     "directories": {
       "output": "release",
       "buildResources": "build"
@@ -114,7 +116,27 @@
           "cleanmusic"
         ]
       }
-    ]
+    ],
+    "appx": {
+      "applicationId": "CleanMusic",
+      "identityName": "Belloccc.CleanMusic",
+      "publisher": "CN=00000000-0000-0000-0000-000000000000",
+      "publisherDisplayName": "Belloccc",
+      "displayName": "CleanMusic",
+      "backgroundColor": "#0e1014",
+      "minVersion": "10.0.17763.0",
+      "maxVersionTested": "10.0.22621.0",
+      "languages": [
+        "de-DE",
+        "en-US"
+      ],
+      "capabilities": [
+        "runFullTrust",
+        "internetClient"
+      ],
+      "customManifestPath": "store/appmanifest.xml",
+      "addAutoLaunchExtension": false
+    }
   },
   "dependencies": {
     "qrcode": "^1.5.4"
