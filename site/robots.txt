@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://bellocccyt.github.io/cleanmusic/sitemap.xml

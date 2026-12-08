@@ -52,11 +52,15 @@
         { time: 8, text: pick('next', 'Lightning in my veins') },
       ];
       const at = Number(params.get('at')) || 2.4;
+      // live=1: die Zeit kommt von außen (tools/render-lyric-video.js zählt sie
+      // Bild für Bild hoch) - damit wird aus derselben Bühne ein Video.
+      const live = params.get('live') === '1';
+      window.__stageTime = at;
       window.CMLyricStage.render(stage, {
         style: pick('style', 'inferno'),
         lines,
         index: 0,
-        time: () => at,
+        time: () => (live ? window.__stageTime : at),
         colors: pick('colors', '#ff4d00,#1e90ff').split(','),
         artwork: null,
         title: pick('title', 'Inferno'),

@@ -1,6 +1,7 @@
 # Prompts für OpenCode (OC)
 
-Stand 05.12.2026. Jeder Block ist ein eigener Prompt für **eine** OC-Sitzung – einfach komplett kopieren.
+Stand 06.12.2026 (0–8b erledigt, 2.12.1 veröffentlicht; offen: 9 Android, 10 Look, 11 Leistung). Jeder Block
+ist ein eigener Prompt für **eine** OC-Sitzung – einfach komplett kopieren.
 
 **So benutzen:**
 - **Immer nur eine Sitzung gleichzeitig.** Fast alle Prompts ändern `renderer/app.js`, `renderer/styles.css` und
@@ -330,4 +331,141 @@ live schalten.
 6. Doku: README, LEGAL.md, AGENTS.md, `docs/PLAN-SYNC.md` (Phase 3 ✅), WHATS_NEW de/en.
    Tests: `node --check`, `npm.cmd run test:unit`, `npm.cmd run smoke` → 0 `_FAIL`.
 7. Wenn grün: lokal committen. Kein Push, kein Tag, kein Deploy. Kurzer Bericht.
+```
+
+---
+
+**Reihenfolge für 9–11:** 9 (Android) zuerst – es ändert fast nur `mobile/`. 10 (Look) und 11 (Leistung) ändern
+beide `renderer/styles.css`/`renderer/app.js`: **nie gleichzeitig**, am besten 11 vor 10 (dann misst der Look
+gleich gegen saubere Zahlen).
+
+**Lehre aus 2.12.0:** Der Quell-Smoke findet keine Dateien, die im Paket fehlen. Vor jedem Desktop-Tag deshalb
+zusätzlich `npm.cmd run build:win` und `release\win-unpacked\CleanMusic.exe --smoke` (Log in
+`%TEMP%\cleanmusic-smoke.log`, `FAILS=0`). `test/build-files.test.js` prüft `build.files` schon in `test:unit`.
+
+---
+
+## 9 · Android-Release mobile-1.2.0 (Abgleich + 2.12 aufs Handy)
+
+```text
+Lies zuerst AGENTS.md (Abschnitte „Mobile“ und „Geräte-Sync Phase 4 – Android + Web“), `mobile/README.md`
+(„Release veröffentlichen“, „Signierung“) und `docs/PLAN-MOBILE.md`. Halte dich an alle Regeln in AGENTS.md.
+
+Stand: Desktop 2.12.1 ist veröffentlicht, der Social-Worker mit `/v1/sync/*` ist live. Das letzte Android-Release
+ist `mobile-1.1.4` (versionCode 6). Seitdem sind Geräte-Sync Phase 4 (`SecureStorePlugin`, Deep Links
+`cleanmusic://…` über `MainActivity`/`window.CMCleanDeepLink`, `renderer/core/sync-client.js`) und alle
+2.12-Funktionen im gemeinsamen `renderer/` dazugekommen.
+
+Aufgabe: Android-Release mobile-1.2.0 vorbereiten – NICHT veröffentlichen.
+1. `npm.cmd run smoke:mobile` → 0 `SMOKE_MOBILE_FAIL` (baut `mobile/www` vorher neu).
+2. 2.12-Funktionen auf dem Handy durchgehen (Browser-Vorschau `?layout=mobile` bzw. Smoke): Was es ohne
+   Android-Brücke nicht gibt (Party-Modus, ListenBrainz, Playlist-Export, „PC wach halten“, App-Symbole,
+   Startmenü, Mini-Player), muss ausgeblendet sein oder ehrlich „nicht verfügbar“ sagen – keine toten Knöpfe,
+   keine Fehler in der Konsole. Was laufen soll (Abgleich, Tempo, Karaoke, Fokus-Timer, Hintergrund-Geräusche,
+   Radio-Verlauf/„Meine Sender“, Artists folgen, Winter-Paket, Gewinnspiel-Codes), kurz prüfen. Lücken beheben,
+   ohne Desktop-Verhalten zu ändern; `smoke:mobile` bei Bedarf um Prüfungen ergänzen.
+3. Version an drei Stellen: `mobile/package.json` → 1.2.0, `mobile/android/app/build.gradle` →
+   `versionName "mobile-1.2.0"`, `versionCode 7`, `MOBILE_VERSION` in `mobile/src/native.js`.
+4. `cd mobile; npm run build:release`. Der Signierschlüssel liegt in
+   `%USERPROFILE%\.cleanmusic\keystore.properties`. Fehlt er: abbrechen und berichten. Niemals einen neuen
+   Schlüssel erzeugen (ein anderer Schlüssel bricht alle Updates) und nie `.jks`/`.properties`/`.apk`
+   committen. Ergebnis: `mobile/release-assets/CleanMusic-Android-1.2.0.apk` mit Größe und SHA-256.
+5. Release-Notes `docs/releases/mobile-1.2.0.md` im Stil von `docs/releases/mobile-1.1.4.md`: Geräte & Abgleich
+   (QR/Code koppeln, Ende-zu-Ende, Notfall-Code, Link zu
+   https://bellocccyt.github.io/cleanmusic/privacy/social/#abgleich), die 2.12-Neuerungen, die es auf dem Handy
+   gibt, die SHA-256 der APK.
+6. AGENTS.md (Mobile-Abschnitt: `mobile-1.2.0`) und `mobile/README.md` aktualisieren.
+7. Tests: `node --check` für geänderte JS-Dateien, `npm.cmd run test:unit`, `npm.cmd run smoke:mobile`.
+8. Wenn grün: lokal committen. Kein Push, kein Tag, KEIN Release. Im Bericht: Testergebnisse, Größe und
+   SHA-256 der APK und genau diesen Befehl für mich (nicht selbst ausführen):
+   gh release create mobile-1.2.0 mobile/release-assets/CleanMusic-Android-1.2.0.apk --title "CleanMusic Android 1.2.0" --notes-file docs/releases/mobile-1.2.0.md --latest=false
+   (`--latest=false` ist Pflicht, sonst findet der Desktop-Updater keine Desktop-Version mehr.)
+```
+
+---
+
+## 10 · Neuer Look für die ganze App (Feinschliff, keine neuen Funktionen)
+
+```text
+Lies zuerst AGENTS.md (besonders: Themes über CSS-Variablen, `html[data-layout]`, `html[data-perf]`,
+`html[data-player]`, `html[data-nav]`, `html[data-skin]`, Mobile/Web-App, i18n) und halte dich an alle Regeln.
+
+Ziel: CleanMusic soll überall einheitlich, ruhig und modern wirken – gleiche Abstände, Rundungen, Schatten,
+Schriftgrößen, Knöpfe, Karten, Listenzeilen und Übergänge. Es ist ein Feinschliff des bestehenden Designs,
+kein Umbau: keine neuen Funktionen, keine geänderten Abläufe, Farben weiter nur aus den Themes.
+
+Regeln:
+- Farben nur über die Theme-Variablen aus `renderer/themes.js` (inkl. `--*-rgb`), nie fest (Ausnahmen wie
+  bisher: Vollbild-Player, Markenfarben). Jedes Theme – hell und dunkel – muss lesbar bleiben: Fließtext
+  ≥ 4,5:1 Kontrast, große Schrift/Symbole ≥ 3:1.
+- IDs und Klassen, die `renderer/app.js`, `mobile/`, `web/` oder die Smoke-Tests nutzen, nicht umbenennen oder
+  entfernen (vorher per Suche prüfen). Lieber Regeln ändern als Markup.
+- Nicht anfassen: `renderer/lyric-stage.css` (Motion-Songtexte), `renderer/wrapped.css`, Audio-Kette,
+  Lautstärke, Downloads, Nutzerdaten.
+- Muss weiter stimmen: `html[data-layout='simple']`, `html[data-perf='saver']` (keine teuren Blur-/Schatten-
+  Effekte), `prefers-reduced-motion`, schwebender und fester Player, Navigation links und oben, Player-Skins,
+  `mobile/src/mobile.css` (Handy, 44-px-Ziele), `web/web.css` (Web-App), englische Texte (länger als deutsche).
+- Keine neuen Web-Schriften; falls doch, nur lokal als woff2 mit Lizenzdatei und Eintrag in
+  THIRD-PARTY-NOTICES.md. Sichtbarer Fokus (`:focus-visible`) an allen bedienbaren Elementen.
+
+Vorgehen in zwei Commits:
+1. Werkzeug + Tokens: `tools/shoot-app.js` (Electron, Wegwerf-Profil, Muster `tools/shoot-lyric.js`; mit
+   Beispieldaten in Favoriten/Playlist/Verlauf) macht Screenshots der Hauptansichten – Start, Suche mit
+   Treffern, Favoriten, Playlist, Radio, Mixes, Einstellungen (Darstellung), Warteschlange offen, ein Dialog,
+   Vollbild – in 1440×900 und 430×900, je in drei Themes (Standard-Dunkel, ein helles, ein buntes). Bilder
+   „vorher“ nach `docs/images/look/before/`. Dann Design-Tokens als CSS-Variablen oben in
+   `renderer/styles.css`: Abstands-Skala, Radien, Schatten-Stufen, Schriftgrößen/-gewichte, Dauer/Kurven für
+   Übergänge – noch ohne sichtbare Änderung.
+2. Umsetzung: die Tokens Schritt für Schritt anwenden – Knöpfe (primär/sekundär/Symbol), Eingabefelder,
+   Karten, Song-Zeilen, Abschnitts-Überschriften, Seitenleiste, obere Leiste, Player-Leiste, Menüs/Dialoge,
+   Toasts, Einstellungs-Panels, leere Zustände. Doppelte/widersprüchliche Regeln zusammenführen statt neue
+   obendrauf zu legen. Danach dieselben Screenshots nach `docs/images/look/after/`.
+
+Tests: `npm.cmd run test:unit`, `npm.cmd run smoke` (0 `_FAIL`), `npm.cmd run smoke:mobile`,
+`npm.cmd run build:web`. Wenn grün: lokal committen (zwei Commits). Kein Push, kein Tag. Im Bericht: was sich
+geändert hat, welche Ansichten/Themes besonders, Kontrast-Stichproben, Pfade der Vorher/Nachher-Bilder.
+`WHATS_NEW` erst, wenn ich den Look abgenommen habe.
+```
+
+---
+
+## 11 · Leistung: messen, die größten Bremsen lösen, wieder messen
+
+```text
+Lies zuerst AGENTS.md und halte dich an alle Regeln. Bestehendes zur Leistung: `PERFORMANCE_PROFILES` und
+`html[data-perf]` (Vollbild), `SMOKE_PERF`, `SMOKE_LYRIC_FPS`, Drosselung in `renderer/visualizer.js` und
+`renderer/live-bg.js`. Größen: `renderer/app.js` ≈ 34.000 Zeilen/1,4 MB, `main.js` ≈ 14.000 Zeilen,
+`renderer/styles.css` ≈ 11.000 Zeilen.
+
+Regel Nr. 1: Erst messen, dann ändern. Jede Änderung braucht eine gemessene Verbesserung, sonst fliegt sie
+wieder raus. Kein Verhalten ändern, keine Funktionen entfernen, Audio-Kette, Lautstärke, Downloads und
+Nutzerdaten bleiben unberührt. Das unsichtbare Smoke-Fenster bekommt zeitweise keine Frames – fps und
+Ruckeln deshalb in einem sichtbaren Fenster messen.
+
+1. Messwerkzeug: `tools/perf-app.js` (Electron, Wegwerf-Profil, sichtbares Fenster) und `performance.mark`
+   an den wichtigen Stellen von `init()` in app.js. Gemessen wird, jeweils 3 Läufe, Median:
+   - Start: Prozessstart → Fenster sichtbar → Renderer geladen → Startseite bedienbar. Auch gepackt:
+     `npm.cmd run build:win`, dann `release\win-unpacked\CleanMusic.exe`.
+   - Lange Aufgaben (> 50 ms, `PerformanceObserver('longtask')`) beim Start und beim Wechsel in jede
+     Hauptansicht.
+   - Große Bibliothek: Beispielprofil mit 2.000 Favoriten, 50 Playlists à 200 Titel und 5.000
+     Verlaufseinträgen – Renderzeit von Favoriten, Playlist, Verlauf, Suche in der Bibliothek, Scrollen (fps).
+   - Speicher und CPU (`app.getAppMetrics()`): nach dem Start, nach allen Ansichten, mit laufender Musik
+     30 s sichtbar, 30 s minimiert/verborgen. Laufen im Hintergrund Timer/Zeichenschleifen, die nichts
+     anzeigen (Social-Poll, Live-Hintergrund, Visualizer, Uhr, Songtext)?
+   - Hauptprozess: synchrone Dateizugriffe und schwere `require` beim Start, häufige `readConfig()`-Aufrufe.
+   Ergebnis als Tabelle „vorher“ in `docs/notes/PERF-2.12.md`.
+2. Die 3–5 größten Bremsen beheben – nur was die Messung zeigt. Typische Kandidaten: schwere Module erst
+   bei Bedarf laden, Arbeit beim Start nach hinten schieben (`requestIdleCallback`), lange Listen nur
+   sichtbar rendern bzw. in Häppchen, unnötiges Neuzeichnen ganzer Ansichten, Timer bei verborgenem Fenster
+   pausieren, wiederholtes Lesen derselben Datei/desselben `localStorage`-Werts zwischenspeichern.
+   Die TDZ-Regel aus AGENTS.md beachten (oben verwendete Namen müssen oben deklariert sein).
+3. Wieder messen: Tabelle „nachher“ mit Differenz je Wert in `docs/notes/PERF-2.12.md`. Dazu eine
+   Zeile `SMOKE_TIMING` (Start, längste Aufgabe) im normalen Smoke, damit Rückschritte künftig auffallen –
+   nur protokollieren, nicht als Fehler werten.
+
+Tests: `node --check`, `npm.cmd run test:unit`, `npm.cmd run smoke` (0 `_FAIL`), `npm.cmd run smoke:mobile`,
+und für die gepackte Version `release\win-unpacked\CleanMusic.exe --smoke` (Log `%TEMP%\cleanmusic-smoke.log`,
+`FAILS=0`). Wenn grün: lokal committen – je Verbesserung ein eigener Commit mit dem gemessenen Gewinn in der
+Nachricht. Kein Push, kein Tag. Im Bericht: Tabelle vorher/nachher und was bewusst nicht geändert wurde.
 ```
