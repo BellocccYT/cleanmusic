@@ -3906,13 +3906,13 @@ function createMainWindow() {
             const styles = (stage && stage.styles) || {};
             // Chat (thread), vinyl (track listing), tape (J-card), polaroid
             // (caption), film (strip cell) and VHS (OSD) are smaller by design.
-            const smallStyles = { chat: 0.05, vinyl: 0.035, tape: 0.03, polaroid: 0.04, film: 0.06, vhs: 0.08, snowglobe: 0.09 };
+            const smallStyles = { chat: 0.05, vinyl: 0.035, tape: 0.03, polaroid: 0.04, film: 0.06, vhs: 0.08, snowglobe: 0.09, reels: 0.075, phone: 0.04, drive: 0.09, arcade: 0.07, aquarium: 0.1 };
             const styleOk = (name, s) =>
               s && s.stageMode && s.fills && s.words > 0 && s.big > (smallStyles[name] || 0.12) &&
               (name === 'lyricvideo' || (s.frames >= 1 && s.chunks >= 2)) &&
               (name !== 'cinema' || s.spectrum);
-            // 2.12: twenty-eight motion styles; every style the app reports must pass.
-            const names = ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs', 'snowglobe'];
+            // 2.13: thirty-three motion styles; every style the app reports must pass.
+            const names = ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs', 'snowglobe', 'reels', 'phone', 'drive', 'arcade', 'aquarium'];
             const broken = Array.from(new Set(names.concat(Object.keys(styles)))).filter((name) => !styleOk(name, styles[name]));
             const castOk = stage.cast && stage.cast.count === 2 && stage.cast.images === 2 && stage.cast.behind && stage.cast.motion;
             if (broken.length || !(stage.idleOpacity < 0.05 && stage.activeOpacity > 0.95) || stage.plainEffectStage || !castOk) {
@@ -3931,7 +3931,7 @@ function createMainWindow() {
             // runs, is a real failure.
             const fps = stage.fps || {};
             const fpsNames = Object.keys(fps);
-            const missing = fpsNames.length === 28 ? [] : [`styles:${fpsNames.length}`];
+            const missing = fpsNames.length === 33 ? [] : [`styles:${fpsNames.length}`];
             const invalid = fpsNames.filter((name) => {
               const row = fps[name];
               if (!row) return false;
@@ -3954,9 +3954,9 @@ function createMainWindow() {
           // Effect picker: images for every motion style, one click applies it.
           try {
             const picker = await mainWindow.webContents.executeJavaScript('window.CleanMusic.lyricsPickerTest()');
-            if (!(picker && picker.open && picker.cards === 28 && picker.images === 28 && picker.loaded === 28 && picker.applied === 'poster' && picker.closed &&
-              picker.categories && picker.categories.groups === 4 && picker.categories.night === 8 && picker.categories.nightHasCinema &&
-              picker.categories.basicHidden && picker.categories.basicOnly && picker.categories.all === 28)) {
+            if (!(picker && picker.open && picker.cards === 33 && picker.images === 33 && picker.loaded === 33 && picker.applied === 'poster' && picker.closed &&
+              picker.categories && picker.categories.groups === 5 && picker.categories.night === 9 && picker.categories.nightHasCinema &&
+              picker.categories.basicHidden && picker.categories.basicOnly && picker.categories.all === 33)) {
               throw new Error(JSON.stringify(picker));
             }
             console.log('SMOKE_LYRIC_PICKER:', JSON.stringify(picker));
@@ -3993,6 +3993,29 @@ function createMainWindow() {
             console.log('SMOKE_LYRIC_PICKER_EXTRAS:', JSON.stringify(extras));
           } catch (error) {
             console.error('SMOKE_LYRIC_PICKER_EXTRAS_FAIL:', error.message);
+          }
+
+          // Long fullscreen titles glide sideways instead of being cut off.
+          try {
+            const title = await mainWindow.webContents.executeJavaScript('window.CleanMusic.fullscreenTitleTest()');
+            if (
+              !(
+                title &&
+                title.shortMarquee === false &&
+                title.longText &&
+                title.marquee &&
+                title.running &&
+                title.inner &&
+                title.shift > 20 &&
+                title.animation === 'fs-title-marquee' &&
+                title.overflow === 'hidden'
+              )
+            ) {
+              throw new Error(JSON.stringify(title));
+            }
+            console.log('SMOKE_FULLSCREEN_TITLE:', JSON.stringify(title));
+          } catch (error) {
+            console.error('SMOKE_FULLSCREEN_TITLE_FAIL:', error.message);
           }
 
           // Own photo folder (2.6.3): two pictures behind warp, in the diary slot for diary.

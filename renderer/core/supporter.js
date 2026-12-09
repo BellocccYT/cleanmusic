@@ -85,7 +85,7 @@
   const LOCKED = {
     theme: ['synthwave', 'ozean', 'sonnenuntergang', 'terminal', 'gold', 'kirschbluete', 'frost'],
     background: ['lava', 'waves', 'synthwave', 'nebula', 'rain', 'custom', 'fv', 'snow'],
-    lyricsEffect: ['neon', 'wave', 'typer', 'zoom', 'lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs', 'snowglobe'],
+    lyricsEffect: ['neon', 'wave', 'typer', 'zoom', 'lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs', 'snowglobe', 'reels', 'phone', 'drive', 'arcade', 'aquarium'],
     vizStyle: ['mirror', 'particles', 'spiral', 'pixel', 'ring', 'starfield', 'crystal'],
     // 2.12: player skins, app icons, avatar frames and share-card designs.
     playerSkin: ['glass', 'cassette', 'radio', 'gold'],

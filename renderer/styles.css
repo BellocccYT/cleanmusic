@@ -4536,12 +4536,12 @@ html.bg-still .fs-glow { animation: none !important; }
    expensive parts of the fullscreen player. */
 html[data-perf='balanced'] .fs-viz { mix-blend-mode: normal; opacity: .86; }
 html[data-perf='saver'] .fs-viz { mix-blend-mode: normal; opacity: .66; }
-html[data-perf='balanced'] .fs-bg img { filter: blur(46px) saturate(1.4) brightness(.46); }
-html[data-perf='saver'] .fs-bg img { filter: blur(24px) saturate(1.12) brightness(.5); }
-html[data-perf='balanced'] .fs-background-cover-moving .fs-bg img { animation-duration: 48s; }
+html[data-perf='balanced'] .fs-bg img { filter: blur(16px) saturate(1.3) brightness(.46); animation: none !important; }
+html[data-perf='saver'] .fs-bg img { filter: blur(7px) saturate(1.1) brightness(.5); animation: none !important; }
+html[data-perf='balanced'] .fs-background-cover-moving .fs-bg img { animation: none !important; }
 html[data-perf='saver'] .fs-background-cover-moving .fs-bg img { animation: none !important; }
-html[data-perf='balanced'] .fs-bg canvas { filter: blur(20px) saturate(1.1) brightness(.7); }
-html[data-perf='saver'] .fs-bg canvas { filter: saturate(1.05) brightness(.68); }
+html[data-perf='balanced'] .fs-bg canvas { filter: saturate(1.1) brightness(.7); }
+html[data-perf='saver'] .fs-bg canvas { filter: brightness(.68); }
 html[data-perf='saver'] .fs-glow { animation: none !important; opacity: .9; }
 
 .fs-bg img[hidden] {
@@ -4784,6 +4784,39 @@ html[data-perf='saver'] .fs-glow { animation: none !important; opacity: .9; }
   -webkit-box-orient: vertical;
   overflow: hidden;
   text-shadow: 0 6px 40px rgba(0, 0, 0, 0.45);
+}
+/* A title that would be clipped runs sideways once (and back) so the end is
+   readable; setFullscreenTitle decides when. */
+.fs-title.is-measuring {
+  display: block;
+  overflow: visible;
+  -webkit-line-clamp: unset;
+  -webkit-box-orient: initial;
+}
+.fs-title.is-marquee {
+  display: block;
+  white-space: nowrap;
+  -webkit-line-clamp: unset;
+  -webkit-box-orient: initial;
+  overflow: hidden;
+}
+.fs-title-text {
+  display: inline-block;
+  padding-right: 0.12em;
+  will-change: transform;
+}
+.fs-title.is-running .fs-title-text {
+  animation: fs-title-marquee var(--fs-title-dur, 12s) ease-in-out infinite;
+}
+@keyframes fs-title-marquee {
+  0%, 10% { transform: translateX(0); }
+  48%, 58% { transform: translateX(calc(-1 * var(--fs-title-shift, 0px))); }
+  96%, 100% { transform: translateX(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fs-title.is-running .fs-title-text {
+    animation: none;
+  }
 }
 
 .fs-artist {
@@ -11221,4 +11254,45 @@ html.doc-hidden .cos-avatar::before {
 .sync-device small {
   color: var(--muted);
   font-size: 11px;
+}
+
+/* GPU saving (2.14.0): the big glass bars and the background loops were the
+   most expensive parts of the normal app window. Balanced and Saver keep the
+   look with solid panels and gradient blobs; only Quality pays for the blur. */
+html:not([data-perf='quality']) *,
+html:not([data-perf='quality']) *::before,
+html:not([data-perf='quality']) *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+html[data-perf='balanced'][data-bg='aurora'] #app-bg::before,
+html[data-perf='balanced'][data-bg='aurora'] #app-bg::after {
+  filter: none;
+  animation: none !important;
+  opacity: 0.26;
+}
+html[data-perf='balanced'][data-bg='aurora'] #app-bg::before {
+  background: radial-gradient(circle, rgba(var(--accent-rgb), 0.55), transparent 68%);
+}
+html[data-perf='balanced'][data-bg='aurora'] #app-bg::after {
+  background: radial-gradient(circle, rgba(var(--accent-2-rgb), 0.5), transparent 68%);
+}
+html[data-perf='saver'][data-bg='aurora'] #app-bg::before,
+html[data-perf='saver'][data-bg='aurora'] #app-bg::after {
+  filter: none;
+  animation: none !important;
+  opacity: 0.16;
+}
+html[data-perf='balanced'][data-bg='cover'] #app-bg::before {
+  filter: saturate(1.15) brightness(0.48);
+  opacity: 0.3;
+}
+html[data-perf='saver'][data-bg='cover'] #app-bg::before {
+  filter: none;
+  opacity: 0.22;
+}
+html.doc-hidden *,
+html.doc-hidden *::before,
+html.doc-hidden *::after {
+  animation-play-state: paused !important;
 }

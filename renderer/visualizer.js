@@ -519,7 +519,14 @@ window.CMVisualizer = (function () {
   }
 
   function visible(canvas) {
-    return canvas.isConnected && canvas.offsetParent !== null && canvas.clientWidth > 0;
+    if (!canvas.isConnected || canvas.offsetParent === null || canvas.clientWidth <= 0) return false;
+    // Hidden window: the canvas does not need new frames. The audio analysis
+    // (spectrum/level for lyrics and plugins) keeps working without drawing.
+    if (document.hidden) return false;
+    // The fullscreen lyric stage covers the visualizer with opacity 0; that
+    // canvas is still in layout, so stop drawing it until the stage closes.
+    if (canvas.closest('.lyrics-stage')) return false;
+    return true;
   }
 
   function fit(canvas) {

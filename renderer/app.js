@@ -11111,6 +11111,10 @@
    * ---------------------------------------------------------------- */
 
   const WHATS_NEW = {
+    '2.14.0': [
+      'Fünf neue Songtext-Stile mit richtig Vibe: „Reels“ zeigt die Zeile als Social-Video mit Fortschrittsbalken, Handle und Action-Rail (Herz, Kommentar, Teilen zählen mit) und baut aus dem Text Hashtags. „Handy“ legt den Text als Benachrichtigung auf einen Lockscreen – die App passt zum Motiv (Herz → Nachrichten, Nacht → Wetter, Stadt → Karten). „Nachtfahrt“ fährt mit dir durch die Nacht, und Regen, Schnee oder Nebel kommen direkt aus der Zeile. „Arcade“ zählt Score, Level, Combo und Leben, lässt Münzen springen und zeigt einen Pixel-Invader. „Aquarium“ lässt den Text im Wasser schweben, mit Fischen, Blasen, Lichtstrahlen und Tauch-HUD (Tiefe, Sauerstoff). Alle reagieren auf den Takt. Zu finden im Effekt-Menü unter „Bildschirme“, „Neon & Nacht“ und „Szenen & Licht“.',
+      'Lange Titel im Vollbild werden nicht mehr abgeschnitten: Passt der Titel nicht in zwei Zeilen, läuft er einmal seitlich bis zum Ende und wieder zurück (mit kurzer Pause an beiden Enden) – kurze Titel bleiben still stehen. Bei reduzierter Bewegung bleibt die ruhige, gekürzte Anzeige.',
+    ],
     '2.13.0': [
       'Songtexte passen jetzt von allein zum Titel: CleanMusic prüft Titel, Künstler, Album und Länge und entfernt Video-Rauschen wie „(Official Video)“, „– Topic“ oder „(Remastered)“ aus der Suche. Genommen wird die Fassung, die wirklich läuft – nicht mehr der erste Treffer. Eine zwei Minuten kürzere Fassung landet nie über dem richtigen Titel, Karaoke-, Tribute-, Nightcore- und Instrumental-Aufnahmen werden aussortiert, und ein Live-Titel bekommt die Live-Zeilen.',
       'War die Länge beim ersten Abruf noch unbekannt (etwa bei einem Plugin-Titel, der gerade erst lädt), fragt CleanMusic automatisch noch einmal, sobald die echte Länge feststeht.',
@@ -11488,6 +11492,10 @@
   // part of the app (2.0.0). Older entries fall back to German – they describe
   // versions that only ever existed in German.
   const WHATS_NEW_EN = {
+    '2.14.0': [
+      'Five new lyric styles with real vibe: “Reels” shows the line as a short-video screen with progress, handle and an action rail (hearts, comments, shares count up) and turns the words into hashtags. “Phone” drops the line onto a lock screen as a notification – the app follows the motif (heart → Messages, night → Weather, city → Maps). “Night drive” takes you through the night, with rain, snow or fog coming straight from the line. “Arcade” counts score, level, combo and lives, pops coins and shows a pixel invader. “Aquarium” floats the words underwater with fish, bubbles, light rays and a dive HUD (depth, oxygen). All react to the beat. Find them in the effect menu under “Screens”, “Neon & night” and “Scenes & light”.',
+      'Long titles in the fullscreen player are no longer cut off: when a title does not fit into two lines it glides sideways to the end and back (with a short pause at both ends) – short titles stay still. With reduced motion the calm, shortened title stays.',
+    ],
     '2.13.0': [
       'Lyrics now match the song on their own: CleanMusic checks title, artist, album and length and strips video noise like “(Official Video)”, “- Topic” or “(Remastered)” from the search. It picks the version that is actually playing instead of the first hit. A two-minute-shorter edit never wins over the right title, karaoke, tribute, nightcore and instrumental records are filtered out, and a live title gets the live lines.',
       'If the length was still unknown on the first request (e.g. a plugin title that is just loading), CleanMusic asks again automatically once the real length is known.',
@@ -13059,11 +13067,16 @@
     ['polaroid', 'Polaroid'],
     ['vhs', 'VHS'],
     ['snowglobe', 'Schneekugel'],
+    ['reels', 'Reels'],
+    ['phone', 'Handy'],
+    ['drive', 'Nachtfahrt'],
+    ['arcade', 'Arcade'],
+    ['aquarium', 'Aquarium'],
   ];
   // Effects that show one big line instead of the scrolling list.
-  const BIG_EFFECTS = ['kinetic', 'wave', 'typer', 'zoom', 'lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs', 'snowglobe'];
+  const BIG_EFFECTS = ['kinetic', 'wave', 'typer', 'zoom', 'lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs', 'snowglobe', 'reels', 'phone', 'drive', 'arcade', 'aquarium'];
   // Motion styles (lyric-stage.js): fill the whole fullscreen player.
-  const MOTION_EFFECTS = ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs', 'snowglobe'];
+  const MOTION_EFFECTS = ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs', 'snowglobe', 'reels', 'phone', 'drive', 'arcade', 'aquarium'];
 
   function lyricsEffect() {
     return LYRIC_EFFECTS.some(([id]) => id === state.settings.lyricsEffect) ? state.settings.lyricsEffect : 'pop';
@@ -13244,6 +13257,11 @@
     polaroid: 'Polaroid',
     vhs: 'VHS',
     snowglobe: 'Snow globe',
+    reels: 'Reels',
+    phone: 'Phone',
+    drive: 'Night drive',
+    arcade: 'Arcade',
+    aquarium: 'Aquarium',
   };
 
   function lyricEffectLabel(id) {
@@ -24322,6 +24340,10 @@
     document.body.classList.add('fs-open');
     hideMenus();
     syncFullscreen();
+    // Measure again on every open: the window may have been resized while the
+    // player was closed and the title element was hidden.
+    const titleEl = $('#fs-title');
+    if (titleEl) setFullscreenTitle(titleEl.textContent, true);
     syncPlaybackButtons();
 
     if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
@@ -24427,6 +24449,61 @@
         .join('')}`;
   }
 
+  // Long titles in the fullscreen player: as soon as the two-line box would
+  // clip them, the text becomes one line and glides sideways (and back), so
+  // the end is readable. Short titles stay still. Reduced motion keeps the
+  // plain truncated title – no automatic movement.
+  function setFullscreenTitle(text, force = false) {
+    const el = $('#fs-title');
+    if (!el) return;
+    const value = String(text == null ? '' : text);
+    if (!force && el.dataset.fsTitle === value) return;
+    el.dataset.fsTitle = value;
+    el.classList.remove('is-marquee', 'is-running');
+    el.style.removeProperty('--fs-title-shift');
+    el.style.removeProperty('--fs-title-dur');
+    el.textContent = value;
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // Not laid out (player closing/hidden): keep the text and measure on the
+    // next open (openFullscreen forces it) – never marquee a short title by
+    // accident because its box is 0 px wide.
+    if (reduced || !value || !el.clientWidth || !el.clientHeight) return;
+    // Un-clamp for one synchronous measurement: the clamped box itself reports
+    // no overflow, so compare the natural height with the two-line height.
+    // No animation frame needed – a hidden smoke window measures the same.
+    const clampedHeight = el.clientHeight;
+    const width = el.clientWidth;
+    el.classList.add('is-measuring');
+    const fullHeight = el.scrollHeight;
+    const fullWidth = el.scrollWidth;
+    el.classList.remove('is-measuring');
+    // `scrollHeight` is a pixel or two taller than the line box (padding and
+    // rounding), so only a real extra line counts – not 2 px on a short word.
+    const style = getComputedStyle(el);
+    const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.12 || 24;
+    const clipped = fullHeight > clampedHeight + lineHeight * 0.6 || fullWidth > width + 2;
+    if (!clipped) return;
+    el.classList.add('is-marquee');
+    el.innerHTML = `<span class="fs-title-text">${esc(value)}</span>`;
+    const inner = el.firstElementChild;
+    if (!inner) return;
+    const shift = Math.max(0, Math.ceil(inner.getBoundingClientRect().width - el.clientWidth));
+    if (shift < 2) return;
+    el.style.setProperty('--fs-title-shift', `${shift}px`);
+    el.style.setProperty('--fs-title-dur', `${Math.min(20, Math.max(7, shift / 45)).toFixed(1)}s`);
+    el.classList.add('is-running');
+  }
+
+  let fsTitleResize = 0;
+  window.addEventListener('resize', () => {
+    if (!state.fullscreen) return;
+    clearTimeout(fsTitleResize);
+    fsTitleResize = setTimeout(() => {
+      const el = $('#fs-title');
+      if (state.fullscreen && el) setFullscreenTitle(el.textContent, true);
+    }, 120);
+  });
+
   function syncFullscreen() {
     if (!state.fullscreen) return;
 
@@ -24438,7 +24515,7 @@
 
     const item = currentItem();
     const shown = displayTrack(item);
-    $('#fs-title').textContent = item ? shown.title : t('player.nothingSelected');
+    setFullscreenTitle(item ? shown.title : t('player.nothingSelected'));
     $('#fs-artist').textContent = item ? shown.artist || item.sourceLabel || '' : t('fs.nothingSelected');
 
     const badge = $('#np-badge');
@@ -24621,10 +24698,10 @@
       hintEn: '15 fps, smaller canvas resolution, no large shadows or blur effects.',
     },
     balanced: {
-      id: 'balanced', label: 'Ausgewogen', labelEn: 'Balanced', fps: 24, pixelRatio: 1, liveResolution: 0.85,
+      id: 'balanced', label: 'Ausgewogen', labelEn: 'Balanced', fps: 24, pixelRatio: 0.85, liveResolution: 0.7,
       detail: 0.8, shadow: 0.55,
-      hint: '24 fps, volle CSS-Auflösung und deutlich reduzierte Blur-/Blend-Effekte. Empfohlen.',
-      hintEn: '24 fps, full CSS resolution and clearly reduced blur/blend effects. Recommended.',
+      hint: '24 fps, leicht kleinere Canvas-Auflösung und deutlich reduzierte Blur-/Blend-Effekte. Empfohlen und GPU-schonend.',
+      hintEn: '24 fps, slightly smaller canvas resolution and clearly reduced blur/blend effects. Recommended and GPU-friendly.',
     },
     quality: {
       id: 'quality', label: 'Qualität', labelEn: 'Quality', fps: 30, pixelRatio: 1, liveResolution: 1,
@@ -31156,6 +31233,15 @@ ${updatePanel()}
         return result ? { code: result.code, url: result.url, qr: Boolean(result.qr) } : null;
       }
       if (step === 'sync') {
+        // A scheduled auto-sync may still be running (the smoke profile
+        // changes favorites/settings right before this) – wait for it once.
+        if (syncRunning) {
+          try {
+            await syncRunning;
+          } catch {
+            /* its own error handling runs above */
+          }
+        }
         const result = await runSync('smoke');
         return {
           ok: Boolean(result && result.ok),
@@ -31176,6 +31262,13 @@ ${updatePanel()}
             artist: 'Sync Band',
           });
           onCollectionChanged({ favorites: true });
+        }
+        if (syncRunning) {
+          try {
+            await syncRunning;
+          } catch {
+            /* its own error handling runs above */
+          }
         }
         const result = await runSync('smoke-change');
         return { ok: Boolean(result && result.ok) };
@@ -32735,6 +32828,40 @@ ${updatePanel()}
         renderLyrics();
       }
     },
+    // Long fullscreen titles: a short one stays put, a clipped one runs.
+    fullscreenTitleTest: async () => {
+      const saved = { open: state.fullscreen, title: $('#fs-title').textContent };
+      let opened = false;
+      if (!state.fullscreen || $('#fullscreen').hidden) {
+        state.fullscreen = false;
+        openFullscreen();
+        $('#fullscreen').hidden = false;
+        opened = true;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 180));
+      const el = $('#fs-title');
+      const out = {};
+      try {
+        setFullscreenTitle('Kurz', true);
+        out.shortMarquee = el.classList.contains('is-marquee');
+        const long =
+          'Ein sehr langer Titel, der in der Vollbild-Ansicht auf keinen Fall in zwei Zeilen passt, sondern seitlich laufen muss, damit man das Ende auch wirklich lesen kann.';
+        setFullscreenTitle(long, true);
+        const inner = el.querySelector('.fs-title-text');
+        out.longText = el.textContent === long;
+        out.marquee = el.classList.contains('is-marquee');
+        out.running = el.classList.contains('is-running');
+        out.inner = Boolean(inner);
+        out.shift = Math.round(parseFloat(getComputedStyle(el).getPropertyValue('--fs-title-shift')) || 0);
+        out.duration = getComputedStyle(el).getPropertyValue('--fs-title-dur').trim();
+        out.animation = inner ? getComputedStyle(inner).animationName : '';
+        out.overflow = getComputedStyle(el).overflow;
+      } finally {
+        setFullscreenTitle(saved.title, true);
+        if (opened) closeFullscreen();
+      }
+      return out;
+    },
     // 2.1.1: every motion style fills the fullscreen player; controls fade out while idle.
     lyricsStageTest: async () => {
       const saved = {
@@ -32966,8 +33093,16 @@ ${updatePanel()}
         const all = visible().length;
         const categories = { groups, night: night.length, nightHasCinema: night.includes('cinema'), basicHidden, basicOnly, all };
         const card = picker.querySelector('.ly-pick[data-ly-pick="poster"]');
+        // A running 30-s preview can flip nowMode while the picker is open;
+        // apply on a synced stage (the smoke profile is in its trial).
+        state.nowMode = 'plugin';
         if (card) card.click();
         await wait(550);
+        if (state.settings.lyricsEffect === 'poster' && $('#fs-lyrics').dataset.fx !== 'poster') {
+          state.nowMode = 'plugin';
+          renderLyrics();
+          await wait(250);
+        }
         return {
           open,
           cards: cards.length,
@@ -33006,6 +33141,8 @@ ${updatePanel()}
         state.settings.lyrics = true;
         state.settings.lyricsEffect = 'lyricvideo';
         state.nowMode = 'plugin';
+        // This test drives the stage options – the sync editor must be off.
+        lyricsState.sync.active = false;
         Object.assign(lyricsState, {
           key: 'smoke|picker-extras',
           lines: [{ time: 0, text: 'Think my paradise' }, { time: 3, text: 'Be my own housewife' }],
@@ -33058,10 +33195,29 @@ ${updatePanel()}
           { render: false }
         );
         const activeBefore = state.settings.lyricsEffect;
-        state.settings.lyricsEffect = 'poster';
-        renderLyrics();
-        await wait(120);
-        const stage = $('#fs-lyrics .ly-kinetic');
+        // A 30-s preview running in the smoke can flip nowMode to 'preview'
+        // and hide the stage behind the "preview" note. Re-assert the mode on
+        // every draw; the assertions below stay exactly as strict.
+        const drawPoster = () => {
+          state.nowMode = 'plugin';
+          state.settings.lyricsEffect = 'poster';
+          renderLyrics();
+        };
+        drawPoster();
+        // The invisible smoke window sometimes renders late (the picker now
+        // holds 33 live cards). Wait for the stage to carry the options, with
+        // one bounded redraw.
+        let stage = $('#fs-lyrics .ly-kinetic');
+        for (let waited = 0; waited < 1600 && (!stage || stage.dataset.tone !== 'dark'); waited += 80) {
+          await wait(80);
+          if (!stage) drawPoster();
+          stage = $('#fs-lyrics .ly-kinetic');
+        }
+        if (!stage || stage.dataset.tone !== 'dark') {
+          drawPoster();
+          await wait(240);
+          stage = $('#fs-lyrics .ly-kinetic');
+        }
         const styleOptions = lyricStyleOptions('poster');
         const optionStage = {
           tone: stage ? stage.dataset.tone || '' : '',

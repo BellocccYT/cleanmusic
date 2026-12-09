@@ -32,6 +32,13 @@
  * (instant photos from the own folder with captions) and vhs (tracking band,
  * timestamp, colour fringe and PLAY ▶).
  *
+ * 2.13 adds five screen/scene styles: reels (a short-video screen with a
+ * live action rail and hashtags from the line), phone (a lock screen whose
+ * notifications carry the line, with an app picked by the motif), drive (a
+ * night-drive POV whose weather comes from the words), arcade (an 8-bit HUD
+ * with score, combo, coins and a pixel invader) and aquarium (fish, bubbles,
+ * light rays and a dive HUD).
+ *
  * Everything here is deterministic (seeded by the line text) and DOM-free,
  * so it can be tested with plain Node. Loaded before app.js as
  * window.CMLyricVideo; tested in test/lyricvideo.test.js.
@@ -239,9 +246,9 @@
    * wordTimes(). Everything below is pure and deterministic.
    */
 
-  const STYLES = ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs', 'snowglobe'];
+  const STYLES = ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs', 'snowglobe', 'reels', 'phone', 'drive', 'arcade', 'aquarium'];
   // Styles that play frame by frame (chunks of a line).
-  const FRAME_STYLES = ['poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs', 'snowglobe'];
+  const FRAME_STYLES = ['poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs', 'snowglobe', 'reels', 'phone', 'drive', 'arcade', 'aquarium'];
 
   // 2.3.1: the effect picker groups the motion styles. Every style sits in
   // exactly one group (test/lyricvideo.test.js checks that).
@@ -263,12 +270,20 @@
       styles: ['brush', 'collage', 'comic', 'diary', 'chat', 'confetti', 'polaroid'],
     },
     {
+      id: 'screen',
+      label: 'Bildschirme',
+      labelEn: 'Screens',
+      hint: 'App-Oberflächen, die mit dem Text leben',
+      hintEn: 'App interfaces that live with the words',
+      styles: ['reels', 'phone', 'arcade'],
+    },
+    {
       id: 'night',
       label: 'Neon & Nacht',
       labelEn: 'Neon & night',
       hint: 'Dunkel, Glühen, Retro-Technik',
       hintEn: 'Dark, glow, retro tech',
-      styles: ['cinema', 'glitch', 'synthwave', 'tunnel', 'terminal', 'vinyl', 'tape', 'vhs'],
+      styles: ['cinema', 'glitch', 'synthwave', 'tunnel', 'terminal', 'vinyl', 'tape', 'vhs', 'drive'],
     },
     {
       id: 'scene',
@@ -276,7 +291,7 @@
       labelEn: 'Scenes & light',
       hint: 'Bilder und Licht zum Songtext',
       hintEn: 'Images and light for the lyrics',
-      styles: ['aurora', 'concert', 'cards', 'story', 'inferno', 'warp', 'film', 'snowglobe'],
+      styles: ['aurora', 'concert', 'cards', 'story', 'inferno', 'warp', 'film', 'snowglobe', 'aquarium'],
     },
   ];
 
@@ -313,6 +328,11 @@
     polaroid: { words: 2, letters: 11 },
     vhs: { words: 3, letters: 14 },
     snowglobe: { words: 3, letters: 13 },
+    reels: { words: 3, letters: 16 },
+    phone: { words: 3, letters: 16 },
+    drive: { words: 3, letters: 14 },
+    arcade: { words: 3, letters: 14 },
+    aquarium: { words: 3, letters: 14 },
   };
 
   function isStyle(id) {
@@ -2448,6 +2468,12 @@
     tape: 'none',
     polaroid: 'none',
     vhs: 'none',
+    // 2.13: screens keep their own surface; the scenes take a photo backdrop.
+    reels: 'back',
+    phone: 'none',
+    drive: 'back',
+    arcade: 'none',
+    aquarium: 'back',
   };
 
   /**
@@ -2542,6 +2568,535 @@
     return photoUrl(pool[at]);
   }
 
+  /* --- 2.13: screens & scenes (reels, phone, drive, arcade, aquarium) ------
+   * Five styles with their own world, all reading the line:
+   *   reels    – a short-video screen: progress, handle, action rail, tags
+   *   phone    – lock screen, the line arrives as a stack of notifications
+   *   drive    – night drive POV, weather picked from the words
+   *   arcade   – 8-bit game HUD with score, combo, coin and a pixel sprite
+   *   aquarium – underwater scene with fish, bubbles and a dive HUD
+   * Pure and deterministic (seeded by line/chunk), like everything above.
+   */
+
+  const REACTIONS = ['heart', 'note', 'star', 'like'];
+
+  // 1240 → "1,2k", 1200000 → "1,2 Mio." (German decimal comma).
+  function formatCount(value) {
+    const n = Math.max(0, Math.round(Number(value) || 0));
+    if (n >= 1000000) return `${(n / 1000000).toFixed(1).replace('.', ',')} Mio.`;
+    if (n >= 1000) return `${(n / 1000).toFixed(1).replace('.', ',')}k`;
+    return String(n);
+  }
+
+  // Words split into caption rows: at most `maxWords` per row and about
+  // `maxLetters` letters wide (a long single word stays on its own row).
+  function rowsOf(texts, maxLetters, maxWords) {
+    const rows = [];
+    let row = [];
+    let letters = 0;
+    texts.forEach((text, index) => {
+      const len = letterCount(text);
+      if (row.length && (row.length >= maxWords || letters + len > maxLetters)) {
+        rows.push(row);
+        row = [];
+        letters = 0;
+      }
+      row.push(index);
+      letters += len;
+    });
+    if (row.length) rows.push(row);
+    return rows;
+  }
+
+  const round1 = (value) => Math.round(Number(value) * 10) / 10;
+
+  /* --- Reels --------------------------------------------------------------- */
+
+  const REELS_DEFAULT = {
+    bg: '#0a0a12',
+    bg2: '#241331',
+    fg: '#ffffff',
+    key: '#ffd84d',
+    accent: '#ff2f6e',
+    rail: '#ffffff',
+    dim: '#b9b4c7',
+  };
+
+  // Dark video screen, own bubbles in the cover colour, a warm accent that
+  // stays readable on the dark ground.
+  function reelsColors(colors) {
+    const out = Object.assign({}, REELS_DEFAULT);
+    const pair = coverPair(colors);
+    if (!pair) return out;
+    const [ha, sa] = rgbToHsl(pair[0]);
+    const [hb, sb] = rgbToHsl(pair[1]);
+    out.bg = hsl(ha, Math.min(0.5, Math.max(0.2, sa * 0.62)), 0.05);
+    out.bg2 = hsl(ha + 16, Math.min(0.62, Math.max(0.3, sa)), 0.17);
+    const bg = hexToRgb(out.bg);
+    out.fg = ensureContrast(hsl(ha, 0.1, 0.98), bg, 12, REELS_DEFAULT.fg);
+    out.rail = out.fg;
+    out.key = ensureContrast(hsl(hb, Math.max(0.82, sb), 0.68), bg, 6, REELS_DEFAULT.key);
+    out.accent = ensureContrast(hsl(343, 0.86, 0.58), bg, 3, REELS_DEFAULT.accent);
+    out.dim = ensureContrast(hsl(ha, 0.12, 0.78), bg, 4.5, REELS_DEFAULT.dim);
+    return out;
+  }
+
+  function reelsHandle(value) {
+    const raw = String(value || '')
+      .normalize('NFKD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase();
+    const handle = raw.replace(/[^a-z0-9._]+/g, '').slice(0, 18);
+    return handle || 'cleanmusic';
+  }
+
+  // Up to two hashtags from the line ("#preaching", "#choir"); neutral lines
+  // fall back to the motif name, so every frame carries one.
+  function reelsTags(texts, seed) {
+    const seen = new Set();
+    const tags = [];
+    for (const text of texts) {
+      for (const word of tokenize(text)) {
+        const key = normWord(word);
+        if (key.length < 4 || isFiller(word) || seen.has(key)) continue;
+        seen.add(key);
+        tags.push(`#${key}`);
+        if (tags.length >= 2) return tags;
+      }
+    }
+    const motif = motifOf(texts.join(' '), seed);
+    const fallback = `#${motif.label.toLowerCase().replace(/[^a-z]+/g, '') || 'vibe'}`;
+    if (!tags.includes(fallback)) tags.push(fallback);
+    return tags;
+  }
+
+  /**
+   * Reels frame: the line as the caption of a short video.
+   *   { rows, stack, key, tags, handle, likes, likesText, comments,
+   *     commentsText, shares, sharesText, sound, seg, total, tilt }
+   */
+  function reelsFrame(chunk, seed, options) {
+    const opts = options || {};
+    const texts = frameTexts(chunk);
+    const rnd = prng((Number(seed) >>> 0) ^ 0x7e31);
+    const rows = rowsOf(texts, 15, 3);
+    const lineNo = Math.max(0, Number(opts.lineIndex) || 0);
+    const hash = hashText(`${opts.title || ''}|${opts.artist || ''}`);
+    const likes = 1200 + (hash % 78000) + lineNo * 137 + Math.max(0, Number(opts.frame) || 0) * 7;
+    const comments = 24 + ((hash >>> 7) % 260) + lineNo * 3;
+    const shares = 80 + ((hash >>> 15) % 820);
+    return {
+      rows,
+      stack: rows.length > 1,
+      key: keyIndex(texts),
+      tags: reelsTags(texts, seed),
+      handle: reelsHandle(opts.artist || opts.title),
+      likes,
+      likesText: formatCount(likes),
+      comments,
+      commentsText: formatCount(comments),
+      shares,
+      sharesText: formatCount(shares),
+      sound: shortText([opts.title, opts.artist].filter(Boolean).join(' – ') || 'CleanMusic', 7),
+      seg: lineNo,
+      total: Math.max(1, Number(opts.total) || 1),
+      tilt: round1(rnd() * 1.4 - 0.7),
+    };
+  }
+
+  // Floating reactions (hearts, notes, stars) – x in %, size relative.
+  function reactionField(seed, count) {
+    const n = Math.max(4, Math.min(24, Math.round(Number(count)) || 12));
+    const rnd = prng((Number(seed) >>> 0) ^ 0x2ac1);
+    const out = [];
+    for (let i = 0; i < n; i += 1) {
+      out.push({
+        x: round1(rnd() * 92 + 3),
+        size: round1(0.7 + rnd() * 0.9),
+        delay: round1(rnd() * 9),
+        dur: round1(3.4 + rnd() * 3.2),
+        drift: round1(rnd() * 10 - 5),
+        kind: REACTIONS[Math.floor(rnd() * REACTIONS.length)],
+      });
+    }
+    return out;
+  }
+
+  /* --- Phone (lock screen) ------------------------------------------------- */
+
+  const PHONE_DEFAULT = {
+    bg: '#070b16',
+    bg2: '#1a2444',
+    fg: '#ffffff',
+    dim: '#aab4cb',
+    key: '#ffd46b',
+    accent: '#5b8cff',
+    glass: '#ffffff',
+    green: '#2fd36a',
+    red: '#ff5a5f',
+  };
+
+  function phoneColors(colors) {
+    const out = Object.assign({}, PHONE_DEFAULT);
+    const pair = coverPair(colors);
+    if (!pair) return out;
+    const [ha, sa] = rgbToHsl(pair[0]);
+    const [hb, sb] = rgbToHsl(pair[1]);
+    out.bg = hsl(ha, Math.min(0.5, Math.max(0.2, sa * 0.62)), 0.05);
+    out.bg2 = hsl(ha + 12, Math.min(0.62, Math.max(0.3, sa)), 0.16);
+    const bg = hexToRgb(out.bg);
+    out.fg = ensureContrast(hsl(ha, 0.08, 0.98), bg, 12, PHONE_DEFAULT.fg);
+    out.dim = ensureContrast(hsl(ha, 0.12, 0.72), bg, 4.5, PHONE_DEFAULT.dim);
+    out.key = ensureContrast(hsl(hb, Math.max(0.7, sb), 0.72), bg, 6, PHONE_DEFAULT.key);
+    out.accent = ensureContrast(hsl(hb, Math.max(0.6, sb), 0.6), bg, 4.5, PHONE_DEFAULT.accent);
+    out.green = ensureContrast(hsl(138, 0.62, 0.56), bg, 3, PHONE_DEFAULT.green);
+    out.red = ensureContrast(hsl(4, 0.75, 0.6), bg, 3, PHONE_DEFAULT.red);
+    return out;
+  }
+
+  const PHONE_DAYS = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
+  const PHONE_MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+
+  // Evening clock that runs with the song (deterministic per title).
+  function phoneClock(seconds, seed) {
+    const hash = hashText(`clock|${seed == null ? '' : seed}`);
+    const base = 20 * 60 + (hash % 240); // 20:00 – 23:59
+    const elapsed = Math.max(0, Math.floor(Number(seconds) || 0) / 60);
+    const total = Math.round(base + elapsed) % (24 * 60);
+    const hh = String(Math.floor(total / 60)).padStart(2, '0');
+    const mm = String(total % 60).padStart(2, '0');
+    return {
+      clock: `${hh}:${mm}`,
+      date: `${PHONE_DAYS[hash % 7]}, ${1 + ((hash >>> 8) % 28)}. ${PHONE_MONTHS[(hash >>> 3) % 12]}`,
+    };
+  }
+
+  const PHONE_APPS = {
+    love: { name: 'Nachrichten', icon: 'message', tone: 'green' },
+    money: { name: 'Wallet', icon: 'wallet', tone: 'dark' },
+    night: { name: 'Wetter', icon: 'weather', tone: 'blue' },
+    fire: { name: 'Erinnerungen', icon: 'alarm', tone: 'orange' },
+    sea: { name: 'Wetter', icon: 'weather', tone: 'blue' },
+    city: { name: 'Karten', icon: 'maps', tone: 'teal' },
+    time: { name: 'Uhr', icon: 'clock', tone: 'dark' },
+    flower: { name: 'Fotos', icon: 'photos', tone: 'pink' },
+    eye: { name: 'Fotos', icon: 'photos', tone: 'pink' },
+    fight: { name: 'News', icon: 'news', tone: 'red' },
+    star: { name: 'CleanMusic', icon: 'music', tone: 'pink' },
+  };
+
+  function phoneAppFor(text, seed) {
+    const motif = motifOf(text, seed);
+    return Object.assign({ name: 'CleanMusic', icon: 'music', tone: 'pink' }, PHONE_APPS[motif.id] || {});
+  }
+
+  /**
+   * Phone frame: the chunk is the text of the newest notification, the
+   * previous line sits underneath as an older one.
+   *   { rows, stack, key, clock, date, notices, app, icon, battery, signal,
+   *     wifi, temp, song }
+   *   notices: [{ app, icon, tone, text, fresh, ago }] – newest first
+   */
+  function phoneFrame(chunk, seed, options) {
+    const opts = options || {};
+    const texts = frameTexts(chunk);
+    const rows = rowsOf(texts, 16, 3);
+    const hash = hashText(`${opts.title || ''}|${opts.lineIndex || 0}`);
+    const { clock, date } = phoneClock(opts.time, opts.title || seed);
+    const app = phoneAppFor(opts.text || texts.join(' '), seed);
+    const noteOf = (text, fresh) => {
+      if (!text) return null;
+      const a = fresh ? app : phoneAppFor(text, seed + 3);
+      return {
+        app: a.name,
+        icon: a.icon,
+        tone: a.tone,
+        text: shortText(text, 7),
+        fresh,
+        ago: fresh ? 'jetzt' : `${2 + ((hash >>> 4) % 26)} Min.`,
+      };
+    };
+    const notices = [noteOf(texts.join(' '), true), noteOf(opts.prevText, false)].filter(Boolean);
+    return {
+      rows,
+      stack: rows.length > 1,
+      key: keyIndex(texts),
+      clock,
+      date,
+      notices,
+      app: app.name,
+      icon: app.icon,
+      battery: 40 + (hash % 58),
+      signal: 2 + (hash % 3),
+      wifi: (hash >>> 3) % 2 === 0,
+      temp: 4 + (hash % 14),
+      song: shortText([opts.title, opts.artist].filter(Boolean).join(' – ') || 'CleanMusic', 6),
+    };
+  }
+
+  /* --- Night drive --------------------------------------------------------- */
+
+  const DRIVE_DEFAULT = {
+    bg: '#03050d',
+    sky: '#070f24',
+    sky2: '#131a3d',
+    horizon: '#3a2458',
+    road: '#0b0b11',
+    line: '#f3e7bd',
+    fg: '#eaf2ff',
+    key: '#ffd166',
+    accent: '#ff3d6e',
+    tail: '#ff2b2b',
+    head: '#fff2c2',
+    city: '#0c1830',
+    dim: '#93a1bd',
+    glass: '#8fc7ff',
+  };
+
+  function driveColors(colors) {
+    const out = Object.assign({}, DRIVE_DEFAULT);
+    const pair = coverPair(colors);
+    if (!pair) return out;
+    const [ha, sa] = rgbToHsl(pair[0]);
+    const [hb, sb] = rgbToHsl(pair[1]);
+    out.bg = hsl(ha, Math.min(0.5, Math.max(0.22, sa * 0.6)), 0.03);
+    out.sky = hsl(ha, Math.min(0.6, Math.max(0.3, sa * 0.7)), 0.07);
+    out.sky2 = hsl(ha + 16, Math.min(0.56, Math.max(0.26, sa * 0.6)), 0.14);
+    out.city = hsl(ha, Math.min(0.5, Math.max(0.25, sa * 0.55)), 0.1);
+    const warm = sb >= 0.28 && (hb <= 60 || hb >= 330) ? hb : 28;
+    out.horizon = hsl(warm, 0.62, 0.3);
+    const bg = hexToRgb(out.bg);
+    out.fg = ensureContrast(hsl(ha, 0.14, 0.96), bg, 12, DRIVE_DEFAULT.fg);
+    out.key = ensureContrast(hsl(warm, 0.9, 0.68), bg, 6, DRIVE_DEFAULT.key);
+    out.accent = ensureContrast(hsl(hb, Math.max(0.75, sb), 0.58), bg, 4, DRIVE_DEFAULT.accent);
+    out.line = ensureContrast(hsl(warm, 0.5, 0.86), bg, 7, DRIVE_DEFAULT.line);
+    out.dim = ensureContrast(hsl(ha, 0.14, 0.62), bg, 3.5, DRIVE_DEFAULT.dim);
+    return out;
+  }
+
+  // The weather comes from the line: rain, snow, fog or a clear night.
+  function weatherOf(text) {
+    const raw = String(text || '');
+    if (/(rain|regen|storm|sturm|wet|nass|drop|tropfen|tears|tränen|traenen|wein)/i.test(raw)) return 'rain';
+    if (/(snow|schnee|winter|frost|eis\b|ice\b)/i.test(raw)) return 'snow';
+    if (/(fog|nebel|smoke|rauch|haze|dunst)/i.test(raw)) return 'fog';
+    return 'clear';
+  }
+
+  /**
+   * Night-drive frame: the line hangs in the windshield as a road sign.
+   *   { rows, stack, key, weather, speed, speedText, gear, station, exit,
+   *     tunnel, drift, rpm }
+   */
+  function driveFrame(chunk, seed, options) {
+    const opts = options || {};
+    const texts = frameTexts(chunk);
+    const rows = rowsOf(texts, 14, 3);
+    const lineNo = Math.max(0, Number(opts.lineIndex) || 0);
+    const rnd = prng((Number(seed) >>> 0) ^ 0x6d17);
+    const hash = hashText(`${opts.title || ''}|${opts.artist || ''}`);
+    const speed = 68 + ((hash + lineNo * 17) % 62);
+    return {
+      rows,
+      stack: rows.length > 1,
+      key: keyIndex(texts),
+      weather: weatherOf(opts.text || texts.join(' ')),
+      speed,
+      speedText: String(speed),
+      gear: speed > 108 ? 'S' : 'D',
+      station: `FM ${(88 + (hash % 20) + ((hash >>> 5) % 10) / 10).toFixed(1)}`,
+      exit: 1 + ((hash + lineNo) % 42),
+      tunnel: /tunnel/i.test(String(opts.text || '')),
+      drift: round1(rnd() * 2.4 - 1.2),
+      rpm: 2 + ((hash >>> 2) % 4),
+    };
+  }
+
+  // Rain: x %, length, fall time, delay, drift and opacity.
+  function driveRain(seed, count) {
+    const n = Math.max(8, Math.min(50, Math.round(Number(count)) || 22));
+    const rnd = prng((Number(seed) >>> 0) ^ 0x1a5d);
+    const out = [];
+    for (let i = 0; i < n; i += 1) {
+      out.push({
+        x: round1(rnd() * 100),
+        len: round1(8 + rnd() * 16),
+        dur: round1(0.7 + rnd() * 0.9),
+        delay: round1(rnd() * 1.6),
+        drift: round1(rnd() * 4 - 2),
+        o: round1(0.25 + rnd() * 0.5),
+      });
+    }
+    return out;
+  }
+
+  /* --- Arcade -------------------------------------------------------------- */
+
+  const ARCADE_DEFAULT = {
+    bg: '#04030b',
+    screen: '#071321',
+    fg: '#eef6ff',
+    key: '#ffe94a',
+    accent: '#ff3ea5',
+    cyan: '#38f0ff',
+    green: '#49f07a',
+    dim: '#7f8db0',
+    ink: '#05030d',
+    coin: '#ffcf3a',
+    red: '#ff4d5e',
+  };
+
+  function arcadeColors(colors) {
+    const out = Object.assign({}, ARCADE_DEFAULT);
+    const pair = coverPair(colors);
+    if (!pair) return out;
+    const [ha, sa] = rgbToHsl(pair[0]);
+    const [hb, sb] = rgbToHsl(pair[1]);
+    // The cabinet stays nearly black – only a whisper of the cover hue, so the
+    // neon accents carry the colour.
+    out.bg = hsl(ha, 0.22, 0.02);
+    out.screen = hsl(ha, 0.3, 0.06);
+    out.ink = hsl(ha, 0.4, 0.03);
+    const screen = hexToRgb(out.screen);
+    out.fg = ensureContrast(hsl(ha, 0.14, 0.96), screen, 12, ARCADE_DEFAULT.fg);
+    out.key = ensureContrast(hsl(hb, Math.max(0.85, sb), 0.66), screen, 6, ARCADE_DEFAULT.key);
+    out.accent = ensureContrast(hsl(hb + 30, 0.86, 0.6), screen, 4.5, ARCADE_DEFAULT.accent);
+    out.cyan = ensureContrast(hsl(186, 0.9, 0.62), screen, 5, ARCADE_DEFAULT.cyan);
+    out.green = ensureContrast(hsl(138, 0.78, 0.58), screen, 4, ARCADE_DEFAULT.green);
+    out.red = ensureContrast(hsl(2, 0.85, 0.62), screen, 4, ARCADE_DEFAULT.red);
+    out.coin = ensureContrast(hsl(46, 0.95, 0.6), screen, 4.5, ARCADE_DEFAULT.coin);
+    out.dim = ensureContrast(hsl(ha, 0.2, 0.6), screen, 4, ARCADE_DEFAULT.dim);
+    return out;
+  }
+
+  /**
+   * Arcade frame: the line on an 8-bit screen with a live HUD.
+   *   { rows, stack, key, score, scoreText, hi, hiText, level, combo, coin,
+   *     lives, power, sprite, intro }
+   */
+  function arcadeFrame(chunk, seed, options) {
+    const opts = options || {};
+    const texts = frameTexts(chunk);
+    const rows = rowsOf(texts, 14, 3);
+    const lineNo = Math.max(0, Number(opts.lineIndex) || 0);
+    const frame = Math.max(0, Number(opts.frame) || 0);
+    const hash = hashText(`${opts.title || ''}|${seed}`);
+    const step = 120 + (hash % 180);
+    const key = keyIndex(texts);
+    const score = 1000 + lineNo * 1450 + frame * step + (hash % 320);
+    const hi = score + 4800 + ((hash >>> 6) % 9000);
+    return {
+      rows,
+      stack: rows.length > 1,
+      key,
+      score,
+      scoreText: String(score).padStart(6, '0'),
+      hi,
+      hiText: String(hi).padStart(6, '0'),
+      level: 1 + Math.floor(lineNo / 2),
+      combo: 1 + ((lineNo * 3 + frame) % 9),
+      coin: key >= 0 && (hash + frame) % 3 !== 0,
+      lives: 3 - Math.min(2, Math.floor(lineNo / 6)),
+      power: round1(0.35 + ((((hash >>> 3) + lineNo * 11) % 55) / 100)),
+      sprite: 8 + (((hash >>> 9) + frame * 7) % 84),
+      intro: lineNo <= 0 && frame === 0,
+    };
+  }
+
+  /* --- Aquarium ------------------------------------------------------------ */
+
+  const AQUA_DEFAULT = {
+    deep: '#021220',
+    mid: '#06364e',
+    light: '#0d7d8c',
+    fg: '#eafcff',
+    key: '#ffe08a',
+    accent: '#43e0cf',
+    sand: '#d9c48a',
+    weed: '#1c8a74',
+    dim: '#8fc7d6',
+    ray: '#9ff0ff',
+  };
+
+  function aquariumColors(colors) {
+    const out = Object.assign({}, AQUA_DEFAULT);
+    const pair = coverPair(colors);
+    if (!pair) return out;
+    const [ha, sa] = rgbToHsl(pair[0]);
+    const [hb, sb] = rgbToHsl(pair[1]);
+    const hue = hueDistance(ha, 195) <= 70 ? ha : 195;
+    out.deep = hsl(hue, Math.min(0.7, Math.max(0.35, sa * 0.7)), 0.05);
+    out.mid = hsl(hue + 6, Math.min(0.7, Math.max(0.4, sa)), 0.16);
+    out.light = hsl(hue + 12, 0.5, 0.34);
+    const deep = hexToRgb(out.deep);
+    out.fg = ensureContrast(hsl(hue, 0.16, 0.97), deep, 12, AQUA_DEFAULT.fg);
+    out.key = ensureContrast(hsl(hb, Math.max(0.6, sb), 0.74), deep, 6, AQUA_DEFAULT.key);
+    out.accent = ensureContrast(hsl(hue + 30, 0.62, 0.6), deep, 4.5, AQUA_DEFAULT.accent);
+    out.dim = ensureContrast(hsl(hue, 0.18, 0.72), deep, 4, AQUA_DEFAULT.dim);
+    out.sand = ensureContrast(hsl(42, 0.32, 0.72), deep, 5, AQUA_DEFAULT.sand);
+    out.weed = ensureContrast(hsl(155, 0.45, 0.42), deep, 3.5, AQUA_DEFAULT.weed);
+    return out;
+  }
+
+  /**
+   * Aquarium frame: the line floats in the water, the dive HUD follows.
+   *   { rows, stack, key, depth, oxygen, temp, glow, weed, fish }
+   */
+  function aquariumFrame(chunk, seed, options) {
+    const opts = options || {};
+    const texts = frameTexts(chunk);
+    const rows = rowsOf(texts, 14, 3);
+    const lineNo = Math.max(0, Number(opts.lineIndex) || 0);
+    const hash = hashText(`${opts.title || ''}|${seed}`);
+    return {
+      rows,
+      stack: rows.length > 1,
+      key: keyIndex(texts),
+      depth: round1(5 + lineNo * 2.4 + ((hash % 30) / 10)),
+      oxygen: 58 + (((hash >>> 2) + lineNo * 7) % 38),
+      temp: 18 + ((hash >>> 6) % 8),
+      glow: round1(0.4 + (((hash >>> 10) % 40) / 100)),
+      weed: 3 + ((hash >>> 12) % 4),
+      fish: 3 + ((hash >>> 14) % 5),
+    };
+  }
+
+  // Bubbles: x %, size, rise time, delay and sideways drift.
+  function bubbleField(seed, count) {
+    const n = Math.max(6, Math.min(40, Math.round(Number(count)) || 18));
+    const rnd = prng((Number(seed) >>> 0) ^ 0x3b71);
+    const out = [];
+    for (let i = 0; i < n; i += 1) {
+      out.push({
+        x: round1(rnd() * 100),
+        size: round1(0.5 + rnd() * 1.1),
+        dur: round1(6 + rnd() * 8),
+        delay: round1(rnd() * 12),
+        drift: round1(rnd() * 6 - 3),
+      });
+    }
+    return out;
+  }
+
+  // Fish: position in %, size, direction (1 right, -1 left), swim time.
+  function fishFlock(seed, count) {
+    const n = Math.max(2, Math.min(10, Math.round(Number(count)) || 5));
+    const rnd = prng((Number(seed) >>> 0) ^ 0x4c2d);
+    const out = [];
+    for (let i = 0; i < n; i += 1) {
+      out.push({
+        x: round1(rnd() * 84 + 8),
+        y: round1(rnd() * 58 + 14),
+        size: round1(0.7 + rnd() * 0.9),
+        dir: rnd() < 0.5 ? 1 : -1,
+        dur: round1(9 + rnd() * 10),
+        delay: round1(rnd() * 8),
+        tone: Math.floor(rnd() * 3),
+      });
+    }
+    return out;
+  }
+
   window.CMLyricVideo = {
     FILLERS,
     normWord,
@@ -2604,6 +3159,26 @@
     snowglobeColors,
     snowglobeFrame,
     snowField,
+    reelsColors,
+    reelsFrame,
+    reelsHandle,
+    reelsTags,
+    reactionField,
+    formatCount,
+    phoneColors,
+    phoneFrame,
+    phoneClock,
+    phoneAppFor,
+    driveColors,
+    driveFrame,
+    weatherOf,
+    driveRain,
+    arcadeColors,
+    arcadeFrame,
+    aquariumColors,
+    aquariumFrame,
+    bubbleField,
+    fishFlock,
     auroraFrame,
     concertColors,
     concertFrame,

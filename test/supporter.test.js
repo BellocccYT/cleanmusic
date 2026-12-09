@@ -52,12 +52,16 @@ check('only listed extras are locked, and only while locked', () => {
   for (const style of ['film', 'tape', 'polaroid', 'vhs']) {
     assert.equal(S.isLocked('lyricsEffect', style, locked), true);
   }
+  // 2.13: the screen/scene styles are extras too.
+  for (const style of ['reels', 'phone', 'drive', 'arcade', 'aquarium']) {
+    assert.equal(S.isLocked('lyricsEffect', style, locked), true);
+  }
   assert.equal(S.isLocked('lyricsEffect', 'karaoke', locked), false);
   assert.equal(S.isLocked('vizStyle', 'particles', locked), true);
   assert.equal(S.isLocked('vizStyle', 'off', locked), false);
   assert.equal(S.isLocked('unknown', 'x', locked), false);
   assert.equal(S.isLocked('theme', 'synthwave', { unlocked: true }), false);
-  assert.equal(S.lockedCount(), 71);
+  assert.equal(S.lockedCount(), 76);
 });
 
 const DAY = 24 * 60 * 60 * 1000;

@@ -18,6 +18,8 @@
  *   (tracking band, timestamp, colour fringe). It also deepens warp (parallax,
  *   hyperspace, planet ring), vinyl (catalogue, next tracks, tonearm) and
  *   confetti (streamers, balloons, loud passages).
+ *   2.13 adds reels (social screen), phone (lock screen), drive (night
+ *   drive), arcade (8-bit HUD) and aquarium (underwater scene).
  *
  * app.js hands over the stage element (#fs-lyrics .ly-kinetic) plus the lines
  * and a time getter; everything that can be decided without a DOM (word
@@ -58,6 +60,11 @@ window.CMLyricStage = (function () {
     polaroid: ['900 100px "CM Fraunces"', '400 100px "CM Permanent Marker"'],
     vhs: ['400 100px "Bebas Neue"'],
     snowglobe: ['900 100px "CM Fraunces"'],
+    reels: [],
+    phone: [],
+    drive: ['400 100px "Bebas Neue"'],
+    arcade: [],
+    aquarium: ['900 100px "CM Fraunces"'],
   };
   const FPS = { saver: 15, balanced: 24, quality: 30 };
   const SIZE_SCALE = { s: 0.84, m: 1, l: 1.1, xl: 1.2 };
@@ -380,6 +387,45 @@ window.CMLyricStage = (function () {
       .join('');
   }
 
+  // Small interface icons (2.13) – own geometry, 24 × 24, stroke = currentColor.
+  const PHONE_ICONS = {
+    message: '<path d="M4 5.5h16v10.5H9l-5 4V5.5z" />',
+    wallet: '<rect x="3" y="6" width="18" height="13" rx="3" /><path d="M3 10h18M16 14.5h2" />',
+    weather: '<circle cx="9" cy="9" r="3.4" /><path d="M9 2.6V1M9 17v-1.6M2.6 9H1M17 9h-1.6M4.5 4.5 3.4 3.4M14.6 14.6l-1.1-1.1M4.5 13.5l-1.1 1.1" /><path d="M11 17.5h7a3 3 0 0 0 .2-6 4.2 4.2 0 0 0-7.8 1.1A2.6 2.6 0 0 0 11 17.5z" />',
+    alarm: '<circle cx="12" cy="13" r="7.4" /><path d="M12 9.4V13l2.6 1.6M4.4 4.2 2.8 5.8M19.6 4.2l1.6 1.6" />',
+    maps: '<path d="M12 21s-6.4-6.1-6.4-11a6.4 6.4 0 1 1 12.8 0C18.4 14.9 12 21 12 21z" /><circle cx="12" cy="10" r="2.3" />',
+    clock: '<circle cx="12" cy="12" r="8.4" /><path d="M12 7v5.2l3.4 2" />',
+    photos: '<rect x="3" y="4.5" width="18" height="15" rx="2.5" /><path d="M3 16l5-5 4 4 3-3 6 6" /><circle cx="8" cy="9" r="1.6" />',
+    news: '<rect x="3.5" y="4.5" width="17" height="15" rx="2" /><path d="M7 9h6M7 12h10M7 15h10" />',
+    music: '<path d="M9 18V6l10-2v11" /><circle cx="6.5" cy="18.2" r="2.6" /><circle cx="16.5" cy="15.2" r="2.6" />',
+  };
+
+  function phoneIcon(kind) {
+    const path = PHONE_ICONS[kind] || PHONE_ICONS.music;
+    return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+  }
+
+  // An 11 × 8 pixel invader (own drawing) as SVG blocks.
+  const INVADER = [
+    '00100000100',
+    '00010001000',
+    '00111111100',
+    '01101110110',
+    '11111111111',
+    '10111111101',
+    '10100000101',
+    '00011011000',
+  ];
+
+  function arcadeInvader() {
+    const cells = INVADER.flatMap((row, y) =>
+      Array.from(row)
+        .map((cell, x) => (cell === '1' ? `<rect x="${x}" y="${y}" width="1" height="1" />` : ''))
+        .join('')
+    ).join('');
+    return `<svg class="lar-invader" viewBox="0 0 11 8" aria-hidden="true">${cells}</svg>`;
+  }
+
   function setupStage(r) {
     const { stage, style } = r;
     stage.removeAttribute('style');
@@ -612,6 +658,140 @@ window.CMLyricStage = (function () {
           <span class="lvh-play">PLAY ▶</span><span class="lvh-pause">PAUSE ❚❚</span>
           <span class="lvh-clock">00:00:00</span>
           <span class="lvh-count">SP 00:00</span>
+        </div>`;
+    } else if (style === 'reels') {
+      const seed = seedOf(`reels:${(r.opts && r.opts.title) || ''}`);
+      const segs = Math.max(1, Math.min(12, ((r.opts && r.opts.lines) || []).length || 1));
+      const progress = Array.from({ length: segs }, () => '<i></i>').join('');
+      const reactions = lv()
+        .reactionField(seed, 14)
+        .map(
+          (item) =>
+            `<i class="lrl-reaction lrl-${item.kind}" style="--x:${item.x}%;--s:${item.size};--t:${item.dur}s;--dl:${item.delay}s;--dr:${item.drift}">${item.kind === 'note' ? '♪' : item.kind === 'star' ? '✦' : '♥'}</i>`
+        )
+        .join('');
+      const art = r.opts && r.opts.artwork ? `<img src="${esc(r.opts.artwork)}" alt="" />` : '<b>♥</b>';
+      stage.innerHTML = `
+        <div class="lrl-bg" aria-hidden="true"><i class="lrl-blob lrl-blob-a"></i><i class="lrl-blob lrl-blob-b"></i><i class="lrl-vignette"></i></div>
+        <div class="lrl-reactions" aria-hidden="true">${reactions}</div>
+        <div class="ls-frames"></div>
+        <header class="lrl-head">
+          <div class="lrl-progress">${progress}</div>
+          <div class="lrl-who">
+            <span class="lrl-avatar">${art}</span>
+            <span class="lrl-name"><b class="lrl-handle">@cleanmusic</b><small>Originalton</small></span>
+            <span class="lrl-follow">Folgen</span>
+          </div>
+        </header>
+        <aside class="lrl-rail">
+          <span class="lrl-act lrl-act-heart"><span class="lrl-ico">${'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21C5 16 2 12 2 8.4 2 5.4 4.3 3 7.3 3c1.9 0 3.6 1 4.7 2.6C13.1 4 14.8 3 16.7 3 19.7 3 22 5.4 22 8.4 22 12 19 16 12 21z"/></svg>'}</span><b class="lrl-likes">0</b></span>
+          <span class="lrl-act"><span class="lrl-ico">${'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H4l2.2-3.3A8 8 0 1 1 21 12z"/></svg>'}</span><b class="lrl-comments">0</b></span>
+          <span class="lrl-act"><span class="lrl-ico">${'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11 21 3l-6 18-3.4-7.2L3 11z"/></svg>'}</span><b class="lrl-shares">0</b></span>
+          <span class="lrl-disc">${art}</span>
+        </aside>
+        <footer class="lrl-foot"><b class="lrl-sound">♪ CleanMusic</b><small>Titel · Artist</small></footer>`;
+      paintReels(r);
+    } else if (style === 'phone') {
+      const layout = lv().phoneFrame({ words: [] }, seedOf(`phone:${(r.opts && r.opts.title) || ''}`), {
+        title: r.opts && r.opts.title,
+        artist: r.opts && r.opts.artist,
+        time: 0,
+        text: '',
+      });
+      const art = r.opts && r.opts.artwork ? `<img src="${esc(r.opts.artwork)}" alt="" />` : '<b>♪</b>';
+      const eq = '<i></i><i></i><i></i><i></i><i></i><i></i><i></i>';
+      stage.innerHTML = `
+        <div class="lph-bg" aria-hidden="true"><i class="lph-glow"></i></div>
+        <div class="lph-phone">
+          <div class="lph-notch" aria-hidden="true"></div>
+          <div class="lph-status">
+            <span class="lph-clock">21:07</span>
+            <span class="lph-status-r"><i class="lph-sig" data-bars="${layout.signal}"></i><i class="lph-wifi"></i><i class="lph-batt"><b></b></i></span>
+          </div>
+          <div class="lph-lock">
+            <div class="lph-bigclock">21:07</div>
+            <div class="lph-date">Dienstag, 9. Dezember</div>
+            <div class="lph-widget">
+              <span class="lph-cover">${art}</span>
+              <span class="lph-song"><b>CleanMusic</b><small>Titel · Artist</small></span>
+              <span class="lph-eq">${eq}</span>
+              <span class="lph-pos">0:00 / 3:30</span>
+            </div>
+          </div>
+          <div class="ls-frames lph-notes"></div>
+          <div class="lph-bottom" aria-hidden="true"><i class="lph-torch"></i><i class="lph-cam"></i></div>
+          <div class="lph-homebar" aria-hidden="true"></div>
+        </div>`;
+      sizePhone(r);
+    } else if (style === 'drive') {
+      const stars = Array.from({ length: 26 }, (_, i) => {
+        const x = (i * 37 + 13) % 100;
+        const y = (i * 53 + 7) % 54;
+        const size = 0.6 + ((i * 29) % 10) / 10;
+        return `<i class="ldr-star" style="--x:${x}%;--y:${y}%;--s:${size.toFixed(2)};--dl:${(i % 7) * 0.6}s"></i>`;
+      }).join('');
+      const dashes = Array.from({ length: 9 }, (_, i) => `<i style="--i:${i}"></i>`).join('');
+      stage.innerHTML = `
+        <div class="ldr-sky">
+          <div class="ldr-stars" aria-hidden="true">${stars}</div>
+          <i class="ldr-moon"></i>
+          <div class="ldr-skyline"><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b></div>
+          <div class="ldr-haze"></div>
+        </div>
+        <div class="ldr-ground">
+          <div class="ldr-road"><i class="ldr-edge ldr-edge-l"></i><i class="ldr-edge ldr-edge-r"></i><div class="ldr-lane">${dashes}</div></div>
+          <div class="ldr-lights" aria-hidden="true"><i class="ldr-pole ldr-pole-l"></i><i class="ldr-pole ldr-pole-r"></i></div>
+        </div>
+        <div class="ls-frames"></div>
+        <div class="ldr-glass" aria-hidden="true"><i class="ldr-rain"></i><i class="ldr-fog"></i><i class="ldr-reflect"></i></div>
+        <div class="ldr-hud">
+          <span class="ldr-speed"><b>0</b><small>km/h</small></span>
+          <span class="ldr-gear">D</span>
+          <span class="ldr-chip ldr-fm">FM 104.6</span>
+        </div>`;
+    } else if (style === 'arcade') {
+      stage.innerHTML = `
+        <div class="lar-room" aria-hidden="true"></div>
+        <div class="lar-cab">
+          <div class="lar-screen">
+            <div class="lar-scan" aria-hidden="true"></div>
+            <div class="lar-hud">
+              <span class="lar-hud-row"><b>SCORE</b><b class="lar-score">000000</b></span>
+              <span class="lar-hud-row"><b>HI</b><b class="lar-hi">004800</b></span>
+              <span class="lar-hud-row"><b>LVL</b><b class="lar-level">01</b></span>
+              <span class="lar-lives">♥♥♥</span>
+            </div>
+            <div class="ls-frames"></div>
+            <div class="lar-foot"><span class="lar-combo">COMBO x1</span><span class="lar-hint">INSERT COIN</span></div>
+            <div class="lar-power"><i></i></div>
+          </div>
+        </div>`;
+    } else if (style === 'aquarium') {
+      const seed = seedOf(`aquarium:${(r.opts && r.opts.title) || ''}`);
+      const bubbles = lv()
+        .bubbleField(seed, 22)
+        .map(
+          (b) =>
+            `<i class="laq-bubble" style="--x:${b.x}%;--s:${b.size};--t:${b.dur}s;--dl:${b.delay}s;--dr:${b.drift}"></i>`
+        )
+        .join('');
+      const fish = lv()
+        .fishFlock(seed + 11, 6)
+        .map(
+          (f) =>
+            `<i class="laq-fish laq-tone-${f.tone}${f.dir < 0 ? ' laq-flip' : ''}" style="--x:${f.x}%;--y:${f.y}%;--s:${f.size};--t:${f.dur}s;--dl:${f.delay}s"><svg viewBox="0 0 40 20" aria-hidden="true"><path d="M2 10C8 3 20 2 28 6l6-4v16l-6-4C20 18 8 17 2 10z" /><circle cx="8.5" cy="9" r="1.3" class="laq-eye" /></svg></i>`
+        )
+        .join('');
+      const weeds = Array.from({ length: 7 }, (_, i) => `<i style="--i:${i}" class="laq-weed"></i>`).join('');
+      stage.innerHTML = `
+        <div class="laq-water" aria-hidden="true"><i class="laq-ray laq-ray-a"></i><i class="laq-ray laq-ray-b"></i><i class="laq-ray laq-ray-c"></i><i class="laq-caustic"></i></div>
+        <div class="laq-fish-layer" aria-hidden="true">${fish}</div>
+        <div class="laq-bubbles" aria-hidden="true">${bubbles}</div>
+        <div class="laq-floor" aria-hidden="true"><div class="laq-sand"></div><div class="laq-weeds">${weeds}</div></div>
+        <div class="ls-frames"></div>
+        <div class="laq-hud">
+          <span class="laq-chip laq-depth">0,0 m</span>
+          <span class="laq-chip laq-o2"><i><b></b></i>O₂ 78 %</span>
         </div>`;
     } else {
       // cards (and any future plain stage)
@@ -1217,6 +1397,29 @@ window.CMLyricStage = (function () {
       ['bg', 'fg', 'key', 'accent', 'cyan', 'red', 'green', 'dim', 'osd', 'scan'].forEach((name) =>
         stage.style.setProperty(`--lvh-${name}`, c[name])
       );
+    } else if (r.style === 'reels') {
+      const c = LV.reelsColors(colors);
+      ['bg', 'bg2', 'fg', 'key', 'accent', 'rail', 'dim'].forEach((name) => stage.style.setProperty(`--lrl-${name}`, c[name]));
+    } else if (r.style === 'phone') {
+      const c = LV.phoneColors(colors);
+      ['bg', 'bg2', 'fg', 'dim', 'key', 'accent', 'glass', 'green', 'red'].forEach((name) =>
+        stage.style.setProperty(`--lph-${name}`, c[name])
+      );
+    } else if (r.style === 'drive') {
+      const c = LV.driveColors(colors);
+      ['bg', 'sky', 'sky2', 'horizon', 'road', 'line', 'fg', 'key', 'accent', 'tail', 'head', 'city', 'dim', 'glass'].forEach(
+        (name) => stage.style.setProperty(`--ldr-${name}`, c[name])
+      );
+    } else if (r.style === 'arcade') {
+      const c = LV.arcadeColors(colors);
+      ['bg', 'screen', 'fg', 'key', 'accent', 'cyan', 'green', 'dim', 'ink', 'coin', 'red'].forEach((name) =>
+        stage.style.setProperty(`--lar-${name}`, c[name])
+      );
+    } else if (r.style === 'aquarium') {
+      const c = LV.aquariumColors(colors);
+      ['deep', 'mid', 'light', 'fg', 'key', 'accent', 'sand', 'weed', 'dim', 'ray'].forEach((name) =>
+        stage.style.setProperty(`--laq-${name}`, c[name])
+      );
     }
     r.chunkIndex = -1;
     showChunk(r, LV.activeChunk(r.chunks, currentTime(r)));
@@ -1261,6 +1464,11 @@ window.CMLyricStage = (function () {
     else if (r.style === 'tape') el = tapeEl(r, chunk, seed, delayOf);
     else if (r.style === 'polaroid') el = polaroidEl(r, chunk, seed, delayOf);
     else if (r.style === 'vhs') el = vhsEl(r, chunk, seed, delayOf);
+    else if (r.style === 'reels') el = reelsEl(r, chunk, seed, delayOf);
+    else if (r.style === 'phone') el = phoneEl(r, chunk, seed, delayOf);
+    else if (r.style === 'drive') el = driveEl(r, chunk, seed, delayOf);
+    else if (r.style === 'arcade') el = arcadeEl(r, chunk, seed, delayOf);
+    else if (r.style === 'aquarium') el = aquariumEl(r, chunk, seed, delayOf);
     else el = tunnelEl(r, chunk, seed, delayOf);
     if (r.style === 'cinema' && !r.reduced) {
       host.querySelectorAll('.lc-frame:not(.lc-out)').forEach((old) => {
@@ -1947,6 +2155,227 @@ window.CMLyricStage = (function () {
     return el;
   }
 
+  // Reels / phone / drive / arcade / aquarium (2.13) ---------------------------
+
+  // Shared word rows for the screen styles: one row per caption line, every
+  // word keeps its timestamp.
+  function lyricRows(chunk, layout, delayOf, rowClass, wordClass, keyClass) {
+    const words = Array.isArray(chunk && chunk.words) ? chunk.words : [];
+    if (!words.length) {
+      return `<div class="${rowClass}"><span class="ls-w ${wordClass}" style="--d:0s">♪</span></div>`;
+    }
+    return layout.rows
+      .map(
+        (row) =>
+          `<div class="${rowClass}">${row
+            .map(
+              (index) =>
+                `<span class="ls-w ${wordClass}${index === layout.key ? ` ${keyClass}` : ''}" style="--d:${delayOf(words[index]).toFixed(
+                  2
+                )}s">${esc(words[index].text)}</span>`
+            )
+            .join(' ')}</div>`
+      )
+      .join('');
+  }
+
+  function clockText(seconds) {
+    const total = Math.max(0, Math.floor(Number(seconds) || 0));
+    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+  }
+
+  function paintReels(r) {
+    const progress = r.stage.querySelector('.lrl-progress');
+    if (!progress) return;
+    const total = Math.max(1, Math.min(12, ((r.opts && r.opts.lines) || []).length || 1));
+    if (progress.children.length !== total) progress.innerHTML = Array.from({ length: total }, () => '<i></i>').join('');
+    const at = Math.max(0, Number(r.opts && r.opts.index) || 0);
+    Array.from(progress.children).forEach((seg, i) => {
+      seg.classList.toggle('done', i < at);
+      seg.classList.toggle('now', i === at);
+    });
+  }
+
+  function reelsEl(r, chunk, seed, delayOf) {
+    const box = stageSize(r);
+    const lines = Array.isArray(r.opts.lines) ? r.opts.lines : [];
+    const layout = lv().reelsFrame(chunk, seed, {
+      portrait: Boolean(box && box.portrait),
+      lineIndex: r.opts.index,
+      total: lines.length,
+      frame: r.frameBase + r.chunkIndex,
+      title: r.opts.title,
+      artist: r.opts.artist,
+    });
+    const rows = lyricRows(chunk, layout, delayOf, 'lrl-row', 'lrl-w', 'lrl-key');
+    const tags = layout.tags.map((tag) => `<span class="lrl-tag">${esc(tag)}</span>`).join('');
+    const el = document.createElement('div');
+    el.className = `lrl-frame${layout.stack ? ' lrl-stack' : ''}`;
+    el.style.setProperty('--lrl-tilt', `${layout.tilt}deg`);
+    el.innerHTML = `<div class="lrl-caption"><div class="lrl-words">${rows}</div><div class="lrl-tags">${tags}</div></div>`;
+    const set = (selector, text) => {
+      const node = r.stage.querySelector(selector);
+      if (node) node.textContent = text;
+    };
+    set('.lrl-likes', layout.likesText);
+    set('.lrl-comments', layout.commentsText);
+    set('.lrl-shares', layout.sharesText);
+    set('.lrl-handle', `@${layout.handle}`);
+    set('.lrl-sound', `♪ ${layout.sound}`);
+    paintReels(r);
+    return el;
+  }
+
+  // Phone height/width in px (the notifications and words follow it).
+  function phoneSize(box) {
+    if (!box) return null;
+    const w = box.portrait
+      ? Math.min(box.w * 0.94, box.h * 0.5)
+      : Math.min(box.w * 0.4, box.h * 0.5);
+    const h = Math.min(box.h * 0.94, w * 2.05);
+    return { w: Math.round(w), h: Math.round(h) };
+  }
+
+  function sizePhone(r) {
+    const size = phoneSize(stageSize(r));
+    if (!size) return null;
+    r.stage.style.setProperty('--lph-w', `${size.w}px`);
+    r.stage.style.setProperty('--lph-h', `${size.h}px`);
+    return size;
+  }
+
+  function phoneEl(r, chunk, seed, delayOf) {
+    const box = stageSize(r);
+    sizePhone(r);
+    const lines = Array.isArray(r.opts.lines) ? r.opts.lines : [];
+    const prev = r.opts.index > 0 && lines[r.opts.index - 1] ? lines[r.opts.index - 1].text : '';
+    const layout = lv().phoneFrame(chunk, seed, {
+      portrait: Boolean(box && box.portrait),
+      lineIndex: r.opts.index,
+      time: currentTime(r),
+      text: r.lineText,
+      prevText: prev,
+      title: r.opts.title,
+      artist: r.opts.artist,
+    });
+    const rows = lyricRows(chunk, layout, delayOf, 'lph-word-row', 'lph-w', 'lph-key');
+    const fresh = layout.notices.find((note) => note.fresh);
+    const older = layout.notices
+      .filter((note) => !note.fresh)
+      .map(
+        (note) =>
+          `<article class="lph-note lph-old"><span class="lph-app lph-tone-${note.tone}">${phoneIcon(note.icon)}</span><div class="lph-note-body"><div class="lph-note-head"><b>${esc(
+            note.app
+          )}</b><span>${esc(note.ago)}</span></div><p>${esc(note.text)}</p></div></article>`
+      )
+      .join('');
+    const el = document.createElement('div');
+    el.className = 'lph-frame';
+    el.innerHTML = `
+      <article class="lph-note lph-fresh">
+        <span class="lph-app lph-tone-${layout.notices[0] ? layout.notices[0].tone : 'pink'}">${phoneIcon(layout.icon)}</span>
+        <div class="lph-note-body">
+          <div class="lph-note-head"><b>${esc(layout.app)}</b><span>jetzt</span></div>
+          <div class="lph-words">${rows}</div>
+        </div>
+      </article>${older}`;
+    const set = (selector, text) => {
+      const node = r.stage.querySelector(selector);
+      if (node) node.textContent = text;
+    };
+    set('.lph-clock', layout.clock);
+    set('.lph-bigclock', layout.clock);
+    set('.lph-date', layout.date);
+    set('.lph-song b', String(r.opts.title || layout.app || 'CleanMusic').slice(0, 40));
+    set('.lph-song small', String(r.opts.artist || 'Single').slice(0, 40));
+    set('.lph-pos', clockText(currentTime(r)));
+    const batt = r.stage.querySelector('.lph-batt b');
+    if (batt) batt.style.setProperty('--lph-charge', `${layout.battery}%`);
+    const sig = r.stage.querySelector('.lph-sig');
+    if (sig) sig.dataset.bars = String(layout.signal);
+    if (fresh) el.dataset.app = fresh.app;
+    return el;
+  }
+
+  function driveEl(r, chunk, seed, delayOf) {
+    const layout = lv().driveFrame(chunk, seed, {
+      lineIndex: r.opts.index,
+      text: r.lineText,
+      title: r.opts.title,
+      artist: r.opts.artist,
+    });
+    r.stage.dataset.weather = layout.weather;
+    const rows = lyricRows(chunk, layout, delayOf, 'ldr-row', 'ldr-w', 'ldr-key');
+    const label = layout.weather === 'rain' ? 'REGEN' : layout.weather === 'snow' ? 'SCHNEE' : layout.weather === 'fog' ? 'NEBEL' : 'KLAR';
+    const el = document.createElement('div');
+    el.className = `ldr-frame${layout.stack ? ' ldr-stack' : ''}`;
+    el.style.setProperty('--ldr-drift', `${layout.drift}deg`);
+    el.innerHTML = `
+      <div class="ldr-sign">
+        <span class="ldr-kicker">AUSFAHRT ${esc(layout.exit)}</span>
+        <div class="ldr-words">${rows}</div>
+        <span class="ldr-sub">${esc(label)} · ${esc(layout.station)}</span>
+      </div>`;
+    const set = (selector, text) => {
+      const node = r.stage.querySelector(selector);
+      if (node) node.textContent = text;
+    };
+    set('.ldr-speed b', layout.speedText);
+    set('.ldr-gear', layout.gear);
+    set('.ldr-fm', layout.station);
+    return el;
+  }
+
+  function arcadeEl(r, chunk, seed, delayOf) {
+    const layout = lv().arcadeFrame(chunk, seed, {
+      lineIndex: r.opts.index,
+      frame: r.frameBase + r.chunkIndex,
+      title: r.opts.title,
+    });
+    const rows = lyricRows(chunk, layout, delayOf, 'lar-row', 'lar-w', 'lar-key');
+    const el = document.createElement('div');
+    el.className = `lar-frame${layout.stack ? ' lar-stack' : ''}`;
+    el.innerHTML = `
+      <div class="lar-stage">
+        ${layout.coin ? '<span class="lar-coin" aria-hidden="true">+100</span>' : ''}
+        <div class="lar-words">${rows}</div>
+        <i class="lar-sprite" style="--x:${layout.sprite}%" aria-hidden="true">${arcadeInvader()}</i>
+      </div>`;
+    const set = (selector, text) => {
+      const node = r.stage.querySelector(selector);
+      if (node) node.textContent = text;
+    };
+    set('.lar-score', layout.scoreText);
+    set('.lar-hi', layout.hiText);
+    set('.lar-level', String(layout.level).padStart(2, '0'));
+    set('.lar-combo', `COMBO x${layout.combo}`);
+    set('.lar-hint', layout.intro ? 'PRESS START' : 'INSERT COIN');
+    const lives = r.stage.querySelector('.lar-lives');
+    if (lives) lives.innerHTML = '♥'.repeat(layout.lives) + `<span class="lar-lost">${'♥'.repeat(3 - layout.lives)}</span>`;
+    const power = r.stage.querySelector('.lar-power i');
+    if (power) power.style.setProperty('--lar-power', String(layout.power));
+    return el;
+  }
+
+  function aquariumEl(r, chunk, seed, delayOf) {
+    const layout = lv().aquariumFrame(chunk, seed, { lineIndex: r.opts.index, title: r.opts.title });
+    const rows = lyricRows(chunk, layout, delayOf, 'laq-row', 'laq-w', 'laq-key');
+    const el = document.createElement('div');
+    el.className = `laq-frame${layout.stack ? ' laq-stack' : ''}`;
+    el.innerHTML = `<div class="laq-words">${rows}</div>`;
+    const set = (selector, text) => {
+      const node = r.stage.querySelector(selector);
+      if (node) node.textContent = text;
+    };
+    set('.laq-depth', `${layout.depth.toFixed(1).replace('.', ',')} m`);
+    const o2 = r.stage.querySelector('.laq-o2');
+    if (o2) {
+      o2.innerHTML = `<i><b style="--laq-o2:${layout.oxygen}%"></b></i>O₂ ${layout.oxygen} %`;
+    }
+    r.stage.style.setProperty('--laq-temp', `${layout.temp}°C`);
+    return el;
+  }
+
   // Bühne / concert (2.3.1) -----------------------------------------------------
 
   function concertEl(r, chunk, seed, delayOf) {
@@ -2597,6 +3026,25 @@ window.CMLyricStage = (function () {
     } else if (r.style === 'vhs') {
       const stacked = el.classList.contains('lvh-stack');
       fitGroup(r, el.querySelector('.lvh-words'), box.w * 0.8 * s, box.h * (stacked ? 0.56 : 0.4), box.h * (stacked ? 0.2 : 0.36) * s, '.lvh-w');
+    } else if (r.style === 'reels') {
+      const stacked = el.classList.contains('lrl-stack');
+      const wide = box.portrait ? 0.78 : 0.52;
+      fitGroup(r, el.querySelector('.lrl-words'), box.w * wide * s, box.h * (stacked ? 0.4 : 0.24), box.h * (stacked ? 0.135 : 0.17) * s, '.lrl-w');
+    } else if (r.style === 'phone') {
+      const size = sizePhone(r) || phoneSize(box);
+      const stacked = el.classList.contains('lph-stack') || Boolean(el.querySelectorAll('.lph-word-row').length > 1);
+      if (size) {
+        fitGroup(r, el.querySelector('.lph-words'), size.w * 0.72 * s, size.h * (stacked ? 0.24 : 0.16), size.h * (stacked ? 0.085 : 0.11) * s, '.lph-w');
+      }
+    } else if (r.style === 'drive') {
+      const stacked = el.classList.contains('ldr-stack');
+      fitGroup(r, el.querySelector('.ldr-words'), box.w * (box.portrait ? 0.78 : 0.62) * s, box.h * (stacked ? 0.32 : 0.22), box.h * (stacked ? 0.11 : 0.15) * s, '.ldr-w');
+    } else if (r.style === 'arcade') {
+      const stacked = el.classList.contains('lar-stack');
+      fitGroup(r, el.querySelector('.lar-words'), box.w * 0.78 * s, box.h * (stacked ? 0.46 : 0.26), box.h * (stacked ? 0.16 : 0.22) * s, '.lar-w');
+    } else if (r.style === 'aquarium') {
+      const stacked = el.classList.contains('laq-stack');
+      fitGroup(r, el.querySelector('.laq-words'), box.w * 0.82 * s, box.h * (stacked ? 0.46 : 0.28), box.h * (stacked ? 0.15 : 0.2) * s, '.laq-w');
     }
   }
 

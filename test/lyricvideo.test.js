@@ -146,6 +146,9 @@ check('picker groups: every motion style in exactly one group, no strays', () =>
   assert.equal(new Set(LV.PICKER_GROUPS.map((group) => group.id)).size, LV.PICKER_GROUPS.length);
   assert.equal(LV.pickerGroupOf('chat'), 'play');
   assert.equal(LV.pickerGroupOf('cinema'), 'night');
+  assert.equal(LV.pickerGroupOf('reels'), 'screen');
+  assert.equal(LV.pickerGroupOf('drive'), 'night');
+  assert.equal(LV.pickerGroupOf('aquarium'), 'scene');
   assert.equal(LV.pickerGroupOf('pop'), '');
   for (const group of LV.PICKER_GROUPS) {
     assert.ok(group.labelEn && group.hintEn, `${group.id} needs English label and hint`);
@@ -154,9 +157,9 @@ check('picker groups: every motion style in exactly one group, no strays', () =>
   }
 });
 
-check('the twenty-eight motion styles are known, frame styles exclude the stacked one', () => {
-  assert.deepEqual(plain(LV.STYLES), ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs', 'snowglobe']);
-  assert.deepEqual(plain(LV.FRAME_STYLES), ['poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs', 'snowglobe']);
+check('the thirty-three motion styles are known, frame styles exclude the stacked one', () => {
+  assert.deepEqual(plain(LV.STYLES), ['lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs', 'snowglobe', 'reels', 'phone', 'drive', 'arcade', 'aquarium']);
+  assert.deepEqual(plain(LV.FRAME_STYLES), ['poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs', 'snowglobe', 'reels', 'phone', 'drive', 'arcade', 'aquarium']);
   assert.equal(LV.pickerGroupOf('snowglobe'), 'scene');
   assert.equal(LV.isStyle('poster'), true);
   assert.equal(LV.isStyle('glitch'), true);
@@ -177,6 +180,11 @@ check('the twenty-eight motion styles are known, frame styles exclude the stacke
   assert.equal(LV.isStyle('tape'), true);
   assert.equal(LV.isStyle('polaroid'), true);
   assert.equal(LV.isStyle('vhs'), true);
+  assert.equal(LV.isStyle('reels'), true);
+  assert.equal(LV.isStyle('phone'), true);
+  assert.equal(LV.isStyle('drive'), true);
+  assert.equal(LV.isStyle('arcade'), true);
+  assert.equal(LV.isStyle('aquarium'), true);
   assert.equal(LV.isStyle('karaoke'), false);
   assert.equal(LV.letterCount("i'm"), 2);
   assert.equal(LV.letterCount('愛してる'), 4, 'non-Latin letters count');
@@ -1032,6 +1040,140 @@ check('photoPick: objects, A5 context folders, random and fallback', () => {
   // Flat URLs still carry their folder names for the context fallback.
   const urls = ['file:///Fotos/Queen/01.jpg', 'file:///Fotos/ABBA/01.jpg'];
   assert.ok(LV.photoPick(urls, 2, 'Titel', 1, { context: { artist: 'Queen' } }).includes('/Queen/'));
+});
+
+/* --- 2.13: screens & scenes (reels, phone, drive, arcade, aquarium) -------- */
+
+check('reels: dark screen, readable rail, tags from the line, rising counters', () => {
+  const base = LV.reelsColors(null);
+  assert.ok(LV.contrast(base.fg, base.bg) >= 12, 'white caption');
+  for (const colors of covers) {
+    const c = LV.reelsColors(colors);
+    assert.ok(LV.contrast(c.fg, c.bg) >= 12, `caption readable (${colors && colors[0]})`);
+    assert.ok(LV.contrast(c.key, c.bg) >= 6, 'key word readable');
+    assert.ok(LV.contrast(c.accent, c.bg) >= 3, 'heart visible');
+    assert.ok(LV.contrast(c.dim, c.bg) >= 4.5, 'meta readable');
+  }
+  const frame = LV.reelsFrame(frameChunkLong, 42, { lineIndex: 2, frame: 4, total: 9, title: 'Titel', artist: 'The Artist' });
+  assert.deepEqual(plain(frame), plain(LV.reelsFrame(frameChunkLong, 42, { lineIndex: 2, frame: 4, total: 9, title: 'Titel', artist: 'The Artist' })));
+  assert.equal(frame.handle, 'theartist');
+  assert.equal(frame.tags.length, 2);
+  frame.tags.forEach((tag) => assert.match(tag, /^#[a-z0-9]+$/));
+  assert.equal(frame.key, 0, '"Preaching" is the keyword');
+  assert.ok(frame.likes > 1200 && frame.likesText.length > 0);
+  assert.ok(frame.likes > LV.reelsFrame(frameChunkLong, 42, { lineIndex: 1, frame: 0 }).likes, 'likes grow with the line');
+  assert.equal(LV.formatCount(999), '999');
+  assert.equal(LV.formatCount(1200), '1,2k');
+  assert.equal(LV.formatCount(1250000), '1,3 Mio.');
+  const reactions = LV.reactionField(7, 6);
+  assert.equal(reactions.length, 6);
+  reactions.forEach((r) => {
+    assert.ok(r.x >= 0 && r.x <= 100);
+    assert.ok(['heart', 'note', 'star', 'like'].includes(r.kind));
+  });
+});
+
+check('phone: lock screen clock, apps from the motif and notification stack', () => {
+  for (const colors of covers) {
+    const c = LV.phoneColors(colors);
+    assert.ok(LV.contrast(c.fg, c.bg) >= 12, `white type (${colors && colors[0]})`);
+    assert.ok(LV.contrast(c.dim, c.bg) >= 4.5, 'meta readable');
+    assert.ok(LV.contrast(c.key, c.bg) >= 6, 'key readable');
+  }
+  assert.match(LV.phoneClock(0, 'Titel').clock, /^\d{2}:\d{2}$/);
+  assert.match(LV.phoneClock(0, 'Titel').date, /^[A-ZÄÖÜ][a-zäöüß]+, \d{1,2}\. [A-ZÄÖÜ][a-zäöü]+$/);
+  assert.notEqual(LV.phoneClock(0, 'Titel').clock, LV.phoneClock(600, 'Titel').clock, 'clock runs with the song');
+  assert.equal(LV.phoneAppFor('my love is real', 1).name, 'Nachrichten');
+  assert.equal(LV.phoneAppFor('money on my mind', 1).name, 'Wallet');
+  const frame = LV.phoneFrame(frameChunkLong, 42, { lineIndex: 1, time: 65, text: 'Preaching to the choir', prevText: 'An older line' });
+  assert.deepEqual(plain(frame), plain(LV.phoneFrame(frameChunkLong, 42, { lineIndex: 1, time: 65, text: 'Preaching to the choir', prevText: 'An older line' })));
+  assert.equal(frame.rows.length, 2);
+  assert.equal(frame.key, 0);
+  assert.equal(frame.notices.length, 2);
+  assert.equal(frame.notices[0].fresh, true);
+  assert.equal(frame.notices[1].fresh, false);
+  assert.ok(frame.battery >= 40 && frame.battery <= 98);
+  assert.ok(frame.signal >= 2 && frame.signal <= 4);
+  assert.equal(LV.phoneFrame({ words: [{ text: 'x' }] }, 3, { lineIndex: 0, text: 'x' }).notices.length, 1, 'no previous line, no second note');
+});
+
+check('drive: weather from the words, speed/gear, deterministic rain', () => {
+  assert.equal(LV.weatherOf('dancing in the rain'), 'rain');
+  assert.equal(LV.weatherOf('Schnee auf der Straße'), 'snow');
+  assert.equal(LV.weatherOf('Nebel und Rauch'), 'fog');
+  assert.equal(LV.weatherOf('Set the night on fire'), 'clear');
+  for (const colors of covers) {
+    const c = LV.driveColors(colors);
+    assert.ok(LV.contrast(c.fg, c.bg) >= 10, `words readable (${colors && colors[0]})`);
+    assert.ok(LV.contrast(c.key, c.bg) >= 5, 'sign highlight');
+    assert.ok(LV.contrast(c.line, c.bg) >= 6, 'road line visible');
+  }
+  const rain = LV.driveFrame(frameChunkLong, 9, { lineIndex: 2, text: 'Rain on the windshield' });
+  assert.equal(rain.weather, 'rain');
+  assert.ok(rain.speed >= 60 && rain.speed <= 140);
+  assert.ok(['D', 'S'].includes(rain.gear));
+  assert.match(rain.station, /^FM \d{2,3}\.\d$/);
+  assert.deepEqual(plain(rain), plain(LV.driveFrame(frameChunkLong, 9, { lineIndex: 2, text: 'Rain on the windshield' })));
+  const drops = LV.driveRain(4, 12);
+  assert.equal(drops.length, 12);
+  drops.forEach((drop) => {
+    assert.ok(drop.x >= 0 && drop.x <= 100);
+    assert.ok(drop.dur > 0 && drop.o >= 0 && drop.o <= 1);
+  });
+});
+
+check('arcade: score/level/combo rise, HUD ranges, deterministic frames', () => {
+  for (const colors of covers) {
+    const c = LV.arcadeColors(colors);
+    assert.ok(LV.contrast(c.fg, c.screen) >= 12, `pixel type (${colors && colors[0]})`);
+    assert.ok(LV.contrast(c.key, c.screen) >= 6, 'key readable');
+    assert.ok(LV.contrast(c.cyan, c.screen) >= 5, 'HUD readable');
+    assert.ok(LV.contrast(c.green, c.screen) >= 4, 'power bar visible');
+  }
+  const a = LV.arcadeFrame(frameChunkLong, 42, { lineIndex: 1, frame: 3, title: 'Titel' });
+  const b = LV.arcadeFrame(frameChunkLong, 42, { lineIndex: 1, frame: 3, title: 'Titel' });
+  assert.deepEqual(plain(a), plain(b));
+  assert.equal(a.score, b.score);
+  assert.ok(a.score > 1000 && a.scoreText.length === 6 && a.hiText.length === 6);
+  assert.ok(a.hi > a.score);
+  assert.ok(a.level >= 1 && a.combo >= 1 && a.combo <= 9);
+  assert.ok(a.lives >= 1 && a.lives <= 3);
+  assert.ok(a.power >= 0.3 && a.power <= 1);
+  assert.ok(a.sprite >= 0 && a.sprite <= 92);
+  assert.ok(LV.arcadeFrame(frameChunkLong, 42, { lineIndex: 3, frame: 0 }).score > a.score, 'score grows with the song');
+  assert.ok(LV.arcadeFrame(frameChunkLong, 42, { lineIndex: 0, frame: 0 }).intro === true);
+});
+
+check('aquarium: depth/oxygen follow the line, fish and bubbles stay in range', () => {
+  for (const colors of covers) {
+    const c = LV.aquariumColors(colors);
+    assert.ok(LV.contrast(c.fg, c.deep) >= 10, `words readable (${colors && colors[0]})`);
+    assert.ok(LV.contrast(c.key, c.deep) >= 5, 'key readable');
+    assert.ok(LV.contrast(c.accent, c.deep) >= 4, 'accent visible');
+    assert.ok(LV.contrast(c.sand, c.deep) >= 4, 'sand visible');
+  }
+  const a = LV.aquariumFrame(frameChunkLong, 42, { lineIndex: 4, title: 'Titel' });
+  assert.deepEqual(plain(a), plain(LV.aquariumFrame(frameChunkLong, 42, { lineIndex: 4, title: 'Titel' })));
+  assert.ok(a.depth > 5 && a.oxygen >= 58 && a.oxygen <= 95);
+  assert.ok(a.temp >= 18 && a.temp <= 25);
+  assert.ok(a.fish >= 3);
+  const bubbles = LV.bubbleField(3, 9);
+  assert.equal(bubbles.length, 9);
+  bubbles.forEach((b) => assert.ok(b.x >= 0 && b.x <= 100 && b.dur > 0));
+  const fish = LV.fishFlock(3, 5);
+  assert.equal(fish.length, 5);
+  fish.forEach((f) => {
+    assert.ok(f.x >= 0 && f.x <= 100 && f.y >= 0 && f.y <= 100);
+    assert.ok([1, -1].includes(f.dir));
+  });
+});
+
+check('2.13 photo defaults: reels/drive/aquarium take a backdrop, screens stay clean', () => {
+  assert.equal(LV.photoMode('reels'), 'back');
+  assert.equal(LV.photoMode('phone'), 'none');
+  assert.equal(LV.photoMode('drive'), 'back');
+  assert.equal(LV.photoMode('arcade'), 'none');
+  assert.equal(LV.photoMode('aquarium'), 'back');
 });
 
 console.log(`${checks} passed, 0 failed`);

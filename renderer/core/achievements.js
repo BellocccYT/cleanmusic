@@ -177,7 +177,7 @@
     ach('motion-15', 'create', 'motionStyles', 15, 4, '🖼️', '15 Stile', '15 styles', 'Probiere 15 Motion-Songtext-Stile aus.', 'Try 15 motion lyric styles.'),
     ach('motion-20', 'create', 'motionStyles', 20, 5, '🌠', '20 Stile', '20 styles', 'Probiere 20 Motion-Songtext-Stile aus.', 'Try 20 motion lyric styles.'),
     ach('motion-25', 'create', 'motionStyles', 25, 7, '🎭', '25 Stile', '25 styles', 'Probiere 25 Motion-Songtext-Stile aus.', 'Try 25 motion lyric styles.'),
-    ach('motion-27', 'create', 'motionStyles', 27, 10, '🌈', 'Alle 27 Stile', 'All 27 styles', 'Probiere alle 27 Motion-Songtext-Stile aus.', 'Try all 27 motion lyric styles.'),
+    ach('motion-27', 'create', 'motionStyles', 27, 10, '🌈', '27 Stile', '27 styles', 'Probiere 27 der Motion-Songtext-Stile aus.', 'Try 27 motion lyric styles.'),
     ach('theme-1', 'create', 'themes', 1, 1, '🌗', 'Neuer Look', 'New look', 'Wechsle zum ersten Mal das Theme.', 'Change the theme for the first time.'),
     ach('theme-5', 'create', 'themes', 5, 2, '🌈', 'Fünf Looks', 'Five looks', 'Probiere 5 Themes aus.', 'Try 5 themes.'),
     ach('theme-10', 'create', 'themes', 10, 3, '🎨', 'Zehn Looks', 'Ten looks', 'Probiere 10 Themes aus.', 'Try 10 themes.'),
