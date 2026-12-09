@@ -11259,11 +11259,31 @@ html.doc-hidden .cos-avatar::before {
 /* GPU saving (2.14.0): the big glass bars and the background loops were the
    most expensive parts of the normal app window. Balanced and Saver keep the
    look with solid panels and gradient blobs; only Quality pays for the blur. */
-html:not([data-perf='quality']) *,
-html:not([data-perf='quality']) *::before,
-html:not([data-perf='quality']) *::after {
+html *,
+html *::before,
+html *::after {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
+}
+html[data-perf='balanced'] #app-bg,
+html[data-perf='balanced'] #app-bg::before,
+html[data-perf='balanced'] #app-bg::after,
+html[data-perf='saver'] #app-bg,
+html[data-perf='saver'] #app-bg::before,
+html[data-perf='saver'] #app-bg::after {
+  animation: none !important;
+}
+/* Fullscreen lyrics: the decorative layers (stars, confetti, rain, fish,
+   scanlines) stay visible but stop their infinite loops at Balanced/Saver. */
+html[data-perf='balanced'] .ls-stage [aria-hidden='true'],
+html[data-perf='balanced'] .ls-stage [aria-hidden='true'] *,
+html[data-perf='balanced'] .ls-stage [aria-hidden='true']::before,
+html[data-perf='balanced'] .ls-stage [aria-hidden='true']::after,
+html[data-perf='saver'] .ls-stage [aria-hidden='true'],
+html[data-perf='saver'] .ls-stage [aria-hidden='true'] *,
+html[data-perf='saver'] .ls-stage [aria-hidden='true']::before,
+html[data-perf='saver'] .ls-stage [aria-hidden='true']::after {
+  animation-play-state: paused !important;
 }
 html[data-perf='balanced'][data-bg='aurora'] #app-bg::before,
 html[data-perf='balanced'][data-bg='aurora'] #app-bg::after {

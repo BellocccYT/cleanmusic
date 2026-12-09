@@ -739,7 +739,7 @@ window.CMLyricStage = (function () {
           <div class="ldr-haze"></div>
         </div>
         <div class="ldr-ground">
-          <div class="ldr-road"><i class="ldr-edge ldr-edge-l"></i><i class="ldr-edge ldr-edge-r"></i><div class="ldr-lane">${dashes}</div></div>
+          <div class="ldr-road"><i class="ldr-edge ldr-edge-l"></i><i class="ldr-edge ldr-edge-r"></i><div class="ldr-lane" aria-hidden="true">${dashes}</div></div>
           <div class="ldr-lights" aria-hidden="true"><i class="ldr-pole ldr-pole-l"></i><i class="ldr-pole ldr-pole-r"></i></div>
         </div>
         <div class="ls-frames"></div>

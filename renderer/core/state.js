@@ -42,7 +42,7 @@
     queueLock: false, // lock the queue against autoplay and new additions
     markAi: true, // "KI?" badge on labelled AI songs
     background: 'none',
-    bgMotion: true,
+    bgMotion: false,
     bgPulse: false,
     bgBatteryStop: true,
     fsBackground: 'cover-moving',
