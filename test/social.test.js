@@ -117,11 +117,11 @@ check('friends payload is cleaned: ids, names, refs, stale activity, unknown emo
   const now = 1795500000000;
   const data = S.normalizeFriends({
     now,
-    me: { id: A, name: 'Leiser Komet 42', random: true },
+    me: { id: A, name: 'Leiser Komet 42', random: true, avatar: 'eclipse' },
     friends: [
-      { id: B, name: '  Rob\u202e  ', activity: { ref, playing: true, at: now - 1000 } },
+      { id: B, name: '  Rob\u202e  ', avatar: 'spectrum', activity: { ref, playing: true, at: now - 1000 } },
       { id: 'kaputt', name: 'X' },
-      { id: 'AAAAABCDEFGHJKMNPQRSTVWX', name: 'Alt', activity: { ref, at: now - 11 * 60 * 1000 } },
+      { id: 'AAAAABCDEFGHJKMNPQRSTVWX', name: 'Alt', avatar: '<script>', activity: { ref, at: now - 11 * 60 * 1000 } },
       { id: 'BBBBABCDEFGHJKMNPQRSTVWX', name: 'Lokal', activity: { ref: { src: 'local', title: 'C:/a.mp3' }, at: now } },
     ],
     reactions: [{ from: { id: B, name: 'Rob' }, emoji: '🔥', title: 'T', at: now - 5 }, { from: { id: B }, emoji: '💩', at: now }],
@@ -129,6 +129,10 @@ check('friends payload is cleaned: ids, names, refs, stale activity, unknown emo
   }, now + 2000);
   assert.equal(data.me.tag, 'K7Q2');
   assert.equal(data.me.random, true);
+  assert.equal(data.me.avatar, 'eclipse', 'eigenes Profilbild');
+  assert.equal(data.friends[0].avatar, 'spectrum', 'Profilbild des Freundes');
+  assert.ok(!data.friends[1].avatar, 'kaputte Bild-IDs werden zu Initialen');
+  assert.ok(!data.friends[2].avatar);
   assert.equal(data.friends.length, 3);
   assert.equal(data.friends[0].name, 'Rob');
   assert.deepEqual(plain(data.friends[0].activity.ref), ref);

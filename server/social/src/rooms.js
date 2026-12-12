@@ -117,11 +117,18 @@ function members(hub, room) {
   const live = online(hub, room.id);
   return hub
     .all(
-      `SELECT a.id, a.name, m.joined FROM room_members m JOIN accounts a ON a.id = m.account
+      `SELECT a.id, a.name, a.avatar, m.joined FROM room_members m JOIN accounts a ON a.id = m.account
        WHERE m.room = ? ORDER BY m.joined`,
       room.id
     )
-    .map((row) => ({ id: row.id, tag: names.tagOf(row.id), name: row.name, host: row.id === room.host, online: live.has(row.id) }));
+    .map((row) => ({
+      id: row.id,
+      tag: names.tagOf(row.id),
+      name: row.name,
+      avatar: row.avatar || '',
+      host: row.id === room.host,
+      online: live.has(row.id),
+    }));
 }
 
 /** Stored Jam queue (JSON) – never trusted blindly after a schema change. */
@@ -291,7 +298,7 @@ export function getRoom(hub, account, now) {
 export function listInvites(hub, account, now) {
   return hub
     .all(
-      `SELECT i.room, i.at, i.expires, i.from_id, a.name, r.name AS room_name, r.jam,
+      `SELECT i.room, i.at, i.expires, i.from_id, a.name, a.avatar, r.name AS room_name, r.jam,
               (SELECT COUNT(*) FROM room_members m WHERE m.room = i.room) AS members
        FROM room_invites i
        JOIN rooms r ON r.id = i.room
@@ -303,7 +310,7 @@ export function listInvites(hub, account, now) {
     )
     .map((row) => ({
       id: row.room,
-      from: hub.person({ id: row.from_id, name: row.name }),
+      from: hub.person({ id: row.from_id, name: row.name, avatar: row.avatar }),
       roomName: proto.cleanRoomName(row.room_name),
       jam: Boolean(row.jam),
       members: Number(row.members) || 0,

@@ -157,6 +157,7 @@ const VIEWS = [
   ['radio', `window.CleanMusic.showView('radio')`, 2600],
   ['mixes', `window.CleanMusic.showView('mixes')`],
   ['settings', `window.CleanMusic.openSettings('look')`],
+  ['profile', `window.CleanMusic.openSettings('profil')`],
   ['queue', `(window.CleanMusic.showView('home'), window.CleanMusic.toggleQueue(true))`],
   ['dialog', `(window.CleanMusic.showView('favorites'), document.querySelector('#btn-new-playlist').click())`],
   ['fullscreen', `window.CleanMusic.openFullscreen()`, 1200],

@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#37352c"/>
+      <stop offset="1" stop-color="#191813"/>
+    </linearGradient>
+    <clipPath id="c"><circle cx="32" cy="32" r="32"/></clipPath>
+  </defs>
+  <g clip-path="url(#c)">
+    <rect width="64" height="64" fill="url(#bg)"/>
+    <g fill="none" stroke="#b8ad8f" stroke-width=".7">
+      <path d="M-6 18c10-8 22-2 30 6s18 10 26 4 14-2 20 4" stroke-opacity=".22"/>
+      <path d="M-6 24c10-8 20-2 29 6s18 10 26 4 14-2 20 4" stroke-opacity=".3"/>
+      <path d="M-6 30c10-8 20-2 29 6s18 10 26 4 14-2 20 4" stroke-opacity=".4"/>
+      <path d="M-6 36c10-8 20-2 29 6s18 10 26 4 14-2 20 4" stroke-opacity=".52"/>
+      <path d="M-6 42c10-8 20-2 29 6s18 10 26 4 14-2 20 4" stroke-opacity=".64"/>
+      <path d="M-6 48c10-8 20-2 29 6s18 10 26 4 14-2 20 4" stroke-opacity=".5"/>
+      <path d="M-6 54c10-8 20-2 29 6s18 10 26 4 14-2 20 4" stroke-opacity=".34"/>
+    </g>
+    <path d="M-6 36c10-8 20-2 29 6s18 10 26 4 14-2 20 4" fill="none" stroke="#d8c58a" stroke-width="1.1" stroke-opacity=".8"/>
+    <circle cx="47" cy="20" r="3" fill="none" stroke="#d8c58a" stroke-opacity=".45" stroke-width=".7"/>
+  </g>
+</svg>

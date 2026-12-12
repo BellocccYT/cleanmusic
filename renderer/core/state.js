@@ -76,7 +76,8 @@
     playerSkin: 'default', // default | minimal | glass | cassette | radio | gold
     appIcon: 'default', // default | dark | neon | pixel | frost | gold
     avatarFrame: 'none', // none | ring | neon | rainbow | frost | gold | diamond
-    cardDesign: 'theme', // theme | neon | paper | frost | gold – share images
+    avatar: '', // preset profile picture (core/avatars.js), '' = initials
+    cardDesign: 'theme', // theme | neon | paper | frost | gold — share images
     crossfadeSecs: 6,
     onboarded: false,
     downloads: 'off', // 'off' | 'cutting' – there is deliberately no "everything"

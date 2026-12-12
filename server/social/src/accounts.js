@@ -61,6 +61,13 @@ export function createAccount(hub, auth, extra, ip, now) {
   );
 }
 
+export function migrateAccounts(hub) {
+  const columns = hub.all('PRAGMA table_info(accounts)').map((row) => row.name);
+  if (!columns.includes('avatar')) hub.run("ALTER TABLE accounts ADD COLUMN avatar TEXT NOT NULL DEFAULT ''");
+}
+
+const AVATAR_RE = /^[a-z0-9-]{1,24}$/;
+
 export function setName(hub, account, data, now) {
   if (data.random) {
     if (!hub.limit(account, 'random', now)) return TOO_MANY();
@@ -84,6 +91,15 @@ export function setName(hub, account, data, now) {
   });
 }
 
+export function setAvatar(hub, account, data, now) {
+  if (!hub.limit(account, 'avatar', now)) return TOO_MANY();
+  const raw = String((data && data.avatar) || '').trim().toLowerCase();
+  // The app only knows its twelve pictures; anything else is "initials".
+  const avatar = AVATAR_RE.test(raw) ? raw : '';
+  hub.run('UPDATE accounts SET avatar = ? WHERE id = ?', avatar, account.id);
+  return json({ account: hub.me(Object.assign({}, account, { avatar })) });
+}
+
 export function removeFriend(hub, account, data, now) {
   const id = String(data.id || '');
   if (!names.validId(id)) return fail(400, 'id', 'Unbekannte Person.');
@@ -97,7 +113,7 @@ export function friends(hub, account, now) {
   const since = now - hub.limits.activityTtlMs;
   const list = hub
     .all(
-      `SELECT a.id, a.name, f.since, act.ref, act.playing, act.at, p.at AS online FROM friends f
+      `SELECT a.id, a.name, a.avatar, f.since, act.ref, act.playing, act.at, p.at AS online FROM friends f
        JOIN accounts a ON a.id = f.b
        LEFT JOIN activity act ON act.id = a.id AND act.at > ?
        LEFT JOIN presence p ON p.id = a.id AND p.at > ?
@@ -115,20 +131,20 @@ export function friends(hub, account, now) {
     );
   const reactions = hub
     .all(
-      `SELECT r.from_id, r.emoji, r.title, r.at, a.name FROM reactions r JOIN accounts a ON a.id = r.from_id
+      `SELECT r.from_id, r.emoji, r.title, r.at, a.name, a.avatar FROM reactions r JOIN accounts a ON a.id = r.from_id
        WHERE r.to_id = ? AND r.at > ? ORDER BY r.at DESC LIMIT 50`,
       account.id,
       now - proto.LIMITS.reactionTtlMs
     )
     .map((row) => ({
-      from: hub.person({ id: row.from_id, name: row.name }),
+      from: hub.person({ id: row.from_id, name: row.name, avatar: row.avatar }),
       emoji: row.emoji,
       title: row.title,
       at: row.at,
     }));
   const blocked = hub
     .all(
-      'SELECT b.b AS id, a.name FROM blocks b LEFT JOIN accounts a ON a.id = b.b WHERE b.a = ? ORDER BY b.at DESC LIMIT 200',
+      'SELECT b.b AS id, a.name, a.avatar FROM blocks b LEFT JOIN accounts a ON a.id = b.b WHERE b.a = ? ORDER BY b.at DESC LIMIT 200',
       account.id
     )
     .map((row) => hub.person(row));

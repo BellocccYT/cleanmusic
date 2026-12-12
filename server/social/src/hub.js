@@ -82,6 +82,7 @@ export class SocialHub extends DurableObject {
       requests.migrateRequests(this);
       codes.migrateCodes(this);
       rooms.migrateRooms(this);
+      accounts.migrateAccounts(this);
       if (!(await ctx.storage.getAlarm())) await ctx.storage.setAlarm(Date.now() + 10 * MIN);
     });
   }
@@ -276,6 +277,7 @@ export class SocialHub extends DurableObject {
       id: account.id,
       tag: names.tagOf(account.id),
       name: account.name,
+      avatar: account.avatar || '',
       random: Boolean(account.name_random),
       nameChangeAt: account.name_at ? account.name_at + 24 * 60 * 60 * 1000 : 0,
       created: account.created,
@@ -283,7 +285,12 @@ export class SocialHub extends DurableObject {
   }
 
   person(row) {
-    return { id: row.id, tag: names.tagOf(row.id), name: row.name || 'Unbekannt' };
+    return {
+      id: row.id,
+      tag: names.tagOf(row.id),
+      name: row.name || 'Unbekannt',
+      avatar: row.avatar || '',
+    };
   }
 
   isFriend(a, b) {

@@ -183,6 +183,8 @@
       '<svg class="ic" viewBox="0 0 24 24"><path d="M7 4v16"></path><path d="m3.5 16.5 3.5 3.5 3.5-3.5"></path><path d="M13 6h8"></path><path d="M13 11h6"></path><path d="M13 16h4"></path></svg>',
     chevron:
       '<svg class="ic" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"></path></svg>',
+    user:
+      '<svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.4"></circle><path d="M5 20c.9-3.7 3.6-5.6 7-5.6s6.1 1.9 7 5.6"></path></svg>',
     discord:
       '<svg class="ic" viewBox="0 0 24 24"><path d="M8 7.5c2.6-.9 5.4-.9 8 0"></path><path d="M7 16.5c3.2 1.2 6.8 1.2 10 0"></path><path d="M6.5 6.5 5 9c-1.2 2.8-1.6 5.6-1 8.5 1.5 1.2 3 1.9 4.5 2.2l1-2"></path><path d="m17.5 6.5 1.5 2.5c1.2 2.8 1.6 5.6 1 8.5-1.5 1.2-3 1.9-4.5 2.2l-1-2"></path><circle cx="9.5" cy="12.5" r="1"></circle><circle cx="14.5" cy="12.5" r="1"></circle></svg>',
   };
@@ -3769,7 +3771,7 @@
     $('#btn-top-queue').addEventListener('click', () => toggleQueuePanel());
     $('#btn-top-notice').addEventListener('click', () => showUpdateNotice());
     $('#btn-top-theme').addEventListener('click', () => openSettings('look'));
-    $('#btn-top-profile').addEventListener('click', () => openSettings('system'));
+    $('#btn-top-profile').addEventListener('click', () => openSettings('profil'));
     updateTopbarClock();
     setInterval(() => {
       updateTopbarClock();
@@ -8458,6 +8460,7 @@
       saveSettings();
       applyTheme();
       applyCosmetics();
+      applyProfileAvatar();
       applyBackground();
       applyVolume();
     }
@@ -17184,6 +17187,9 @@
     error: '',
     loaded: 0,
     groupsLoaded: 0,
+    avatarSynced: '', // 2.16: picture id the server has
+    avatarTried: '', // once per session per id (no repeated 404 from an older server)
+    avatarOld: false, // server without /v1/avatar
     last: null,
     nameMsg: '',
     groups: [],
@@ -17315,6 +17321,9 @@
     }
     socialLocal.enabled = true;
     persistSocial();
+    socialRt.avatarOld = false;
+    socialRt.avatarTried = '';
+    socialRt.avatarSynced = '';
     await refreshSocialInfo();
     await refreshFriends({ quiet: true });
     startSocialTimers();
@@ -17361,6 +17370,12 @@
       friendIds: clean.friends.map((row) => row.id),
       inviteIds: clean.invites.map((row) => row.room),
     });
+    // 2.16: the picture we chose is the one friends see. If the server already
+    // has it, nothing is sent; an older server without /v1/avatar is left alone.
+    if (clean.me && window.CMAvatars && CMAvatars.normalize(clean.me.avatar) === profileAvatarId()) {
+      socialRt.avatarSynced = profileAvatarId();
+    }
+    maybePushAvatar();
     // 2.8: keep the text of own codes only while the server still lists them.
     const kept = SOC.rememberCodes(socialLocal.codes, null, clean.features.codes ? clean.codes.map((row) => row.id) : null, Date.now() + socialRt.skew);
     if (kept.length !== socialLocal.codes.length) {
@@ -17407,6 +17422,7 @@
       persistSocial();
     }
     updateFriendsCount();
+    applyProfileAvatar();
     if (state.view === 'friends') renderFriends();
     renderHomeFriends();
     if (friendsMenuOpen) renderFriendsMenu();
@@ -18124,12 +18140,19 @@
 
   function socialAvatar(person, status) {
     const name = String((person && person.name) || '?');
+    const avatar = shownAvatar(person);
+    const dot = status ? `<i class="social-dot ${status}"></i>` : '';
+    if (avatar && window.CMAvatars) {
+      return `<span class="social-avatar has-image" aria-hidden="true"><img src="${esc(
+        CMAvatars.src(avatar)
+      )}" alt="" loading="lazy" decoding="async" />${dot}</span>`;
+    }
     const letters = name.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]).join('').toUpperCase() || '?';
     // Every person keeps one colour: a fixed mix of the two theme accents.
     let hash = 0;
     for (const char of name) hash = (hash * 31 + char.codePointAt(0)) >>> 0;
     const mix = 20 + (hash % 7) * 11;
-    return `<span class="social-avatar" style="--av-mix:${mix}%" aria-hidden="true">${esc(letters)}${status ? `<i class="social-dot ${status}"></i>` : ''}</span>`;
+    return `<span class="social-avatar" style="--av-mix:${mix}%" aria-hidden="true">${esc(letters)}${dot}</span>`;
   }
 
   function friendStatusText(friend, status) {
@@ -18793,6 +18816,14 @@
       <div class="panel social-me-panel" id="social-settings">
         <h3>${t('soc.youPrivacy')}</h3>
         <p class="muted small">${t('soc.privacyHint')}</p>
+        ${
+          me
+            ? `<div class="row" style="align-items:center;gap:10px;margin:2px 0 10px">
+                 ${socialAvatar(me, socialLocal.showOnline ? 'online' : '')}
+                 <button class="btn ghost small" data-social="avatar">${t('profile.change')}</button>
+               </div>`
+            : ''
+        }
         <div class="rv-group-row">
           <input id="social-name" type="text" maxlength="20" placeholder="${esc(t('soc.namePlaceholder'))}" spellcheck="false" ${nameLocked ? 'disabled' : ''} />
           <button class="btn primary small" data-social="name" ${nameLocked ? 'disabled' : ''}>${t('soc.save')}</button>
@@ -18872,6 +18903,9 @@
           break;
         case 'withdraw':
           withdrawFriendRequest(id);
+          break;
+        case 'avatar':
+          openSettings('profil');
           break;
         case 'goto-settings': {
           const panel = $('#social-settings');
@@ -26156,6 +26190,7 @@
     'playerSkin',
     'appIcon',
     'avatarFrame',
+    'avatar',
     'cardDesign',
     'followNotify',
     'musicRate',
@@ -26469,6 +26504,7 @@
     if (state.view === 'later') renderLater();
     applyTheme();
     applyCosmetics();
+    applyProfileAvatar();
     applyVolume();
     // Visualizer choices are part of the backup, so apply them right away
     // instead of waiting for the next restart.
@@ -27942,6 +27978,142 @@
       </div>`;
   }
 
+  /* ---------------------------------------------------------------- *
+   * Profile picture (2.16): twelve preset illustrations like a streaming
+   * profile picker. Purely local (settings.avatar); the social server only
+   * stores the id so friends map it to the same picture. No upload, no photo.
+   * ---------------------------------------------------------------- */
+
+  function profileAvatarId() {
+    return window.CMAvatars ? CMAvatars.normalize(state.settings.avatar) : '';
+  }
+
+  function profileInitials() {
+    if (socialRt && socialRt.me && socialRt.me.name) {
+      return window.CMAvatars ? CMAvatars.initials(socialRt.me.name) : 'CM';
+    }
+    return 'CM';
+  }
+
+  function applyProfileAvatar() {
+    const id = profileAvatarId();
+    const src = id && window.CMAvatars ? CMAvatars.src(id) : '';
+    const img = $('#profile-avatar');
+    if (img) {
+      if (src) {
+        if (img.getAttribute('src') !== src) img.src = src;
+        img.hidden = false;
+      } else {
+        img.hidden = true;
+        img.removeAttribute('src');
+      }
+    }
+    const initials = $('#profile-initials');
+    if (initials) {
+      initials.hidden = Boolean(src);
+      initials.textContent = profileInitials();
+    }
+    const button = $('#btn-top-profile');
+    if (button) button.classList.toggle('has-avatar', Boolean(src));
+  }
+
+  // Our own picture always comes from the local setting, even before the
+  // server echoed it back. Friends use the id the server sent.
+  function shownAvatar(person) {
+    if (!window.CMAvatars) return '';
+    const me = socialRt && socialRt.me;
+    if (person && me && person.id && person.id === me.id) return profileAvatarId();
+    return CMAvatars.normalize(person && person.avatar);
+  }
+
+  async function pushAvatarToServer(force = false) {
+    if (!socialLocal.enabled || !socialAvailable() || !bridge.socialRequest) return false;
+    if (!socialRt.me) return false;
+    const id = profileAvatarId();
+    if (!force && (socialRt.avatarSynced === id || socialRt.avatarOld)) return false;
+    socialRt.avatarTried = id;
+    let result = null;
+    try {
+      result = await bridge.socialRequest('POST', '/v1/avatar', { avatar: id });
+    } catch {
+      result = null;
+    }
+    if (result && result.ok) {
+      socialRt.avatarOld = false;
+      socialRt.avatarSynced = id;
+      if (socialRt.me) socialRt.me.avatar = id;
+      return true;
+    }
+    if (result && result.error === 'unbekannt') {
+      socialRt.avatarOld = true;
+      if (state.view === 'settings' && settingsTab === 'profil') renderSettings();
+    }
+    return false;
+  }
+
+  // Once per session and picture: send what is here when friends load (older
+  // profiles set it before Social was on).
+  function maybePushAvatar() {
+    if (!socialLocal.enabled || !socialRt.me || socialRt.avatarOld) return;
+    const id = profileAvatarId();
+    if (socialRt.avatarSynced === id || socialRt.avatarTried === id) return;
+    pushAvatarToServer(true).catch(() => {});
+  }
+
+  function setProfileAvatar(value) {
+    const id = window.CMAvatars ? CMAvatars.normalize(value) : '';
+    if (id === profileAvatarId()) return;
+    state.settings.avatar = id;
+    saveSettings();
+    applyProfileAvatar();
+    if (socialRt.me) socialRt.me.avatar = id;
+    if (state.view === 'friends') renderFriends();
+    renderHomeFriends();
+    if (friendsMenuOpen) renderFriendsMenu();
+    if (state.view === 'settings') renderSettings();
+    pushAvatarToServer(true).catch(() => {});
+    toast(
+      id
+        ? t('profile.saved', { name: CMAvatars.label(id, CMI18n.lang()) })
+        : t('profile.savedInitials')
+    );
+  }
+
+  function profilePanelHtml() {
+    const current = profileAvatarId();
+    const lang = CMI18n.lang();
+    const me = socialRt.me;
+    const socialLine = !socialLocal.enabled
+      ? `<p class="muted small">${t('profile.localOnly')}</p>`
+      : socialRt.avatarOld
+        ? `<p class="muted small">${t('profile.serverOld')}</p>`
+        : `<p class="muted small">${t('profile.socialHint', { name: me ? SOC.display(me) : '' })}</p>`;
+    const choices = (window.CMAvatars ? CMAvatars.list(lang) : [])
+      .map(
+        (avatar) => `<button class="avatar-choice${current === avatar.id ? ' active' : ''}" data-avatar="${avatar.id}"
+          role="radio" aria-checked="${current === avatar.id}" title="${esc(avatar.label)}" aria-label="${esc(avatar.label)}">
+          <span class="avatar-choice-img"><img src="${esc(avatar.src)}" alt="" loading="lazy" decoding="async" /></span>
+          <span class="avatar-choice-name">${esc(avatar.label)}</span>
+        </button>`
+      )
+      .join('');
+    return `
+      <div class="panel" id="profile-panel">
+        <h3>${t('profile.title')}</h3>
+        <p>${t('profile.text')}</p>
+        <div class="avatar-grid" role="radiogroup" aria-label="${t('profile.pickAria')}">
+          <button class="avatar-choice${current ? '' : ' active'}" data-avatar="" role="radio" aria-checked="${!current}"
+            title="${t('profile.initials')}" aria-label="${t('profile.initials')}">
+            <span class="avatar-choice-img avatar-choice-letters">${esc(profileInitials())}</span>
+            <span class="avatar-choice-name">${t('profile.initials')}</span>
+          </button>
+          ${choices}
+        </div>
+        ${socialLine}
+        <p class="muted small">${t('profile.privacy')}</p>
+      </div>`;
+  }
+
   let settingsTab = 'playback';
   const SETTINGS_TABS = [
     {
@@ -27979,6 +28151,12 @@
       labelKey: 'settings.tab.system',
       textKey: 'settings.tab.systemText',
       icon: 'file',
+    },
+    {
+      id: 'profil',
+      labelKey: 'settings.tab.profile',
+      textKey: 'settings.tab.profileText',
+      icon: 'user',
     },
   ];
 
@@ -28442,6 +28620,8 @@
           <p class="muted small" style="margin-top:10px">${t('settings.connections.musickitNote')}</p>
         </div>
         ` : ''}
+
+        ${settingsTab === 'profil' ? profilePanelHtml() : ''}
 
         ${settingsTab === 'system' ? `
         ${languagePanel()}
@@ -30133,6 +30313,11 @@ ${updatePanel()}
       if (event.target.id === 'redeem-input') event.target.classList.remove('invalid');
     });
     $('#view-settings').addEventListener('click', async (event) => {
+      const avatarChoice = event.target.closest('[data-avatar]');
+      if (avatarChoice) {
+        setProfileAvatar(avatarChoice.dataset.avatar);
+        return;
+      }
       const settingsTabButton = event.target.closest('[data-settings-tab]');
       if (settingsTabButton) {
         settingsTab = settingsTabButton.dataset.settingsTab;
@@ -31518,6 +31703,7 @@ ${updatePanel()}
     applyTheme();
     applyBackground();
     applyCosmetics();
+    applyProfileAvatar();
     migrateLyricsOffsetScope();
     applyLayout();
     window.addEventListener('error', (event) => {
@@ -32884,6 +33070,18 @@ ${updatePanel()}
         : null,
     })),
     socialRefresh: () => refreshFriends({ quiet: true }),
+    // 2.16: profile picture for smoke + manual checks
+    setAvatar: (id) => {
+      setProfileAvatar(id);
+      return profileAvatarId();
+    },
+    avatarState: () => ({
+      chosen: profileAvatarId(),
+      synced: socialRt.avatarSynced,
+      oldServer: socialRt.avatarOld,
+      topbar: Boolean($('#profile-avatar') && !$('#profile-avatar').hidden),
+      choices: $$('#profile-panel .avatar-choice').length,
+    }),
     friendsMenu: (open) => {
       if (open === false) closeFriendsMenu();
       else openFriendsMenu();

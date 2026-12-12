@@ -233,7 +233,16 @@
   function person(raw) {
     if (!raw || !ID_RE.test(String(raw.id || ''))) return null;
     const id = String(raw.id);
-    return { id, tag: id.slice(0, 4), name: clean(raw.name, 40) || 'Unbekannt' };
+    const avatar = String((raw && raw.avatar) || '').toLowerCase();
+    const out = {
+      id,
+      tag: id.slice(0, 4),
+      name: clean(raw.name, 40) || 'Unbekannt',
+    };
+    // 2.16: a preset picture id (checked against the list in app.js); older
+    // servers send none, older apps ignore it. Empty stays out of the payload.
+    if (/^[a-z0-9-]{1,24}$/.test(avatar)) out.avatar = avatar;
+    return out;
   }
 
   /** Clean the GET /v1/friends payload (the server is trusted, but not blindly). */

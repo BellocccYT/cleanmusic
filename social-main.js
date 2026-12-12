@@ -421,7 +421,7 @@ function createSocial(deps) {
 
 /* --- Smoke: in-memory stand-in for the Worker ---------------------------- */
 function createFakeServer() {
-  const accounts = new Map(); // id -> { id, pub, name, random }
+  const accounts = new Map(); // id -> { id, pub, name, random, avatar }
   const friends = new Map(); // id -> Set(id)
   const codes = new Map(); // code -> { owner, ask, id, max, uses, expires, created } (2.8: max > 1 = for several)
   const throttled = new Map(); // "METHOD path" -> what (2.8: the next such request answers 429 with retryAt)
@@ -445,7 +445,12 @@ function createFakeServer() {
   const POW = 8;
 
   const set = (id) => (friends.has(id) ? friends.get(id) : friends.set(id, new Set()).get(id));
-  const person = (id) => ({ id, tag: names.tagOf(id), name: accounts.has(id) ? accounts.get(id).name : 'Unbekannt' });
+  const person = (id) => ({
+    id,
+    tag: names.tagOf(id),
+    name: accounts.has(id) ? accounts.get(id).name : 'Unbekannt',
+    avatar: accounts.has(id) ? accounts.get(id).avatar || '' : '',
+  });
   const link = (a, b) => {
     set(a).add(b);
     set(b).add(a);
@@ -588,7 +593,7 @@ function createFakeServer() {
       const pow = data.pow || {};
       const digest = crypto.createHash('sha256').update(proto.powInput(auth.id, pow.day, pow.counter)).digest();
       if (!proto.powDayOk(pow.day, Date.now()) || proto.leadingZeroBits(digest) < POW) return [400, { error: 'pow', message: 'PoW fehlt.' }];
-      accounts.set(auth.id, { id: auth.id, pub: auth.pub, name: names.randomName(), random: true });
+      accounts.set(auth.id, { id: auth.id, pub: auth.pub, name: names.randomName(), random: true, avatar: '' });
       return [201, { account: Object.assign(person(auth.id), { random: true }), created: true }];
     }
     const me = accounts.get(auth.id);
@@ -613,6 +618,12 @@ function createFakeServer() {
           if (!check.ok) return [400, { error: 'name', message: check.reason }];
           Object.assign(me, { name: check.name, random: false });
         }
+        return [200, { account: Object.assign(person(auth.id), { random: me.random }) }];
+      }
+      case 'POST /v1/avatar': {
+        const avatar = String(data.avatar || '').toLowerCase();
+        if (!/^([a-z0-9-]{1,24})?$/.test(avatar)) return [400, { error: 'avatar', message: 'Unbekanntes Bild.' }];
+        me.avatar = avatar;
         return [200, { account: Object.assign(person(auth.id), { random: me.random }) }];
       }
       case 'POST /v1/friend-code': {

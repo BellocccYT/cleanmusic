@@ -921,3 +921,28 @@ danach bleibt der Player-Schalter die Wahl des Nutzers); der Zustand wird beim S
 Test in `test/playback.test.js`, Smoke `SMOKE_SHUFFLE` prüft `onceShown`, `inOrder` und `offRestores`
 (`main.js`). Geprüft: `test:unit`, `npm run smoke` (keine `_FAIL`), `npm run smoke:mobile` (59 Prüfungen),
 `build:web`.
+
+Profilbilder (für 2.16.0; `package.json` bleibt 2.15.0): Zwölf eigene Profil-Illustrationen wie in einem
+Streaming-Profil-Picker (**keine Fotos, kein Upload**). `renderer/core/avatars.js` (`window.CMAvatars`, vor
+app.js, Test `test/avatars.test.js` in `test:unit`): `LIST` (12 IDs + deutsche/englische Namen), `ID_RE`,
+`normalize` (nur bekannte IDs, klein), `has`, `src` (`assets/avatars/<id>.svg`), `label`, `list`, `initials`.
+Die Dateien `renderer/assets/avatars/{eclipse,prism,orbit,ripple,monolith,spectrum,horizon,vinyl,grid,aurora,topo,flare}.svg`
+sind von Hand gezeichnet (64×64, runder Ausschnitt), in `renderer/index.html` als Skript eingebunden und in
+`mobile/scripts/build-web.js` unter `mustExist`. Einstellung `avatar` in `SETTINGS_DEFAULTS` (Standard `''` =
+Initialen) und `BACKUP_SETTINGS` (Backup und Geräte-Abgleich nehmen es mit). `renderer/app.js`: neuer
+Einstellungs-Tab **Profil** (`SETTINGS_TABS` `profil`, `profilePanelHtml` mit 13 Kacheln – Initialen + 12
+Bilder, `role="radiogroup"`, Klick über `[data-avatar]`), `applyProfileAvatar` (Topbar `#profile-avatar` /
+`#profile-initials`, ohne Avatar die Initialen aus dem Social-Namen), `setProfileAvatar` (speichert, zeichnet
+Freunde/Startseite/Menü neu, schiebt zum Server), `profileInitials`, `shownAvatar` (eigenes Bild immer aus
+der lokalen Einstellung), `pushAvatarToServer`/`maybePushAvatar` (einmal je Sitzung und Bild; ein älterer
+Server ohne `/v1/avatar` setzt `avatarOld` und der Profil-Tab nennt es, nichts bricht). Der Topbar-Avatar
+öffnet jetzt **Profil** statt System. `socialAvatar` zeigt `person.avatar` als `<img>` (sonst Initialen wie
+bisher); `renderer/core/social.js` `person` übernimmt nur plausible IDs (`^[a-z0-9-]{1,24}$`, leere fallen
+weg), `normalizeFriends` damit auch `me`/Freunde/Anfragen/Reaktionen. Server (Deploy steht noch aus):
+`accounts.avatar` (Migration `migrateAccounts`), `POST /v1/avatar` (`setAvatar`, Rate `avatar` 30/h),
+`lib/social-protocol.js` Endpunktliste, `hub.me`/`hub.person` mit `avatar`, Freunde/Anfragen/Einladungen/
+Reaktionen/Raum-Mitglieder liefern es; `social-main.js` (Fake-Server) kennt den Endpunkt. Smoke
+`SMOKE_SOCIAL_SERVER.avatar` prüft 13 Kacheln, Auswahl `eclipse`, Topbar-Bild, Server-Sicht des Freundes (`eclipse`)
+und das Prisma-Bild des Freundes sowie das eigene Sonnenfinsternis-Bild im Freunde-Tab. Datenschutzseite
+`site/privacy/social/` nennt das Bild (nur die Kennung, keine Fotos). Keine Änderung an Audio-Kette,
+Lautstärke, Downloads oder bestehenden Nutzerdaten; ohne Social wirkt das Bild nur lokal.

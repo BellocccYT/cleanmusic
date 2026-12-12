@@ -18,6 +18,8 @@ export function dispatch(hub, method, path, account, data, extra, now) {
   switch (path) {
     case '/v1/name':
       return accounts.setName(hub, account, data, now);
+    case '/v1/avatar':
+      return accounts.setAvatar(hub, account, data, now);
     case '/v1/friend-code':
       return codes.friendCode(hub, account, data, extra, now);
     case '/v1/friend/redeem':

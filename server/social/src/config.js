@@ -32,7 +32,8 @@ export const RATE = {
   block: [60, 20, HOUR],
   remove: [60, 20, HOUR],
   random: [10, 10, DAY],
-  friends: [60, 60, MIN], // 2.8: was 30 – accepting many requests reloads the list each time
+  friends: [60, 60, MIN], // 2.8: was 30 — accepting many requests reloads the list each time
+  avatar: [30, 12, HOUR], // 2.16: preset profile picture, no once-a-day limit like the name
   ...codes.CODE_RATE,
   ...groups.GROUP_RATE,
   ...requests.REQUEST_RATE,
@@ -42,7 +43,8 @@ export const RATE = {
 
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, pubkey TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
-    name_random INTEGER NOT NULL DEFAULT 1, name_at INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL, seen INTEGER NOT NULL)`,
+    name_random INTEGER NOT NULL DEFAULT 1, name_at INTEGER NOT NULL DEFAULT 0, avatar TEXT NOT NULL DEFAULT '',
+    created INTEGER NOT NULL, seen INTEGER NOT NULL)`,
   'CREATE INDEX IF NOT EXISTS accounts_seen ON accounts (seen)',
   'CREATE TABLE IF NOT EXISTS friends (a TEXT NOT NULL, b TEXT NOT NULL, since INTEGER NOT NULL, PRIMARY KEY (a, b))',
   'CREATE INDEX IF NOT EXISTS friends_b ON friends (b)',

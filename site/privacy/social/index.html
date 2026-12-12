@@ -60,7 +60,7 @@
 
     <h2>Kurz gesagt</h2>
     <ul>
-      <li>Kein Konto mit E-Mail oder Passwort, kein Klarname, kein Profilbild. Dein Gerät erzeugt ein Schlüsselpaar; der öffentliche Schlüssel ist dein Konto.</li>
+      <li>Kein Konto mit E-Mail oder Passwort, kein Klarname, keine eigenen Fotos. Stattdessen wählst du eines von 12 vorgegebenen Profilbildern (Illustrationen); der Server kennt nur dessen Kennung. Dein Gerät erzeugt ein Schlüsselpaar; der öffentliche Schlüssel ist dein Konto.</li>
       <li>Du bekommst einen Zufallsnamen. Einen eigenen Namen kannst du setzen; er wird auf anstößige Wörter geprüft.</li>
       <li>Kontakt nur per Freundescode. Es gibt keine Suche nach Personen, keine öffentliche Liste und keinen Chat – nur feste Emoji-Reaktionen. Wer deinen Code einlöst, schickt dir eine Freundschaftsanfrage; erst wenn du annimmst, seid ihr Freunde – außer du hast beim Erzeugen „Ohne Nachfrage annehmen“ gewählt. Ein Code gilt für eine Person oder (ab Version 2.8) für mehrere – höchstens 30 Personen.</li>
       <li>„Meine Aktivität zeigen“ ist standardmäßig aus. Eingeschaltet sehen nur deine Freunde Titel und Artist des laufenden Songs. Lokale Dateien und Radio werden nie geteilt. Es läuft kein Audio über den Server.</li>
@@ -76,6 +76,7 @@
       <tbody>
         <tr><td>Öffentlicher Schlüssel und daraus berechnete Konto-ID (mit Kürzel, z. B. „K7Q2“)</td><td>Konto, Prüfung der Signatur jeder Anfrage</td><td>bis du das Konto löschst; nach 12 Monaten ohne Nutzung automatisch gelöscht</td></tr>
         <tr><td>Anzeigename (Zufallsname oder selbst gewählt), Zeitpunkt der letzten Namensänderung</td><td>Anzeige bei deinen Freunden, „einmal pro Tag ändern“</td><td>wie oben</td></tr>
+        <tr><td>Profilbild: die Kennung eines von 12 vorgegebenen Bildern (keine eigenen Fotos)</td><td>Anzeige bei deinen Freunden</td><td>wie oben</td></tr>
         <tr><td>Freundesliste, Blockierungen</td><td>die Funktion selbst</td><td>wie oben; Entfernen und Blockieren wirken sofort</td></tr>
         <tr><td>Freundescodes – nur als SHA-256-Hash, dazu ob der Code eine Anfrage auslöst („ohne Nachfrage“), für wie viele Personen er gilt, wie oft er schon eingelöst wurde (nur der Zähler, nicht von wem) und wann er erzeugt wurde</td><td>Kontakt per Code, Zähler für dich</td><td>Code für eine Person: höchstens 24 Stunden, beim Einlösen sofort gelöscht. Code für mehrere: 24 Stunden oder 7 Tage, bis zum Ablauf (auch wenn er aufgebraucht ist, damit du den Zähler siehst). Zurückziehen löscht sofort. Den Code-Text selbst kennt nur dein Gerät</td></tr>
         <tr><td>Freundschaftsanfragen: wer wen gefragt hat, Zeitpunkt, ob abgelehnt</td><td>„Annehmen“ / „Ablehnen“; Ablehnen bleibt für die andere Person unsichtbar</td><td>bis zur Antwort, höchstens 7 Tage; Annehmen, Zurückziehen, Blockieren oder Konto löschen entfernen sie sofort</td></tr>
@@ -94,7 +95,7 @@
         <tr><td>Sperrliste: Konto-IDs gesperrter Schlüssel</td><td>Missbrauchsschutz</td><td>bis die Sperre aufgehoben wird</td></tr>
       </tbody>
     </table></div>
-    <p><strong>Nicht gespeichert:</strong> E-Mail, Passwort, Klarname, Profilbild, IP-Adressen im Klartext, Hör-Verlauf, lokale Dateien, Radiosender, Nachrichten (es gibt keinen Chat), Telemetrie. Request-Logs des Workers sind abgeschaltet (<code>observability.enabled = false</code>). Für den Abgleich gilt der folgende Abschnitt.</p>
+    <p><strong>Nicht gespeichert:</strong> E-Mail, Passwort, Klarname, eigene Fotos, IP-Adressen im Klartext, Hör-Verlauf, lokale Dateien, Radiosender, Nachrichten (es gibt keinen Chat), Telemetrie. Request-Logs des Workers sind abgeschaltet (<code>observability.enabled = false</code>). Für den Abgleich gilt der folgende Abschnitt.</p>
 
     <h2 id="abgleich">Geräte &amp; Abgleich (ab Version 2.12)</h2>
     <p>Mit „Geräte &amp; Abgleich“ (<em>Einstellungen → System</em>) hältst du Favoriten, Playlists, Ordner, „Später hören“, Einstellungen, „Mehr/Weniger davon“, Hörzeit und die letzten Titel auf deinen eigenen Geräten gleich – PC, Handy und Web-App. Der Abgleich ist unabhängig von Social: Du brauchst dafür kein Social-Konto, und deine Freunde sehen davon nichts.</p>

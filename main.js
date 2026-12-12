@@ -2926,6 +2926,34 @@ function createMainWindow() {
             })()`);
             const appState = await js('window.CleanMusic.socialState()');
             const appId = appState.me && appState.me.id;
+            // 2.16: profile pictures - own choice reaches the server, a friend's
+            // picture arrives here; both show as images, not initials.
+            await friend.call('POST', '/v1/avatar', { avatar: 'prism' });
+            const avatarChosen = await js('window.CleanMusic.setAvatar("eclipse")');
+            await pause(500);
+            const friendView = await friend.call('GET', '/v1/friends');
+            const friendSeesAvatar = (friendView.data.friends.find((row) => row.id === appId) || {}).avatar || '';
+            await js('window.CleanMusic.socialRefresh()');
+            const avatar = await js(`(async () => {
+              const cm = window.CleanMusic;
+              const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+              cm.openSettings('profil');
+              await wait(250);
+              const active = document.querySelector('#profile-panel .avatar-choice.active');
+              const topbar = document.querySelector('#profile-avatar');
+              const out = {
+                choices: document.querySelectorAll('#profile-panel .avatar-choice').length,
+                active: active ? active.dataset.avatar : '',
+                topbar: Boolean(topbar && !topbar.hidden && /eclipse\\.svg$/.test(topbar.getAttribute('src') || '')),
+              };
+              cm.showView('friends');
+              await wait(300);
+              out.friendImg = Boolean(document.querySelector('#view-friends .social-avatar.has-image img[src$="prism.svg"]'));
+              out.meImg = Boolean(document.querySelector('#view-friends .social-avatar.has-image img[src$="eclipse.svg"]'));
+              return out;
+            })()`);
+            avatar.friendSees = friendSeesAvatar;
+            avatar.chosen = avatarChosen;
             const reacted = await js(`window.CleanMusic.socialReact(${q(friend.id)}, '🔥')`);
             const played = await js(`window.CleanMusic.socialPlay(${q(friend.id)})`);
             let playing = false;
@@ -3243,6 +3271,7 @@ function createMainWindow() {
               bridge: bridgeKeys,
               names: [badName, goodName].join(','),
               me: ui.me.trim(),
+              avatar,
               redeemed: redeemed.status,
               friendRequests: requestsOk || { requestUi, accepted, onlineNote, onlineBefore, onlineOn, onlineOff, legacy: legacy.status, legacyVisible, declined, declinedGone, stillWaits },
               multiCodes: multiOk || multi,
@@ -3271,6 +3300,8 @@ function createMainWindow() {
             const ok = result.noServer === 'kein-server' && result.badServer === 'adresse' && result.allowlist === 'adresse,adresse' &&
               enabled === true && result.keyEncrypted && result.bridge === 'onSocialRoom,socialInfo,socialNameCheck,socialRequest,socialRoom,socialServerSet,socialSetup' &&
               result.names === 'false,true' && result.me.startsWith('Smoke Tester') && requestsOk &&
+              result.avatar.chosen === 'eclipse' && result.avatar.friendSees === 'eclipse' && result.avatar.choices === 13 &&
+              result.avatar.active === 'eclipse' && result.avatar.topbar && result.avatar.friendImg && result.avatar.meImg &&
               ui.home === 1 && ui.rows === 0 && ui.listen === 1 && ui.cards === 1 && ui.homeCover === 1 && ui.emojis === 5 && ui.count === '1' && result.qr &&
               reacted === true && result.played && tickOff === 'none' && result.shared === 'false,true' && result.inbox === 1 &&
               result.cleared && deepOk && result.viaLink && result.reports === 1 && result.blocked && result.killSwitch &&

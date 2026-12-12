@@ -139,14 +139,14 @@ export function declineRequest(hub, account, data, now) {
 export function listRequests(hub, account, now) {
   const requests = hub
     .all(
-      `SELECT r.from_id AS id, a.name, r.at, r.expires FROM requests r JOIN accounts a ON a.id = r.from_id
+      `SELECT r.from_id AS id, a.name, a.avatar, r.at, r.expires FROM requests r JOIN accounts a ON a.id = r.from_id
        WHERE r.to_id = ? AND r.expires > ? AND r.declined = 0 ORDER BY r.at DESC LIMIT 100`,
       account.id, now
     )
     .map((row) => ({ from: hub.person(row), at: row.at, expires: row.expires }));
   const sent = hub
     .all(
-      `SELECT r.to_id AS id, a.name, r.at, r.expires FROM requests r JOIN accounts a ON a.id = r.to_id
+      `SELECT r.to_id AS id, a.name, a.avatar, r.at, r.expires FROM requests r JOIN accounts a ON a.id = r.to_id
        WHERE r.from_id = ? AND r.expires > ? ORDER BY r.at DESC LIMIT 100`,
       account.id, now
     )

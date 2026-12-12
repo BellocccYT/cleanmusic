@@ -12269,3 +12269,116 @@ html.app-idle *::after {
     height: 27px;
   }
 }
+
+/* Profile pictures (3.0): twelve preset illustrations in Settings -> Profile. */
+#profile-avatar {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+  z-index: 1;
+}
+
+#profile-initials {
+  z-index: 1;
+}
+
+#profile-badge {
+  z-index: 2;
+}
+
+.topbar-avatar.has-avatar {
+  background: var(--panel-3);
+}
+
+.social-avatar.has-image {
+  background: var(--panel-3);
+}
+
+.social-avatar.has-image img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+  display: block;
+}
+
+.avatar-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 12px;
+  margin: 16px 0 12px;
+}
+
+.avatar-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 6px;
+  border-radius: 14px;
+  color: var(--muted);
+  background: rgba(var(--tint), 0.04);
+  box-shadow: inset 0 0 0 1px var(--border);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
+}
+
+.avatar-choice:hover {
+  color: var(--text);
+  background: rgba(var(--tint), 0.08);
+}
+
+.avatar-choice.active {
+  color: var(--text);
+  box-shadow: inset 0 0 0 2px var(--accent), 0 6px 18px rgba(var(--accent-rgb), 0.22);
+}
+
+.avatar-choice-img {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--panel-3);
+}
+
+.avatar-choice-img img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.avatar-choice-letters {
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--accent-text);
+  background: rgba(var(--accent-rgb), 0.14);
+}
+
+.avatar-choice-name {
+  font-size: var(--fs-2xs);
+  font-weight: 600;
+}
+
+@media (max-width: 560px) {
+  .avatar-grid {
+    grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+    gap: 8px;
+  }
+
+  .avatar-choice {
+    padding: 8px 4px;
+  }
+
+  .avatar-choice-img {
+    width: 52px;
+    height: 52px;
+  }
+}

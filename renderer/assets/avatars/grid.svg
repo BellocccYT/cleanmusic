@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0a0f15"/>
+      <stop offset=".62" stop-color="#16222c"/>
+      <stop offset="1" stop-color="#0b1116"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="50%" cy="64%" r="60%">
+      <stop offset="0" stop-color="#5aa9c9" stop-opacity=".35"/>
+      <stop offset="1" stop-color="#5aa9c9" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="c"><circle cx="32" cy="32" r="32"/></clipPath>
+  </defs>
+  <g clip-path="url(#c)">
+    <rect width="64" height="64" fill="url(#bg)"/>
+    <rect y="40" width="64" height="24" fill="url(#glow)"/>
+    <g stroke="#5aa9c9" stroke-opacity=".3" stroke-width=".6">
+      <path d="M0 45h64M0 50h64M0 55h64M0 60h64"/>
+      <path d="M32 40 4 64M32 40 16 64M32 40 24 64M32 40 40 64M32 40 48 64M32 40 60 64"/>
+    </g>
+    <path d="M0 40h64" stroke="#7fd4e8" stroke-opacity=".5" stroke-width=".8"/>
+    <circle cx="32" cy="38.4" r="1.4" fill="#cfeef7" fill-opacity=".8"/>
+  </g>
+</svg>

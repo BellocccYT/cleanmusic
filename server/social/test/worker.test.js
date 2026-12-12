@@ -199,6 +199,25 @@ test('names: filter on the server, once per day, random names any time', async (
   assert.equal(random.data.account.random, true);
 });
 
+test('avatar: preset id visible to friends, invalid falls back to initials', async () => {
+  const alice = client();
+  const bob = client();
+  await Promise.all([account(alice), account(bob)]);
+  await befriend(alice, bob);
+  const set = await call(alice, 'POST', '/v1/avatar', { avatar: 'fox' });
+  assert.equal(set.status, 200);
+  assert.equal(set.data.account.avatar, 'fox');
+  const list = await call(bob, 'GET', '/v1/friends');
+  assert.equal(list.data.friends.find((row) => row.id === alice.id).avatar, 'fox');
+  const bad = await call(alice, 'POST', '/v1/avatar', { avatar: '<script>alert(1)</script>' });
+  assert.equal(bad.status, 200);
+  assert.equal(bad.data.account.avatar, '');
+  const cleared = await call(alice, 'POST', '/v1/avatar', { avatar: '' });
+  assert.equal(cleared.data.account.avatar, '');
+  const mine = await call(alice, 'GET', '/v1/friends');
+  assert.equal(mine.data.me.avatar, '');
+});
+
 test('friend codes: single use, never your own, both sides see each other, 24 h / limit', async () => {
   const alice = client();
   const bob = client();
