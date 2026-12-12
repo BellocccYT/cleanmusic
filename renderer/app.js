@@ -2284,6 +2284,7 @@
     same: 'import.reason.same',
     version: 'import.reason.version',
     artist: 'import.reason.artist',
+    guess: 'localpl.reasonGuess', // 2.15: local file without artist, found by its title only
   };
 
   function similarApi() {
@@ -2325,11 +2326,20 @@
   function similarSummaryHtml(rows, selected) {
     const S = similarApi();
     const sum = S ? S.summary(rows, selected) : { found: 0, similar: 0, missing: 0 };
+    // Local files: title-only hits count as "geprüft", not as "ähnlich".
+    const ticked = (index) => !selected || typeof selected.has !== 'function' || selected.has(index);
+    const guesses = (Array.isArray(rows) ? rows : []).filter(
+      (row, index) => row && !row.entry && row.similar && row.similar.reason === 'guess' && ticked(index)
+    ).length;
+    const similar = Math.max(0, sum.similar - guesses);
     return [
       `<span class="similar-count found" data-count="${sum.found}">${t('import.summaryFound', { count: sum.found })}</span>`,
-      `<span class="similar-count similar" data-count="${sum.similar}">${t('import.summarySimilar', { count: sum.similar })}</span>`,
+      guesses ? `<span class="similar-count guess" data-count="${guesses}">${t('localpl.summaryChecked', { count: guesses })}</span>` : '',
+      guesses && !similar ? '' : `<span class="similar-count similar" data-count="${similar}">${t('import.summarySimilar', { count: similar })}</span>`,
       `<span class="similar-count missing" data-count="${sum.missing}">${t('import.summaryMissing', { count: sum.missing })}</span>`,
-    ].join('<span class="similar-dot" aria-hidden="true">·</span>');
+    ]
+      .filter(Boolean)
+      .join('<span class="similar-dot" aria-hidden="true">·</span>');
   }
 
   // Review list: original → suggestion, ticked by default, "Alle/Keine".
@@ -2355,14 +2365,17 @@
               <small>${esc(meta)}</small>
               <small class="similar-reason">${esc(t(SIMILAR_REASON_KEYS[row.similar.reason] || 'import.reason.artist'))}</small>
             </span>
-            <span class="similar-badge">${t('import.similarBadge')}</span>
+            <span class="similar-badge${row.similar.reason === 'guess' ? ' guess' : ''}">${
+              row.similar.reason === 'guess' ? t('localpl.guessBadge') : t('import.similarBadge')
+            }</span>
           </label>`;
       })
       .join('');
+    const onlyGuesses = rows.every((row) => !row || row.entry || !row.similar || row.similar.reason === 'guess');
     return `
       <div class="similar-review">
         <p class="similar-summary" data-similar-summary>${similarSummaryHtml(rows)}</p>
-        <p class="muted small">${t('import.similarIntro')}</p>
+        <p class="muted small">${onlyGuesses ? t('localpl.reviewIntro') : t('import.similarIntro')}</p>
         <div class="extend-toolbar">
           <span>${t('import.similarListLabel')}</span>
           <span class="extend-links">
@@ -2539,14 +2552,36 @@
    * Spotify link / CSV / JSON: match every title with a public preview, then
    * (with `options.review`) look for similar titles and let the user choose.
    * options: { review(rows) → Set|null, match(batch), sources } – the last
-   * two only for the smoke test.
+   * two only for the smoke test. Local files (2.15) add three hooks:
+   * `before(tracks, cancelled, onProgress)` (read the lengths first),
+   * `alternate(track)` (a second lookup for misses) and `guess(track, entry)`
+   * (a hit the review lists for a check instead of taking it right away).
    */
   async function importSpotifyPlaylist(data, cancelled = () => false, onProgress = () => {}, options = {}) {
     const sourceTracks = Array.isArray(data && data.tracks) ? data.tracks.slice(0, 2000) : [];
     const match = typeof options.match === 'function' ? options.match : (batch) => bridge.playlistMatch(batch);
+    if (typeof options.before === 'function') {
+      await options.before(sourceTracks, cancelled, onProgress);
+      if (cancelled()) return { cancelled: true };
+    }
     const rows = [];
     let found = 0;
     let processed = 0;
+    const rowFor = (track, entry) => {
+      const row = {
+        track: {
+          title: String((track && track.title) || ''),
+          artist: String((track && track.artist) || ''),
+          durationMs: Number(track && track.durationMs) || 0,
+        },
+        entry,
+      };
+      if (entry && typeof options.guess === 'function' && options.guess(track, entry)) {
+        row.entry = null;
+        row.similar = { entry, reason: 'guess' };
+      }
+      return row;
+    };
     for (let offset = 0; offset < sourceTracks.length; offset += 10) {
       if (cancelled()) return { cancelled: true };
       const batch = sourceTracks.slice(offset, offset + 10);
@@ -2556,29 +2591,53 @@
         const hit = matches[index];
         const entry = hit && hit.preview ? previewEntry(hit) : null;
         if (entry) found += 1;
-        rows.push({
-          track: {
-            title: String((track && track.title) || ''),
-            artist: String((track && track.artist) || ''),
-            durationMs: Number(track && track.durationMs) || 0,
-          },
-          entry,
-        });
+        rows.push(rowFor(track, entry));
       });
       processed += batch.length;
       onProgress({ phase: 'match', found, total: sourceTracks.length, processed });
     }
     if (cancelled()) return { cancelled: true };
 
+    // Second lookup for misses (local files: "Title - Artist" swapped).
+    if (typeof options.alternate === 'function') {
+      const retry = [];
+      rows.forEach((row, index) => {
+        if (row.entry || row.similar) return;
+        const alt = options.alternate(sourceTracks[index]);
+        if (alt) retry.push({ index, alt });
+      });
+      let done = 0;
+      for (let offset = 0; offset < retry.length; offset += 10) {
+        if (cancelled()) return { cancelled: true };
+        const batch = retry.slice(offset, offset + 10);
+        const result = await match(batch.map((item) => item.alt));
+        const matches = Array.isArray(result && result.matches) ? result.matches : [];
+        batch.forEach((item, index) => {
+          const hit = matches[index];
+          const entry = hit && hit.preview ? previewEntry(hit) : null;
+          if (!entry) return;
+          found += 1;
+          const row = rowFor(item.alt, entry);
+          row.track = rows[item.index].track; // the review shows the file as it was named
+          rows[item.index] = row;
+        });
+        done += batch.length;
+        onProgress({ phase: 'retry', done, total: retry.length, found });
+      }
+      if (cancelled()) return { cancelled: true };
+    }
+
     const S = similarApi();
     let selected = null;
-    if (S && typeof options.review === 'function' && rows.some(S.needsLookup)) {
-      onProgress({ phase: 'similar', done: 0, total: S.lookupTargets(rows).length, similar: 0 });
-      await S.findSimilar(rows, options.sources || similarSources(), {
-        cancelled,
-        onProgress: (stats) => onProgress(Object.assign({ phase: 'similar' }, stats)),
-      });
-      if (cancelled()) return { cancelled: true };
+    if (S && typeof options.review === 'function') {
+      if (rows.some(S.needsLookup)) {
+        onProgress({ phase: 'similar', done: 0, total: S.lookupTargets(rows).length, similar: 0 });
+        await S.findSimilar(rows, options.sources || similarSources(), {
+          cancelled,
+          onProgress: (stats) => onProgress(Object.assign({ phase: 'similar' }, stats)),
+        });
+        if (cancelled()) return { cancelled: true };
+      }
       if (rows.some((row) => row.similar)) {
         selected = await options.review(rows);
         if (!selected || cancelled()) return { cancelled: true };
@@ -2586,9 +2645,10 @@
     }
 
     const built = assembleImport(rows, selected);
-    const name = uniquePlaylistName(data && data.name, 'Spotify-Playlist');
+    const local = Boolean(data && data.local);
+    const name = uniquePlaylistName(data && data.name, local ? t('localpl.defaultName') : 'Spotify-Playlist');
     const playlist = createPlaylist(name);
-    if (built.entries.length) addToPlaylist(playlist.id, built.entries);
+    if (built.entries.length) addToPlaylist(playlist.id, built.entries, { quiet: local });
     return {
       playlistId: playlist.id,
       name: playlist.name,
@@ -2597,6 +2657,9 @@
       similar: built.replaced.length,
       replaced: built.replaced,
       missing: built.missing,
+      local,
+      checked: built.replaced.filter((row) => row.reason === 'guess').length,
+      skipped: Number(data && data.skipped) || 0,
       limited: Boolean(data && data.limited),
       limitMessage: String((data && data.limitMessage) || ''),
     };
@@ -2612,6 +2675,20 @@
   }
 
   function spotifyImportProgressHtml(progress) {
+    const bar = (done, total) =>
+      `<div class="spotify-progress"><i style="width:${total ? Math.round((done / total) * 100) : 0}%"></i></div>`;
+    if (progress.phase === 'meta' || progress.phase === 'retry') {
+      const total = Number(progress.total) || 0;
+      const done = Number(progress.done) || 0;
+      const meta = progress.phase === 'meta';
+      return `<p class="spotify-progress-head">${meta ? t('localpl.reading') : t('localpl.retrying')}</p>
+        <small class="muted">${t(meta ? 'localpl.readingProgress' : 'localpl.retryProgress', {
+          done: esc(done),
+          total: esc(total),
+          found: esc(Number(progress.found) || 0),
+        })}</small>
+        ${bar(done, total)}`;
+    }
     if (progress.phase === 'similar') {
       const total = Number(progress.total) || 0;
       const done = Number(progress.done) || 0;
@@ -2636,8 +2713,11 @@
 
   // options.smoke: { playlists, match, sources } – starts right away with
   // stand-in lookups (smoke test only, no network).
+  // options.local: { name, tracks, local: true, … } – 2.15, local files from
+  // convertLocalToPlaylist; starts right away with the track picker.
   function openPlaylistImportDialog(options = {}) {
-    if (!bridge.isElectron) {
+    const local = options && options.local && Array.isArray(options.local.tracks) ? options.local : null;
+    if (!bridge.isElectron && !local) {
       toast(t('import.desktopOnly'));
       return;
     }
@@ -2678,6 +2758,7 @@
       form.classList.remove('spotify-import-dialog');
       delete textEl._spotifyMissingText;
       delete textEl._spotifyPlaylists;
+      delete textEl._localPlaylistId;
       textEl.removeEventListener('click', onAction);
       form.removeEventListener('submit', onSubmit);
       cancel.removeEventListener('click', onCancel);
@@ -2720,16 +2801,27 @@
         <section class="spotify-import-result">
           <strong>${esc(result.name)}</strong>
           <p>${t('import.transferredOf', { imported: esc(result.imported), requested: esc(result.requested) })}${
-            result.similar ? ` · ${t('import.similarCount', { count: esc(result.similar) })}` : ''
-          }</p>
+            result.similar - (result.checked || 0) > 0 ? ` · ${t('import.similarCount', { count: esc(result.similar - (result.checked || 0)) })}` : ''
+          }${result.checked ? ` · ${t('localpl.checkedCount', { count: esc(result.checked) })}` : ''}</p>
+          ${result.local ? `<p class="muted small">${t('localpl.resultNote')}</p>` : ''}
+          ${result.local && result.skipped ? `<p class="muted small">${t('localpl.skipped', { count: esc(result.skipped) })}</p>` : ''}
           ${result.limited ? `<p class="muted small">${esc(result.limitMessage || t('import.limited'))}</p>` : ''}
           ${result.similar ? `<details class="similar-replaced"><summary>${t('import.replacedCount', { count: result.similar })}</summary><ul>${replacedList(result)}</ul></details>` : ''}
           ${result.missing.length ? `<details class="similar-missing"><summary>${t('import.missingCount', { count: result.missing.length })}</summary><ul>${result.missing.map((track) => `<li>${esc(track.title)}${track.artist ? ` · ${esc(track.artist)}` : ''}${track.skipped ? ` <small class="muted">(${t('import.untickedMark')})</small>` : ''}</li>`).join('')}</ul></details>` : ''}
         </section>`).join('');
-      setView(t('import.doneTitle'), `${reports}
+      // Local files (2.15): open the new playlist or start a room with it.
+      const localResult = results.length === 1 && results[0].local && results[0].imported ? results[0] : null;
+      const localButtons = localResult
+        ? `<button class="btn ghost small" data-spotify-action="open-playlist">${t('localpl.open')}</button>${
+            roomAvailable() ? `<button class="btn primary small" data-spotify-action="room">${t('localpl.startRoom')}</button>` : ''
+          }`
+        : '';
+      setView(localResult ? t('localpl.doneTitle') : t('import.doneTitle'), `${reports}
         ${allMissing.length ? `<button class="btn ghost small" data-spotify-action="copy-missing">${t('import.copy')}</button>` : ''}
-        <button class="btn primary small" data-spotify-action="done">${t('import.done')}</button>`);
+        ${localButtons}
+        <button class="btn ${localButtons ? 'ghost' : 'primary'} small" data-spotify-action="done">${t('import.done')}</button>`);
       textEl._spotifyMissingText = allMissing.map((track) => `${track.title}${track.artist ? ` – ${track.artist}` : ''}`).join('\n');
+      if (localResult) textEl._localPlaylistId = localResult.playlistId;
     };
 
     const loadYouTubeLink = async (url) => {
@@ -2840,6 +2932,17 @@
           return;
         }
         const source = Object.assign({}, data, { tracks });
+        // Local files: read the lengths, try "Title - Artist" swapped, and
+        // let the user check hits that were found by the title alone.
+        const L = window.CMLocalMatch;
+        const localHooks = data.local && L
+          ? {
+              before: (list, isCancelled, onStep) => readLocalDurations(list, isCancelled, onStep),
+              alternate: (track) => L.alternate(track),
+              guess: (track) => L.isGuess(track),
+            }
+          : {};
+        const localMatch = data.local && !bridge.isElectron ? localCatalogMatch : undefined;
         let progress = { found: 0, processed: 0, total: tracks.length };
         setView(t('import.transferring', { name: data.name }), `<div class="spotify-progress-box">${spotifyImportProgressHtml(progress)}</div><p class="muted small">${t(
           'import.canCancel'
@@ -2850,11 +2953,11 @@
             progress = next;
             const box = textEl.querySelector('.spotify-progress-box');
             if (box && !done && !cancelled && token === generation) box.innerHTML = spotifyImportProgressHtml(progress);
-          }, {
+          }, Object.assign({
             review: (rows) => reviewSimilar(source, rows, token),
-            match: smoke && smoke.match,
+            match: (smoke && smoke.match) || localMatch,
             sources: smoke && smoke.sources,
-          });
+          }, localHooks));
         } catch (error) {
           if (!done && !cancelled && token === generation) showError(error && error.message || t('import.deezerFailed'));
           return;
@@ -2931,6 +3034,13 @@
       else if (action === 'file') loadFile();
       else if (action === 'back') showStart();
       else if (action === 'done') finish();
+      else if (action === 'open-playlist' || action === 'room') {
+        const id = textEl._localPlaylistId;
+        finish();
+        if (!id) return;
+        if (action === 'room') startRoomWithPlaylist(id);
+        else openPlaylist(id);
+      }
       else if (action === 'similar-create') {
         const review = pendingReview;
         pendingReview = null;
@@ -2984,6 +3094,126 @@
     root.addEventListener('mousedown', onBackdrop);
     document.addEventListener('keydown', onKey, true);
     if (smoke) startImport(smoke.playlists, ++generation);
+    else if (local) startImport([local], ++generation);
+  }
+
+  /* --- Local music → CleanMusic playlist (2.15, core/localmatch.js) ------- *
+   * Local files have no song reference, so a room, a playlist link or a
+   * friend can never play them. This looks every file up in the catalogue
+   * (file name → artist/title, length from the file) and builds a normal
+   * playlist from the hits – the files stay untouched. Same dialog as the
+   * playlist import: picker, progress, review ("prüfen" for title-only hits),
+   * result with "Gemeinsam hören starten". */
+  function convertLocalToPlaylist(entries, options = {}) {
+    const L = window.CMLocalMatch;
+    const files = (Array.isArray(entries) ? entries : []).filter((entry) => entry && entry.kind === 'local');
+    if (!L || !files.length) {
+      toast(t('localpl.none'));
+      return false;
+    }
+    const prepared = L.prepare(files);
+    if (!prepared.tracks.length) {
+      toast(t('localpl.noneNamed'));
+      return false;
+    }
+    const data = {
+      name: String(options.name || L.nameFor(files, t('localpl.defaultName'))),
+      tracks: prepared.tracks,
+      local: true,
+      skipped: prepared.skipped.length,
+      limited: prepared.limited,
+      limitMessage: prepared.limited ? t('localpl.limited', { count: L.LIMITS.tracks }) : '',
+    };
+    hideMenus();
+    openPlaylistImportDialog(
+      options.smoke ? { local: data, smoke: Object.assign({ playlists: [data] }, options.smoke) } : { local: data }
+    );
+    return true;
+  }
+
+  // Lengths of local files (they are not stored): a muted element per file,
+  // metadata only, six at a time, 2.5 s each at most.
+  async function readLocalDurations(tracks, cancelled = () => false, onProgress = () => {}) {
+    const todo = (Array.isArray(tracks) ? tracks : []).filter(
+      (track) => track && typeof track.url === 'string' && track.url && !(Number(track.durationMs) > 0)
+    );
+    if (!todo.length) return;
+    let done = 0;
+    onProgress({ phase: 'meta', done, total: todo.length });
+    const probe = (track) =>
+      new Promise((resolve) => {
+        const el = new Audio();
+        let settled = false;
+        let timer = 0;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          el.removeEventListener('loadedmetadata', finish);
+          el.removeEventListener('error', finish);
+          const seconds = Number(el.duration);
+          if (Number.isFinite(seconds) && seconds > 0 && seconds < 6 * 3600) track.durationMs = Math.round(seconds * 1000);
+          el.removeAttribute('src');
+          try {
+            el.load();
+          } catch {
+            /* released anyway */
+          }
+          resolve();
+        };
+        el.preload = 'metadata';
+        el.muted = true;
+        el.addEventListener('loadedmetadata', finish);
+        el.addEventListener('error', finish);
+        timer = setTimeout(finish, 2500);
+        el.src = track.url;
+      });
+    const S = similarApi();
+    const step = async (track) => {
+      await probe(track);
+      done += 1;
+      if (done % 5 === 0 || done === todo.length) onProgress({ phase: 'meta', done, total: todo.length });
+    };
+    if (S && S.runLimited) await S.runLimited(todo, 6, step, cancelled);
+    else for (const track of todo) if (!cancelled()) await step(track);
+  }
+
+  // Bridges without a catalogue matcher of their own (Android): a catalogue
+  // search per file, the best hit by core/localmatch.js, three at a time.
+  async function localCatalogMatch(batch) {
+    const L = window.CMLocalMatch;
+    const S = similarApi();
+    const list = Array.isArray(batch) ? batch : [];
+    const matches = new Array(list.length).fill(null);
+    if (!L || !bridge.searchCatalog) return { matches };
+    const one = async (track, index) => {
+      const query = L.queryOf(track);
+      if (!query) return;
+      const result = await bridge.searchCatalog(query);
+      const best = L.pick((result && result.tracks) || [], track);
+      if (best && best.candidate && best.candidate.preview) matches[index] = best.candidate;
+    };
+    if (S && S.runLimited) await S.runLimited(list, 3, one);
+    else for (let index = 0; index < list.length; index += 1) await one(list[index], index).catch(() => {});
+    return { matches };
+  }
+
+  // "Gemeinsam hören starten": a new room (or the one you host) plays the playlist.
+  async function startRoomWithPlaylist(id, options = {}) {
+    const playlist = playlistById(id);
+    if (!playlist || !playlist.items.length) return null;
+    const hosting = Boolean(roomRt.room && roomRt.room.isHost);
+    const room = hosting ? { id: roomRt.room.id } : await createRoom(options);
+    if (!room) {
+      openPlaylist(id);
+      return null;
+    }
+    playList(`playlist:${id}`, 0);
+    if (hosting) {
+      toast(t('localpl.roomPlaying', { name: playlist.name }));
+      if (state.view !== 'friends') showView('friends');
+    }
+    return room;
   }
 
   function positionMenu(menu, anchor) {
@@ -3903,6 +4133,7 @@
       <button class="btn ghost small" data-sel-action="playlist">${ICONS.plus} ${t('sel.playlist')}</button>
       <button class="btn ghost small" data-sel-action="favorite">${ICONS.heart} ${t('sel.favorite')}</button>
       <button class="btn ghost small" data-sel-action="later">${ICONS.clock} ${t('sel.later')}</button>
+      ${entries.some((entry) => entry && entry.kind === 'local') ? `<button class="btn ghost small" data-sel-action="local-playlist" title="${esc(t('localpl.buttonTitle'))}">${ICONS.plus} ${t('localpl.selButton')}</button>` : ''}
       <button class="icon-btn" data-sel-action="clear" title="${t('sel.clear')}">${ICONS.close}</button>`;
   }
 
@@ -9467,7 +9698,9 @@
           const count = entries.filter((item) => item.dir === entry.dir).length;
           group = `<tr class="local-group"><td colspan="5"><span class="local-group-name">📁 ${esc(
             entry.dir || t('local.folder')
-          )}</span><span class="muted small">${t('home.trackCount', { count })}</span>${moodSelect(entry.dir || '')}</td></tr>`;
+          )}</span><span class="muted small">${t('home.trackCount', { count })}</span>${moodSelect(entry.dir || '')}<button class="link-btn local-group-playlist" data-local-folder-playlist="${esc(
+            entry.dir || ''
+          )}" title="${esc(t('localpl.buttonTitle'))}">${t('localpl.folderButton')}</button></td></tr>`;
         }
         const playing = isPlayingId(entry.id);
         const fav = favIds.has(entry.id);
@@ -9525,6 +9758,7 @@
           </div>
           <div class="page-actions">
             ${entries.length ? `<button class="btn ghost" data-local-action="shuffle">${ICONS.shuffle} ${t('player.shuffle')}</button>` : ''}
+            ${entries.length ? `<button class="btn ghost" data-local-action="to-playlist" title="${esc(t('localpl.buttonTitle'))}">${ICONS.plus} ${t('localpl.button')}</button>` : ''}
             <button class="btn primary" id="btn-add-folder">${t('home.addFolder')}</button>
             ${entries.length ? `<button class="btn ghost" id="btn-clear-lib">${t('local.clear')}</button>` : ''}
           </div>
@@ -11111,6 +11345,10 @@
    * ---------------------------------------------------------------- */
 
   const WHATS_NEW = {
+    '2.15.0': [
+      'Lokale Musik als Playlist: In „Lokale Musik“ macht „In Playlist umwandeln“ (auch je Ordner und für eine Auswahl) aus deinen Dateien eine normale CleanMusic-Playlist. CleanMusic liest Artist und Titel aus dem Dateinamen, nutzt die Länge der Datei und findet die passenden Katalog-Titel; was nur über den Titel gefunden wurde, kannst du vorher prüfen. Die Dateien bleiben unverändert.',
+      'Danach direkt „Gemeinsam hören starten“: Die neue Playlist lässt sich teilen und im Raum abspielen – lokale Dateien konnten die anderen bisher nicht hören. Spielst du im Raum eine lokale Datei, schlägt CleanMusic die Umwandlung vor.',
+    ],
     '2.14.1': [
       'Weniger GPU-Last: keine Backdrop-Blurs mehr, statische App-Hintergründe, pausierte Deko-Loops in den Songtext-Stilen, 15 statt 24 fps und kleinere Canvas-Auflösung im Standard. Für noch weniger im Vollbild: Einstellungen → Darstellung → Leistung → „Sparmodus“.',
     ],
@@ -11495,6 +11733,10 @@
   // part of the app (2.0.0). Older entries fall back to German – they describe
   // versions that only ever existed in German.
   const WHATS_NEW_EN = {
+    '2.15.0': [
+      'Local music as a playlist: in “Local music”, “Turn into playlist” (also per folder and for a selection) builds a normal CleanMusic playlist from your files. CleanMusic reads artist and title from the file name, uses the file length and finds the matching catalogue tracks; anything found by the title only can be checked first. Your files stay as they are.',
+      'Then “Start listening together” right away: the new playlist can be shared and played in a room – the others could never hear local files before. If you play a local file in a room, CleanMusic suggests the conversion.',
+    ],
     '2.14.1': [
       'Lower GPU load: no backdrop blurs, static app backgrounds, paused decoration loops in the lyric styles, 15 instead of 24 fps and a smaller canvas resolution by default. For even less in fullscreen: Settings → Appearance → Performance → “Saver”.',
     ],
@@ -18368,6 +18610,12 @@
         case 'room-retry':
           retryRoomTitle();
           break;
+        case 'room-local-playlist': {
+          // What the host plays: the local titles of the queue, else the library.
+          const queued = state.queue.items.filter((entry) => entry && entry.kind === 'local');
+          convertLocalToPlaylist(queued.length ? queued : visibleLocal());
+          break;
+        }
         case 'room-jam':
           toggleRoomJam(button.dataset.on === '1');
           break;
@@ -19369,6 +19617,13 @@
     const previewHint = !room.isHost && st && st.full && !roomPlayer().full
       ? `<p class="muted small">${t('soc.roomPreviewHint')}</p>`
       : '';
+    // 2.15: local files have no song reference – offer the conversion.
+    const playingLocal = room.isHost && (currentItem() || {}).kind === 'local';
+    const localHint = playingLocal
+      ? `<p class="social-room-local small">${t('localpl.roomHint')}${
+          state.library.entries.length ? ` <button class="btn ghost small" data-social="room-local-playlist">${t('localpl.button')}</button>` : ''
+        }</p>`
+      : '';
     const members = room.members
       .map((member) => `<li class="social-friend${member.online ? '' : ' offline'}">
           <span class="social-friend-name"><strong>${esc(member.name)}${member.self ? ` ${t('soc.you')}` : ''}</strong> <span class="social-tag">· ${esc(member.tag)}</span>${member.host ? ' <span class="chip">Host</span>' : ''}
@@ -19435,6 +19690,7 @@
         <p>${role}${!room.isHost && !roomRt.following ? ` <button class="btn primary small" data-social="room-follow">${t('soc.roomSync')}</button>` : ''}</p>
         ${now}
         ${previewHint}
+        ${localHint}
         <label class="social-room-auto"><input type="checkbox" id="social-room-noauto" ${roomLocal.noAuto ? 'checked' : ''} /> ${t('soc.roomNoAuto')}</label>
         <label class="social-room-auto"><input type="checkbox" id="social-room-preview" ${roomLocal.previewOnly ? 'checked' : ''} /> ${t('soc.roomPreviewOnly')}</label>
         ${code ? `<p class="small">${t('soc.roomCode', { code: esc(code) })} · <a href="${esc(SOC.friendLink(code))}" target="_blank" rel="noreferrer">Link</a> <button class="btn ghost small" data-social="room-copy">${t('soc.roomCopyInvite')}</button></p>` : ''}
@@ -28064,6 +28320,9 @@ ${updatePanel()}
         case 'later':
           laterSelection();
           return;
+        case 'local-playlist':
+          convertLocalToPlaylist(selectionEntries());
+          return;
         case 'clear':
           clearSelection();
           return;
@@ -29154,6 +29413,12 @@ ${updatePanel()}
         return;
       }
       if (event.target.closest('[data-local-action="shuffle"]')) playListShuffled('local');
+      if (event.target.closest('[data-local-action="to-playlist"]')) convertLocalToPlaylist(visibleLocal());
+      const folder = event.target.closest('[data-local-folder-playlist]');
+      if (folder) {
+        const dir = folder.dataset.localFolderPlaylist;
+        convertLocalToPlaylist(visibleLocal().filter((entry) => (entry.dir || '') === dir));
+      }
     });
 
     $('#view-settings').addEventListener('submit', (event) => {
@@ -32574,6 +32839,89 @@ ${updatePanel()}
         out.sharedTitles = sharedList ? sharedList.items.map((entry) => entry.title) : [];
         out.sharedSimilar = shared ? shared.similar : -1;
         dropPlaylists(shareName);
+        showView('home');
+      } catch (error) {
+        out.error = String((error && error.message) || error);
+      }
+      return out;
+    },
+    // 2.15: local files → playlist with stand-in lookups (no network, no files).
+    localPlaylistSmoke: async () => {
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const waitFor = async (test, tries = 80) => {
+        for (let i = 0; i < tries; i += 1) {
+          const value = test();
+          if (value) return value;
+          await wait(100);
+        }
+        return null;
+      };
+      const fake = (n, title, artist) => ({
+        id: `deezer:${9200000 + n}`,
+        source: 'deezer',
+        title,
+        artist,
+        preview: 'https://cdnt-preview.dzcdn.net/smoke-local.mp3',
+        duration: 210,
+      });
+      const name = 'Smoke Lokal';
+      const drop = () => {
+        state.collection.playlists = state.collection.playlists.filter((item) => !item.name.startsWith(name));
+        onCollectionChanged({ playlists: true });
+      };
+      const local = (title, artist) => localEntry({ path: `C:\\Smoke\\${name}\\${artist ? `${artist} - ` : ''}${title}.mp3`, dir: `C:\\Smoke\\${name}`, title, artist, url: '' });
+      const files = [
+        local('Daft Punk - One More Time', '01'), // "01 - Daft Punk - One More Time.mp3"
+        local('Kryptonite', ''), // no artist → found by the title only
+        local('Smoke Band', 'Swapped Song'), // "Title - Artist"
+        local('Track 07', ''), // unnamed → skipped
+        local('Nothing Here', 'Nobody'),
+      ];
+      const asked = [];
+      const match = async (batch) => ({
+        matches: batch.map((track) => {
+          asked.push(`${track.artist}|${track.title}`);
+          if (track.title === 'One More Time' && track.artist === 'Daft Punk') return fake(1, 'One More Time', 'Daft Punk');
+          if (track.title === 'Kryptonite') return fake(2, 'Kryptonite', '3 Doors Down');
+          if (track.title === 'Swapped Song' && track.artist === 'Smoke Band') return fake(3, 'Swapped Song', 'Smoke Band');
+          return null;
+        }),
+      });
+      const out = {};
+      try {
+        drop();
+        out.parsed = window.CMLocalMatch.prepare(files).tracks.map((track) => `${track.artist}|${track.title}`);
+        out.started = convertLocalToPlaylist(files, { smoke: { match, sources: { catalog: async () => [] } } });
+        out.rows = (await waitFor(() => document.querySelectorAll('#dialog-text [data-similar-index]').length)) || 0;
+        out.guessBadge = document.querySelectorAll('#dialog-text .similar-badge.guess').length;
+        out.guessCount = Number((document.querySelector('#dialog-text .similar-count.guess') || {}).dataset?.count || 0);
+        document.querySelector('#dialog-text [data-spotify-action="similar-create"]')?.click();
+        await waitFor(() => document.querySelector('#dialog-text .spotify-import-result'));
+        const playlist = state.collection.playlists.find((item) => item.name === name);
+        out.titles = playlist ? playlist.items.map((entry) => entry.title) : [];
+        out.refs = playlist ? playlist.items.map((entry) => (window.CMShare && window.CMShare.refOf(entry) ? 1 : 0)) : [];
+        out.asked = asked;
+        out.skippedNote = Boolean(
+          document.querySelector('#dialog-text .spotify-import-result')?.textContent.includes(t('localpl.skipped', { count: 1 }))
+        );
+        out.openButton = Boolean(document.querySelector('#dialog-text [data-spotify-action="open-playlist"]'));
+        out.missing = document.querySelectorAll('#dialog-text .similar-missing li').length;
+        document.querySelector('#dialog-text [data-spotify-action="open-playlist"]')?.click();
+        out.closed = $('#dialog').hidden;
+        out.opened = Boolean(playlist) && state.view === 'playlist';
+        // Local view: the header button is there (library swapped in memory only).
+        // An earlier smoke step may have left a mood filter on – show all.
+        const savedLibrary = state.library;
+        const savedMood = localMood;
+        localMood = 'all';
+        state.library = { tracks: [], entries: files.slice(), folder: null };
+        showView('local');
+        out.viewButton = Boolean(document.querySelector('#view-local [data-local-action="to-playlist"]'));
+        out.folderLink = document.querySelectorAll('#view-local [data-local-folder-playlist]').length;
+        state.library = savedLibrary;
+        localMood = savedMood;
+        renderLocal();
+        drop();
         showView('home');
       } catch (error) {
         out.error = String((error && error.message) || error);

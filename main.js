@@ -5051,6 +5051,26 @@ function createMainWindow() {
           console.error('SMOKE_IMPORT_SIMILAR_FAIL:', cleanText(error && error.message, 200));
         }
 
+        // 2.15: local files → CleanMusic playlist (core/localmatch.js) with
+        // stand-in lookups: "01 - Artist - Title", title-only hit to check,
+        // swapped "Title - Artist", unnamed file skipped, shareable refs.
+        try {
+          const localPl = await mainWindow.webContents.executeJavaScript('window.CleanMusic.localPlaylistSmoke()');
+          const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+          const localOk = Boolean(localPl) && !localPl.error && localPl.started === true &&
+            same(localPl.parsed, ['Daft Punk|One More Time', '|Kryptonite', 'Swapped Song|Smoke Band', 'Nobody|Nothing Here']) &&
+            localPl.rows === 1 && localPl.guessBadge === 1 && localPl.guessCount === 1 &&
+            same(localPl.titles, ['One More Time', 'Kryptonite', 'Swapped Song']) &&
+            same(localPl.refs, [1, 1, 1]) &&
+            Array.isArray(localPl.asked) && localPl.asked.includes('Smoke Band|Swapped Song') &&
+            localPl.skippedNote === true && localPl.openButton === true && localPl.missing === 1 &&
+            localPl.closed === true && localPl.opened === true && localPl.viewButton === true;
+          if (!localOk) console.error('SMOKE_LOCAL_PLAYLIST_FAIL:', JSON.stringify(localPl));
+          else console.log('SMOKE_LOCAL_PLAYLIST:', JSON.stringify(localPl));
+        } catch (error) {
+          console.error('SMOKE_LOCAL_PLAYLIST_FAIL:', cleanText(error && error.message, 200));
+        }
+
         // Albums & soundtracks in the search (core/albums.js): cards, order
         // (albums first for "OST"), track list view, play/queue/save and
         // "Titelliste suchen" for a 3-hour plugin hit. The real catalogues are

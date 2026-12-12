@@ -155,6 +155,7 @@ const mustExist = [
   'core/group.js',
   'core/share.js',
   'core/similar.js',
+  'core/localmatch.js',
   'core/match.js',
   'core/albums.js',
   'core/freeaudio.js',

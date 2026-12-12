@@ -295,6 +295,27 @@ Berechtigungsbegründungen und Prüfliste stehen in `STORE.md`, Details in der
 geraten aus Ordner- und Dateinamen, pro Ordner selbst festlegbar) und sortiert auf
 Wunsch **nach Ordner**.
 
+### Lokale Musik als Playlist (teilen & gemeinsam hören)
+
+Lokale Dateien kann niemand sonst abspielen – weder im Raum („Gemeinsam hören“)
+noch über einen Playlist-Link. **In Playlist umwandeln** (oben in *Lokale Musik*,
+als **Als Playlist** an jedem Ordner und in der Leiste der Mehrfachauswahl) macht
+daraus eine normale CleanMusic-Playlist:
+
+- Artist und Titel kommen aus dem **Dateinamen** („01 - Daft Punk - One More
+  Time.mp3“ → Daft Punk · One More Time); Tracknummern, „(Official Video)“,
+  Seitennamen und angehängte Video-IDs fallen weg, Fassungen wie „(Live)“ oder
+  „(Remix)“ bleiben. Die **Länge** der Datei hilft, die richtige Fassung zu finden.
+- Vor dem Suchen lässt sich in einer Liste abwählen, was nicht mit soll. Steht
+  im Dateinamen kein Artist, ist ein Treffer nur geraten – solche Titel tragen
+  „prüfen“ und lassen sich vor dem Anlegen abhaken. „Titel - Artist“ in falscher
+  Reihenfolge wird in einem zweiten Versuch vertauscht gesucht.
+- Die Playlist nutzt die **Katalog-Fassungen** (30-s-Vorschau, mit Quellen-Plugin
+  der volle Titel). Deine Dateien bleiben unverändert.
+- Danach **Gemeinsam hören starten**: ein neuer Raum (oder dein laufender) spielt
+  die Playlist. Spielst du im Raum eine lokale Datei, schlägt CleanMusic die
+  Umwandlung vor.
+
 ### Favoriten, Playlists & Vorschläge
 
 - **♥** an jedem Titel, jeder Vorschau, jedem Plugin-Treffer, jeder lokalen

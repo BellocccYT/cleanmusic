@@ -7843,6 +7843,27 @@ html.cover-vinyl .np-art::after {
 .similar-count.missing {
   color: var(--muted);
 }
+.similar-count.guess {
+  color: var(--warn);
+}
+.similar-badge.guess {
+  color: var(--warn);
+  background: rgba(var(--warn-rgb), 0.16);
+}
+.local-group-playlist {
+  margin-left: 12px;
+  font-size: 12px;
+}
+.social-room-local {
+  margin: 6px 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(var(--warn-rgb), 0.1);
+  color: var(--text);
+}
+.social-room-local .btn {
+  margin-left: 6px;
+}
 .similar-list {
   max-height: min(38vh, 340px);
 }
