@@ -922,12 +922,14 @@ Test in `test/playback.test.js`, Smoke `SMOKE_SHUFFLE` prüft `onceShown`, `inOr
 (`main.js`). Geprüft: `test:unit`, `npm run smoke` (keine `_FAIL`), `npm run smoke:mobile` (59 Prüfungen),
 `build:web`.
 
-Profilbilder (für 2.16.0; `package.json` bleibt 2.15.0): Zwölf eigene Profil-Illustrationen wie in einem
+Profilbilder (für 2.16.0; `package.json` bleibt 2.15.0): Neun animierte Mascot-Figuren im Sonic-Stil und drei animierte Musik-Grafiken wie in einem
 Streaming-Profil-Picker (**keine Fotos, kein Upload**). `renderer/core/avatars.js` (`window.CMAvatars`, vor
 app.js, Test `test/avatars.test.js` in `test:unit`): `LIST` (12 IDs + deutsche/englische Namen), `ID_RE`,
 `normalize` (nur bekannte IDs, klein), `has`, `src` (`assets/avatars/<id>.svg`), `label`, `list`, `initials`.
-Die Dateien `renderer/assets/avatars/{eclipse,prism,orbit,ripple,monolith,spectrum,horizon,vinyl,grid,aurora,topo,flare}.svg`
-sind von Hand gezeichnet (64×64, runder Ausschnitt), in `renderer/index.html` als Skript eingebunden und in
+Die Dateien `renderer/assets/avatars/{bolt,ember,pulse,nova,drake,byte,vixen,tide,spark,vinyl,cassette,wave}.svg`
+sind eigene SVG-Illustrationen (64×64, runder Ausschnitt) mit kleiner CSS-Animation (Nicken, Blinzeln,
+drehende Platte, tanzende Balken …); `prefers-reduced-motion` stoppt sie. Sie sind in
+`renderer/index.html` als Skript eingebunden und in
 `mobile/scripts/build-web.js` unter `mustExist`. Einstellung `avatar` in `SETTINGS_DEFAULTS` (Standard `''` =
 Initialen) und `BACKUP_SETTINGS` (Backup und Geräte-Abgleich nehmen es mit). `renderer/app.js`: neuer
 Einstellungs-Tab **Profil** (`SETTINGS_TABS` `profil`, `profilePanelHtml` mit 13 Kacheln – Initialen + 12
@@ -942,8 +944,8 @@ weg), `normalizeFriends` damit auch `me`/Freunde/Anfragen/Reaktionen. Server (De
 `accounts.avatar` (Migration `migrateAccounts`), `POST /v1/avatar` (`setAvatar`, Rate `avatar` 30/h),
 `lib/social-protocol.js` Endpunktliste, `hub.me`/`hub.person` mit `avatar`, Freunde/Anfragen/Einladungen/
 Reaktionen/Raum-Mitglieder liefern es; `social-main.js` (Fake-Server) kennt den Endpunkt. Smoke
-`SMOKE_SOCIAL_SERVER.avatar` prüft 13 Kacheln, Auswahl `eclipse`, Topbar-Bild, Server-Sicht des Freundes (`eclipse`)
-und das Prisma-Bild des Freundes sowie das eigene Sonnenfinsternis-Bild im Freunde-Tab. Datenschutzseite
+`SMOKE_SOCIAL_SERVER.avatar` prüft 13 Kacheln, Auswahl `bolt`, Topbar-Bild, Server-Sicht des Freundes (`bolt`)
+und das Platten-Bild des Freundes sowie das eigene Bolt-Bild im Freunde-Tab. Datenschutzseite
 `site/privacy/social/` nennt das Bild (nur die Kennung, keine Fotos). Keine Änderung an Audio-Kette,
 Lautstärke, Downloads oder bestehenden Nutzerdaten; ohne Social wirkt das Bild nur lokal.
 

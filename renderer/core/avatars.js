@@ -10,18 +10,18 @@
  */
 (function () {
   const LIST = [
-    { id: 'eclipse', label: 'Sonnenfinsternis', labelEn: 'Eclipse' },
-    { id: 'prism', label: 'Prisma', labelEn: 'Prism' },
-    { id: 'orbit', label: 'Orbit', labelEn: 'Orbit' },
-    { id: 'ripple', label: 'Welle', labelEn: 'Ripple' },
-    { id: 'monolith', label: 'Monolith', labelEn: 'Monolith' },
-    { id: 'spectrum', label: 'Spektrum', labelEn: 'Spectrum' },
-    { id: 'horizon', label: 'Horizont', labelEn: 'Horizon' },
+    { id: 'bolt', label: 'Bolt', labelEn: 'Bolt' },
+    { id: 'ember', label: 'Ember', labelEn: 'Ember' },
+    { id: 'pulse', label: 'Pulse', labelEn: 'Pulse' },
+    { id: 'nova', label: 'Nova', labelEn: 'Nova' },
+    { id: 'drake', label: 'Drake', labelEn: 'Drake' },
+    { id: 'byte', label: 'Byte', labelEn: 'Byte' },
+    { id: 'vixen', label: 'Vixen', labelEn: 'Vixen' },
+    { id: 'tide', label: 'Tide', labelEn: 'Tide' },
+    { id: 'spark', label: 'Spark', labelEn: 'Spark' },
     { id: 'vinyl', label: 'Platte', labelEn: 'Vinyl' },
-    { id: 'grid', label: 'Raster', labelEn: 'Grid' },
-    { id: 'aurora', label: 'Aurora', labelEn: 'Aurora' },
-    { id: 'topo', label: 'Topografie', labelEn: 'Topography' },
-    { id: 'flare', label: 'Licht', labelEn: 'Flare' },
+    { id: 'cassette', label: 'Kassette', labelEn: 'Cassette' },
+    { id: 'wave', label: 'Welle', labelEn: 'Wave' },
   ];
 
   const ID_RE = /^[a-z0-9-]{1,24}$/;

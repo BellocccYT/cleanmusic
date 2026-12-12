@@ -37,15 +37,15 @@ check('twelve pictures, unique ids, every file exists', () => {
 });
 
 check('normalize: only the preset ids, trimmed and lower case', () => {
-  assert.equal(A.normalize('eclipse'), 'eclipse');
-  assert.equal(A.normalize(' ECLIPSE '), 'eclipse');
+  assert.equal(A.normalize('bolt'), 'bolt');
+  assert.equal(A.normalize(' BOLT '), 'bolt');
   assert.equal(A.normalize('vinyl'), 'vinyl');
   assert.equal(A.normalize('fox'), '');
   assert.equal(A.normalize('../../etc/passwd'), '');
   assert.equal(A.normalize('<script>'), '');
   assert.equal(A.normalize(''), '');
   assert.equal(A.normalize(null), '');
-  assert.equal(A.has('flare'), true);
+  assert.equal(A.has('spark'), true);
   assert.equal(A.has('nope'), false);
 });
 
@@ -53,12 +53,12 @@ check('src and labels stay inside assets/avatars', () => {
   assert.equal(A.src('vinyl'), 'assets/avatars/vinyl.svg');
   assert.equal(A.src('nope'), '');
   assert.equal(A.src(null), '');
-  assert.equal(A.label('spectrum', 'de'), 'Spektrum');
-  assert.equal(A.label('spectrum', 'en'), 'Spectrum');
+  assert.equal(A.label('vinyl', 'de'), 'Platte');
+  assert.equal(A.label('vinyl', 'en'), 'Vinyl');
   assert.equal(A.label('nope', 'en'), '');
   const list = A.list('en');
   assert.equal(list.length, 12);
-  assert.equal(list[0].label, 'Eclipse');
+  assert.equal(list[0].label, 'Bolt');
   assert.ok(list.every((item) => item.src.startsWith('assets/avatars/')));
 });
 

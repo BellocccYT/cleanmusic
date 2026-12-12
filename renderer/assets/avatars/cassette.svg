@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#24363f"/><stop offset="1" stop-color="#081014"/></linearGradient><clipPath id="c"><circle cx="32" cy="32" r="32"/></clipPath></defs><style>
+  @keyframes blink { 0%,91%,100% { transform: scaleY(1) } 94%,96% { transform: scaleY(.08) } }
+  @keyframes bob { 0%,100% { transform: translateY(0) } 50% { transform: translateY(-1.3px) } }
+  @keyframes sway { 0%,100% { transform: rotate(-1.4deg) } 50% { transform: rotate(1.4deg) } }
+  @keyframes pulse { 0%,100% { opacity: .4 } 50% { opacity: 1 } }
+  @keyframes spin { to { transform: rotate(360deg) } }
+  @keyframes reels { to { transform: rotate(360deg) } }
+  @keyframes bounce { 0%,100% { transform: scaleY(1) } 50% { transform: scaleY(.55) } }
+  @keyframes press { 0%,100% { transform: translateY(0) } 50% { transform: translateY(1.4px) } }
+  .eyes { animation: blink 5.4s infinite; transform-box: fill-box; transform-origin: center; }
+  .bob { animation: bob 4.1s ease-in-out infinite; transform-box: fill-box; transform-origin: center bottom; }
+  .sway { animation: sway 4.6s ease-in-out infinite; transform-box: fill-box; transform-origin: center bottom; }
+  .pulse { animation: pulse 2.3s ease-in-out infinite; }
+  .spin { animation: spin 7s linear infinite; transform-box: fill-box; transform-origin: center; }
+  .reel { animation: reels 5s linear infinite; transform-box: fill-box; transform-origin: center; }
+  .reel.b { animation-duration: 4.2s; }
+  .bar { animation: bounce 1.1s ease-in-out infinite; transform-box: fill-box; transform-origin: center bottom; }
+  .b1 { animation-delay: -.1s } .b2 { animation-delay: -.35s } .b3 { animation-delay: -.6s }
+  .b4 { animation-delay: -.2s } .b5 { animation-delay: -.5s } .b6 { animation-delay: -.8s } .b7 { animation-delay: -.25s }
+  .key { animation: press 1.4s ease-in-out infinite; }
+  .k2 { animation-delay: -.2s } .k3 { animation-delay: -.45s } .k4 { animation-delay: -.7s } .k5 { animation-delay: -.95s }
+  @media (prefers-reduced-motion: reduce) {
+    .eyes, .bob, .sway, .pulse, .spin, .reel, .bar, .key { animation: none; }
+  }
+</style><g clip-path="url(#c)"><rect width="64" height="64" fill="url(#bg)"/><rect x="11" y="19" width="42" height="27" rx="4.5" fill="#f3ead9"/><rect x="15" y="23" width="34" height="12" rx="2" fill="#20323a"/><g class="reel"><circle cx="24" cy="29" r="4.2" fill="#f3ead9"/><circle cx="24" cy="29" r="1.5" fill="#20323a"/><rect x="23.2" y="24.8" width="1.6" height="4.2" rx=".8" fill="#20323a"/></g><g class="reel b"><circle cx="40" cy="29" r="4.2" fill="#f3ead9"/><circle cx="40" cy="29" r="1.5" fill="#20323a"/><rect x="39.2" y="24.8" width="1.6" height="4.2" rx=".8" fill="#20323a"/></g><rect x="15" y="38.5" width="34" height="4" rx="2" fill="#e8b47a"/><path d="M19 45h7M38 45h7" stroke="#20323a" stroke-width="1.6" stroke-linecap="round"/></g></svg>
