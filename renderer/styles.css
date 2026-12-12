@@ -2571,14 +2571,14 @@ html[data-player='float']:not([data-mobile]) #playerbar {
 }
 
 .np-art {
-  width: 44px;
-  height: 44px;
+  width: 56px;
+  height: 56px;
   flex: 0 0 auto;
-  border-radius: 10px;
+  border-radius: 12px;
   overflow: hidden;
   display: grid;
   place-items: center;
-  font-size: 18px;
+  font-size: 22px;
   color: rgba(var(--tint), 0.65);
   background: linear-gradient(145deg, var(--panel-3), var(--panel));
   box-shadow: inset 0 0 0 1px var(--border-soft);
@@ -2640,6 +2640,10 @@ html[data-player='float']:not([data-mobile]) #playerbar {
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--accent-2-text);
   background: rgba(var(--accent-2-rgb), 0.12);
   box-shadow: inset 0 0 0 1px rgba(var(--accent-2-rgb), 0.25);
@@ -11643,4 +11647,625 @@ html.app-idle *,
 html.app-idle *::before,
 html.app-idle *::after {
   animation-play-state: paused !important;
+}
+
+/* ------------------------------------------------------------------ *
+ * 2.16 – Action bars, "⋯" menus and track tables
+ * One round Play button per view, a few round icon buttons, the rest in a
+ * menu. Track lists are a table (number, title, album, length) whose rows
+ * share their columns through subgrid.
+ * ------------------------------------------------------------------ */
+
+.action-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  margin: calc(var(--space-1) * -1) 0 var(--space-4);
+}
+
+.action-bar-gap {
+  flex: 1 1 auto;
+}
+
+.round-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  color: var(--muted);
+  background: rgba(var(--tint), 0.05);
+  box-shadow: inset 0 0 0 1px var(--border);
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease),
+    transform var(--dur-fast) var(--ease), filter var(--dur-fast) var(--ease);
+}
+
+.round-btn .ic {
+  width: 18px;
+  height: 18px;
+}
+
+.round-btn:not(:disabled):hover {
+  color: var(--text);
+  background: rgba(var(--tint), 0.1);
+}
+
+.round-btn:not(:disabled):active {
+  transform: scale(0.95);
+}
+
+.round-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.round-btn.busy .ic {
+  animation: round-busy 1.1s ease-in-out infinite;
+}
+
+@keyframes round-busy {
+  50% { opacity: 0.3; }
+}
+
+.round-btn.primary {
+  width: 52px;
+  height: 52px;
+  color: var(--on-accent);
+  background: linear-gradient(135deg, var(--accent-2-fill), var(--accent-fill));
+  box-shadow: 0 8px 24px rgba(var(--accent-rgb), 0.3);
+}
+
+.round-btn.primary .ic {
+  width: 22px;
+  height: 22px;
+  margin-left: 2px;
+}
+
+.round-btn.primary:not(:disabled):hover {
+  color: var(--on-accent);
+  background: linear-gradient(135deg, var(--accent-2-fill), var(--accent-fill));
+  filter: brightness(1.08);
+  transform: scale(1.04);
+}
+
+.more-menu {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.more-menu > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.more-menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.more-menu[open] > summary.round-btn {
+  color: var(--text);
+  background: rgba(var(--tint), 0.12);
+}
+
+/* The menu hangs under its button (the details element positions it). */
+.more-menu > .more-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 60;
+}
+
+.more-menu > .more-pop.up {
+  top: auto;
+  bottom: calc(100% + 8px);
+  transform-origin: bottom left;
+}
+
+.more-menu > .more-pop.left,
+.sort-menu > .more-pop {
+  left: auto;
+  right: 0;
+  transform-origin: top right;
+}
+
+.more-menu > .more-pop.up.left {
+  transform-origin: bottom right;
+}
+
+.service-menu-item.active {
+  color: var(--accent-text);
+}
+
+.service-menu-item .menu-count .ic {
+  width: 14px;
+  height: 14px;
+}
+
+.service-menu-item:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.sort-menu > summary .ic {
+  width: 14px;
+  height: 14px;
+}
+
+.sort-menu > summary .ic:last-child {
+  width: 12px;
+  height: 12px;
+  opacity: 0.7;
+}
+
+.action-search {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: 0 1 240px;
+  min-width: 0;
+  height: var(--control-h-sm);
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  color: var(--subtle);
+  background: var(--bg-2);
+  box-shadow: inset 0 0 0 1px var(--border);
+  cursor: text;
+}
+
+.action-search:focus-within {
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.7), 0 0 0 3px rgba(var(--accent-rgb), 0.15);
+}
+
+.action-search .ic {
+  width: 14px;
+  height: 14px;
+}
+
+.action-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  font-size: var(--fs-sm);
+  color: var(--text);
+  background: transparent;
+}
+
+.playlist-head {
+  align-items: flex-end;
+}
+
+/* Track tables ------------------------------------------------------- */
+
+.song-list.table {
+  display: grid;
+  grid-template-columns: 30px 40px minmax(0, 1.6fr) minmax(0, 1fr) auto auto auto;
+  column-gap: 12px;
+  row-gap: 1px;
+  padding: 4px 6px 6px;
+}
+
+.song-list.table:has(> .song-row.has-handle) {
+  grid-template-columns: 14px 30px 40px minmax(0, 1.6fr) minmax(0, 1fr) auto auto auto;
+}
+
+.song-list.table > .song-row,
+.song-list.table > .track-head {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: subgrid;
+  column-gap: inherit;
+  padding: 5px 10px 5px 6px;
+}
+
+.song-list.table > .song-row.has-handle,
+.song-list.table > .track-head.has-handle {
+  padding-left: 4px;
+}
+
+.song-list.table > :not(.song-row):not(.track-head) {
+  grid-column: 1 / -1;
+}
+
+.track-head {
+  align-items: center;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--border-soft);
+  font-size: var(--fs-3xs);
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--subtle);
+}
+
+.track-head .th-num {
+  text-align: center;
+}
+
+.track-head .th-time {
+  display: inline-grid;
+  justify-self: end;
+}
+
+.track-head .th-time .ic {
+  width: 13px;
+  height: 13px;
+}
+
+.song-list.table .song-art {
+  width: 40px;
+  height: 40px;
+  border-radius: 6px;
+}
+
+.song-num {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--subtle);
+}
+
+.song-num-play {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--text);
+  opacity: 0;
+}
+
+.song-num-play svg {
+  width: 13px;
+  height: 13px;
+  fill: currentColor;
+}
+
+.song-row:hover .song-num-n,
+.song-row:focus-within .song-num-n {
+  opacity: 0;
+}
+
+.song-row:hover .song-num-play,
+.song-row:focus-within .song-num-play {
+  opacity: 1;
+}
+
+.song-row.playing .song-num-n {
+  color: var(--accent-text);
+  font-weight: var(--fw-bold);
+}
+
+.song-album {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--fs-xs);
+  color: var(--subtle);
+}
+
+.song-length {
+  justify-self: end;
+  min-width: 34px;
+  text-align: right;
+}
+
+/* The length is a column of its own here – it stays when narrow rows drop badges. */
+.song-list.table .song-length .song-preview {
+  display: inline;
+  font-size: var(--fs-xs);
+}
+
+.song-list.table .history-day {
+  margin: 12px 6px 4px;
+}
+
+@media (max-width: 980px) {
+  .song-list.table {
+    grid-template-columns: 30px 40px minmax(0, 1fr) auto auto auto;
+  }
+
+  .song-list.table:has(> .song-row.has-handle) {
+    grid-template-columns: 14px 30px 40px minmax(0, 1fr) auto auto auto;
+  }
+
+  .song-list.table .song-album,
+  .song-list.table .th-album {
+    display: none;
+  }
+}
+
+/* Home hero (2.16): greeting, one big "continue" card, four shortcuts. */
+.hero {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 28px 30px 28px;
+}
+
+.hero-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.hero-top .hero-badge {
+  padding: 3px 9px;
+}
+
+.hero h1.home-greeting {
+  margin: 6px 0 6px;
+}
+
+.hero .home-greeting-sub {
+  margin-bottom: 18px;
+}
+
+.hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(210px, 1fr);
+  gap: var(--space-3);
+  align-items: stretch;
+}
+
+.continue-host {
+  min-width: 0;
+  display: flex;
+}
+
+.continue-card {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-4);
+  border-radius: var(--radius);
+  background: rgba(var(--tint), 0.05);
+  box-shadow: var(--hairline);
+}
+
+.continue-cover {
+  display: grid;
+  place-items: center;
+  width: 92px;
+  height: 92px;
+  border-radius: 12px;
+  overflow: hidden;
+  color: var(--subtle);
+  background: var(--panel-3);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+
+.continue-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.continue-cover .ic {
+  width: 30px;
+  height: 30px;
+}
+
+.continue-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.continue-kicker {
+  font-size: var(--fs-2xs);
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent-2-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.continue-body strong {
+  font-size: var(--fs-xl);
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.continue-body small {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.continue-progress {
+  height: 4px;
+  margin-top: 10px;
+  border-radius: 2px;
+  background: rgba(var(--tint), 0.1);
+  overflow: hidden;
+}
+
+.continue-progress i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent-2), var(--accent));
+}
+
+.hero-shortcuts {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.hero-shortcuts > .quick-action,
+.hero-shortcut-row > .quick-action {
+  justify-content: flex-start;
+  height: 38px;
+}
+
+.hero-shortcut-row {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.hero-shortcut-row > .quick-action {
+  flex: 1 1 auto;
+}
+
+.hero-shortcut-row .round-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+}
+
+.hero-shortcuts kbd {
+  margin-left: auto;
+}
+
+@media (max-width: 900px) {
+  .hero-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Sidebar (2.16): "＋ Neu" opens the four create actions, "Mehr" holds
+   Downloads, Rückblick and Erfolge, playlists show a small cover. */
+.nav-new-menu .nav-actions {
+  display: none;
+  margin: 2px 0 4px 14px;
+  padding: 0 0 0 6px;
+  border-top: 0;
+  border-left: 1px solid var(--border-soft);
+}
+
+.nav-new-menu.open .nav-actions {
+  display: flex;
+}
+
+.nav-new-menu {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.nav-new-toggle .nav-chevron.open,
+.more-label .nav-chevron.open {
+  transform: rotate(90deg);
+}
+
+.more-label {
+  margin-top: 10px;
+}
+
+.more-label #more-count {
+  margin-left: 6px;
+  color: var(--accent-2-text);
+}
+
+.more-label.open #more-count {
+  display: none;
+}
+
+.nav-ic.nav-cover {
+  width: 20px;
+  height: 20px;
+  margin: -2px;
+  border-radius: 4px;
+  overflow: hidden;
+  opacity: 1;
+}
+
+.nav-ic.nav-cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* Player bar menu (2.16): tempo, background sounds and the sleep timer sit
+   behind one "..." button; a dot marks that one of them is active. */
+.player-more > summary {
+  width: 34px;
+  height: 34px;
+}
+
+.player-more > summary.active::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-2);
+  box-shadow: 0 0 0 2px rgba(var(--bg-rgb), 0.9);
+}
+
+.player-more > summary .ic {
+  width: 18px;
+  height: 18px;
+}
+
+.player-menu {
+  min-width: 252px;
+}
+
+.player-menu .service-menu-item {
+  padding: 8px;
+  font-size: var(--fs-sm);
+}
+
+/* `hidden` must win over the row's flex display (radio hides the tempo). */
+.player-menu [hidden] {
+  display: none !important;
+}
+
+.player-menu .menu-count {
+  margin-left: auto;
+  padding-left: 8px;
+  color: var(--subtle);
+}
+
+/* Narrow windows (2.16): the 56 px cover gives way a little so title and
+   preview badge stay readable next to the row of meta buttons. */
+@media (max-width: 1100px) {
+  .np {
+    gap: 9px;
+  }
+
+  .np-art {
+    width: 48px;
+    height: 48px;
+    border-radius: 10px;
+    font-size: 19px;
+  }
+
+  .np-actions {
+    gap: 0;
+  }
+
+  .np-actions .icon-btn {
+    width: 27px;
+    height: 27px;
+  }
 }

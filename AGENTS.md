@@ -883,3 +883,41 @@ prüft PoW 8 Bit, `cleanRecord`/`isNewer`), Brücke/Endpunktliste/Deep Link, Ein
 Gerät schiebt Favorit/Playlist/Einstellung/Grabstein, Zusammenführen, eigene Änderung zurück, falscher Code,
 Gerät entfernen (401), Panel in Einstellungen → System und Token im (Attrappen-)Keystore. `test/sync.test.js`
 jetzt 14 Prüfungen. Kein Deploy, Datenschutzseite bleibt Phase 5.
+
+Neuer Look, zweite Stufe (für 2.16.0; `package.json` bleibt 2.15.0, `WHATS_NEW` folgt mit der Version):
+Die Listen und die Startseite sind umgebaut, ohne IDs oder `data-*`-Aktionen zu ändern – Handler und Smokes
+bleiben unverändert. **Playlist/Favoriten:** `roundButton`/`moreMenuHtml`/`sortMenuHtml`/`wireMoreMenus` in
+`renderer/app.js` (Details-Menüs schließen bei Klick außerhalb, Escape und nach einer Auswahl); der Kopf zeigt
+einen großen runden Abspiel-Knopf, Shuffle und Erweitern (Smart: Aktualisieren), alles andere liegt im
+⋯-Menü (Teilen, Export, Umbenennen, Ordner, Duplizieren, Löschen), Sortierung als Aufklappmenü
+(`sortMenuHtml`), Suche als kleines Feld (`.action-search`). **Titelzeilen:** `songRow(..., { table: true })`
+mit `trackTableHead` (Nummer, Titel/Artist, Album, Dauer; `song-list.table` per CSS-Subgrid), die Nummer
+wird beim Überfahren zum Play-Knopf (`.song-num`), das Cover ist 40 px; die Quelle steht nur, wenn sie von
+der Mehrheit abweicht (`dominantSource`, `quietSource`). Gilt für Playlists, Favoriten, „Später hören“ und
+Verlauf; `mobile/src/mobile.css` fällt dort auf die alte Zeile zurück (Cover, Text, Favorit). **Startseite:**
+`homeContinueData`/`renderHomeContinue`/`continueFromHome` bauen eine große „Weiterhören“-Karte (läuft
+gerade mit Fortschritt und Play/Pause, sonst letzte Sitzung, zuletzt gehört oder Suche), daneben vier
+Schnellzugriffe, der Rest in einem ⋯-Menü (`moreMenuHtml`); die technischen Status-Chips (`#status-row`)
+liegen jetzt in Einstellungen → System (`updateStatusChips` beim Öffnen des Tabs), die animierte
+Equalizer-Grafik entfällt. **Seitenleiste:** „＋ Neu“ klappt die vier Erstellen-Knöpfe auf (`#nav-new-menu`,
+`setNavNewOpen`, die IDs `btn-new-folder`/`btn-new-playlist`/`btn-smart-playlist`/`btn-spotify-import`
+bleiben), „Mehr“ (persistiert als `navState.more`) enthält Downloads, Rückblick und Erfolge und öffnet sich
+beim Aufruf einer dieser Ansichten von selbst (`MORE_NAV_VIEWS`, `syncMoreNav`; ein Punkt `#more-count` zeigt
+einen offenen Erfolgs-Schlüssel), Playlists tragen ein kleines Cover (`navPlaylistCover`). **Player-Leiste:**
+`#player-more` (Details) bündelt Tempo (`#btn-rate` mit `.menu-count`), Hintergrund-Geräusche
+(`#btn-ambient`, Zustand „An“) und Schlaf-Timer (`#btn-sleep`, Restzeit); `syncPlayerMore` markiert den
+Knopf, wenn eins davon aktiv ist; Cover 56 px (unter 1100 px 48 px), Vorschau-Badge bleibt einzeilig
+(`.np-badge`). Screenshots: `docs/images/look/v216/` (Startseite, Seitenleiste, Playlist, Favoriten, Player-
+Menü; `tools/shoot-app.js` kennt `v216`, `CM_SHOOT_VIEWS`/`CM_SHOOT_THEMES`, eine `playermore`-Ansicht und
+schließt offene Menüs in `RESET`).
+**Shuffle-Korrektur:** Die Shuffle-Knöpfe der Listen (Favoriten, Playlists, Mixes, Alben, Artists, Lokal,
+Verlauf, Später hören) schalteten bisher den Player-Schalter dauerhaft ein, danach mischte auch „Abspielen“
+und jeder Zeilenklick. Jetzt mischt der Knopf nur die eine Liste: `playListShuffled` setzt
+`state.queue.shuffleOnce = true` (Queue-Feld, kein Persist), `CMPlayback.shuffleShown` zeigt den Player-Knopf
+an, solange der Schalter **oder** `shuffleOnce` an ist; `playList`/`playMix` legen eine neue Queue ohne das
+Feld an, der Player-Knopf löscht es und stellt die gespeicherte Reihenfolge wieder her (`restoreQueueTail`).
+`CMPlayback.upgrade` setzt bei Profilen ohne `shuffleRules` den Schalter einmalig auf aus (`SHUFFLE_RULES` 2,
+danach bleibt der Player-Schalter die Wahl des Nutzers); der Zustand wird beim Start einmal geschrieben.
+Test in `test/playback.test.js`, Smoke `SMOKE_SHUFFLE` prüft `onceShown`, `inOrder` und `offRestores`
+(`main.js`). Geprüft: `test:unit`, `npm run smoke` (keine `_FAIL`), `npm run smoke:mobile` (59 Prüfungen),
+`build:web`.

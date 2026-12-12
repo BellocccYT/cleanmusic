@@ -38,6 +38,24 @@
     });
   }
 
+  // 2.15: the Shuffle buttons of lists (favourites, playlists, mixes …) used to
+  // switch shuffle on for good, so later "Play" clicks mixed too although nobody
+  // chose that in the player. They mix only once now; profiles that picked up the
+  // switch that way start with it off – once, marked by `shuffleRules`.
+  const SHUFFLE_RULES = 2;
+
+  function upgrade(raw) {
+    const value = normalize(raw);
+    if (value.shuffleRules === SHUFFLE_RULES) return value;
+    return Object.assign(value, { shuffle: false, shuffleRules: SHUFFLE_RULES });
+  }
+
+  // The player shows shuffle as on while the switch is on or the running
+  // queue was mixed once by a Shuffle button.
+  function shuffleShown(playback, queue) {
+    return Boolean((playback && playback.shuffle) || (queue && queue.shuffleOnce));
+  }
+
   function repeatMode(value) {
     return REPEAT.includes(value) ? value : 'off';
   }
@@ -183,6 +201,9 @@
   window.CMPlayback = {
     REPEAT,
     normalize,
+    SHUFFLE_RULES,
+    upgrade,
+    shuffleShown,
     repeatMode,
     nextRepeat,
     repeatActive,

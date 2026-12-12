@@ -2411,10 +2411,29 @@ function createMainWindow() {
               const sequential = cm.queue().index === 1;
               btn.click();
               await wait(120);
-              return { titles: before.length, changed, noDuplicates, sequential, restoreOk };
+              // 2.15: a list's Shuffle button mixes once; the next "Play" is in order.
+              if (btn.classList.contains('active')) btn.click();
+              cm.playListShuffled('charts');
+              await wait(120);
+              const once = cm.queue();
+              const onceShown = btn.classList.contains('active') && once.shuffleOnce && !once.shuffleSwitch;
+              cm.playList('charts', 0);
+              await wait(120);
+              const after = cm.queue();
+              const inOrder = !btn.classList.contains('active') && !after.shuffleOnce &&
+                after.items.filter((item) => !item.queued).map((item) => item.id).join('|') === beforeContext.join('|');
+              cm.playListShuffled('charts');
+              await wait(120);
+              btn.click();
+              await wait(120);
+              const offRestores = !btn.classList.contains('active') && !cm.queue().shuffleSwitch;
+              return { titles: before.length, changed, noDuplicates, sequential, restoreOk, onceShown, inOrder, offRestores };
             })()
           `);
           console.log('SMOKE_SHUFFLE:', JSON.stringify(shuffleSmoke));
+          if (!shuffleSmoke.onceShown || !shuffleSmoke.inOrder || !shuffleSmoke.offRestores) {
+            console.error('SMOKE_SHUFFLE_ONCE_FAIL:', JSON.stringify(shuffleSmoke));
+          }
 
           // Playlist "Erweitern": the button exists and appends suggestions
           // that fit the artists already in the list.

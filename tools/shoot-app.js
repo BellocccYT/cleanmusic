@@ -7,9 +7,9 @@
  *   node_modules\.bin\electron.cmd tools\shoot-app.js before
  *   node_modules\.bin\electron.cmd tools\shoot-app.js after
  *
- * Writes docs/images/look/<set>/<theme>-<view>-<w>x<h>.jpg: ten views in three
- * themes at 1440 × 900 plus the default theme at 1024 × 700. The sound stays
- * muted. Charts, search and radio come from the network like in the app.
+ * Writes docs/images/look/<set>/<theme>-<view>-<w>x<h>.jpg: the main views in
+ * three themes at 1440 × 900 plus the default theme at 1024 × 700. The sound
+ * stays muted. Charts, search and radio come from the network like in the app.
  * Not part of the app build.
  */
 
@@ -18,8 +18,9 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
-const SET = process.argv.find((arg) => /^(before|after)$/.test(arg)) || 'after';
+const SET = process.argv.find((arg) => /^(before|after|v\d+)$/.test(arg)) || 'after';
 const ONLY = (process.env.CM_SHOOT_VIEWS || '').split(',').filter(Boolean);
+const ONLY_THEMES = (process.env.CM_SHOOT_THEMES || '').split(',').filter(Boolean);
 const OUT = path.join(ROOT, 'docs', 'images', 'look', SET);
 const PROFILE = path.join(app.getPath('temp'), 'cleanmusic-shoot-app');
 
@@ -33,7 +34,7 @@ const THEMES = [
   { id: 'nacht', sizes: [[1440, 900], [1024, 700]] },
   { id: 'tag', sizes: [[1440, 900]] },
   { id: 'synthwave', sizes: [[1440, 900]] },
-];
+].filter((theme) => !ONLY_THEMES.length || ONLY_THEMES.includes(theme.id));
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -134,6 +135,11 @@ const RESET = `(() => {
   try { C.closeFullscreen && C.closeFullscreen(); } catch {}
   try { C.toggleQueue && C.toggleQueue(false); } catch {}
   document.querySelectorAll('#dialog:not([hidden]) #dialog-cancel').forEach((b) => b.click());
+  document.querySelectorAll('details.more-menu[open]').forEach((menu) => { menu.open = false; });
+  const newMenu = document.querySelector('#nav-new-menu.open');
+  if (newMenu) { const toggle = newMenu.querySelector('#btn-nav-new'); if (toggle) toggle.click(); }
+  const moreToggle = document.querySelector('[data-nav-toggle="more"]');
+  if (moreToggle && moreToggle.getAttribute('aria-expanded') === 'true') moreToggle.click();
   ['#onboarding', '#update-notice', '#support-card', '#whatsnew', '#achievement-pop'].forEach((sel) => {
     const el = document.querySelector(sel); if (el) el.hidden = true;
   });
@@ -143,6 +149,8 @@ const RESET = `(() => {
 
 const VIEWS = [
   ['home', `window.CleanMusic.showView('home')`],
+  ['sidebar', `(window.CleanMusic.showView('home'), document.querySelector('#btn-nav-new').click(), document.querySelector('[data-nav-toggle="more"]').click())`],
+  ['playermore', `(window.CleanMusic.showView('home'), document.querySelector('#player-more > summary').click())`],
   ['search', `window.CleanMusic.search('Daft Punk')`, 2600],
   ['favorites', `window.CleanMusic.showView('favorites')`],
   ['playlist', `document.querySelector('#sidebar [data-playlist="shoot-pl-1"]').click()`],

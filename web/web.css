@@ -392,3 +392,9 @@ html[data-lyrics-photos='0'] label:has(#opt-ly-photo-blur),
 html[data-lyrics-photos='0'] label:has(#opt-ly-photo-kenburns) {
   display: none !important;
 }
+
+/* Startseite (2.16): Im Menü der Schnellzugriffe stünde hier nichts
+   Nutzbares – Vorlagen, Cutter, Ordner und MusicKit fehlen im Browser. */
+#view-home .hero-shortcut-row .more-menu {
+  display: none !important;
+}

@@ -1134,3 +1134,63 @@ html[data-mobile] .home-section-head:not(:has(> .home-section-actions, > .trend-
   align-self: center;
   flex: 0 0 auto;
 }
+
+/* Tabellen-Zeilen (2.16) auf dem Handy: wie bisher Cover, Text, Favorit –
+   Nummer, Album, Dauer und Spaltenkopf fallen weg. */
+html[data-mobile] .song-list.table {
+  display: flex;
+}
+
+html[data-mobile] .song-list.table > .song-row,
+html[data-mobile] .song-list.table > .song-row.has-handle {
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  padding: 8px;
+}
+
+html[data-mobile] .song-list.table .track-head,
+html[data-mobile] .song-list.table .song-num,
+html[data-mobile] .song-list.table .song-album,
+html[data-mobile] .song-list.table .song-length {
+  display: none;
+}
+
+html[data-mobile] .action-search {
+  flex: 1 1 100%;
+  height: 40px;
+}
+
+html[data-mobile] .action-bar-gap {
+  display: none;
+}
+
+/* Startseite (2.16): die „Weiterhören“-Karte bleibt, die Schnellzugriffe
+   übernimmt die Tab-Leiste. */
+html[data-mobile] #view-home .hero-shortcuts {
+  display: none !important;
+}
+
+html[data-mobile] #view-home .continue-card {
+  gap: 12px;
+  padding: 12px;
+}
+
+html[data-mobile] #view-home .continue-cover {
+  width: 64px;
+  height: 64px;
+}
+
+html[data-mobile] #view-home .continue-body strong {
+  font-size: 16px;
+}
+
+/* Seitenleiste (2.16): auf dem Handy bleiben die Erstellen-Kacheln sichtbar. */
+html[data-mobile] #btn-nav-new {
+  display: none !important;
+}
+
+html[data-mobile] #sidebar .nav-new-menu .nav-actions {
+  display: grid !important;
+  margin: 6px 0;
+  padding: 0;
+  border: 0;
+}

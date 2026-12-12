@@ -162,50 +162,62 @@
           </span>
           <span class="svc-name" data-i18n="nav.presets">Vorlagen</span>
         </button>
-        <div class="nav-actions">
-          <button class="nav-item nav-new" id="btn-new-folder" title="Playlists in einem Ordner bündeln" data-i18n-title="nav.newFolderTitle">
-            <span class="nav-ic">
-              <svg class="ic" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"></path></svg>
-            </span>
-            <span class="svc-name" data-i18n="nav.newFolder">Neuer Ordner</span>
-          </button>
-          <button class="nav-item nav-new" id="btn-new-playlist" data-drop="new" title="Neue Playlist (auch per Drag &amp; Drop)" data-i18n-title="nav.newPlaylistTitle">
+        <div class="nav-new-menu" id="nav-new-menu">
+          <button class="nav-item nav-new nav-new-toggle" id="btn-nav-new" data-drop="new" aria-expanded="false" title="Neu anlegen – Playlist, Smart-Playlist, Ordner oder übertragen (auch per Drag &amp; Drop)" data-i18n-title="nav.newTitle">
             <span class="nav-ic">
               <svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg>
             </span>
-            <span class="svc-name" data-i18n="nav.newPlaylist">Neue Playlist</span>
+            <span class="svc-name" data-i18n="nav.new">Neu</span>
+            <span class="nav-chevron">›</span>
           </button>
-          <button class="nav-item nav-new" id="btn-smart-playlist" title="Smart-Playlist aus Regeln erstellen" data-i18n-title="nav.smartPlaylistTitle">
-            <span class="nav-ic">
-              <svg class="ic" viewBox="0 0 24 24"><path d="M12 3l1.8 5.4L19 10l-5.2 1.6L12 17l-1.8-5.4L5 10l5.2-1.6L12 3Z"></path></svg>
-            </span>
-            <span class="svc-name" data-i18n="nav.smartPlaylist">Smart-Playlist</span>
-          </button>
-          <button class="nav-item nav-new" id="btn-spotify-import" title="Playlist übertragen" data-i18n-title="nav.importPlaylistTitle">
-            <span class="nav-ic"><span aria-hidden="true">↗</span></span>
-            <span class="svc-name" data-i18n="nav.importPlaylist">Playlist übertragen</span>
-          </button>
+          <div class="nav-actions">
+            <button class="nav-item nav-new" id="btn-new-folder" title="Playlists in einem Ordner bündeln" data-i18n-title="nav.newFolderTitle">
+              <span class="nav-ic">
+                <svg class="ic" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"></path></svg>
+              </span>
+              <span class="svc-name" data-i18n="nav.newFolder">Neuer Ordner</span>
+            </button>
+            <button class="nav-item nav-new" id="btn-new-playlist" data-drop="new" title="Neue Playlist (auch per Drag &amp; Drop)" data-i18n-title="nav.newPlaylistTitle">
+              <span class="nav-ic">
+                <svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14"></path><path d="M5 12h14"></path></svg>
+              </span>
+              <span class="svc-name" data-i18n="nav.newPlaylist">Neue Playlist</span>
+            </button>
+            <button class="nav-item nav-new" id="btn-smart-playlist" title="Smart-Playlist aus Regeln erstellen" data-i18n-title="nav.smartPlaylistTitle">
+              <span class="nav-ic">
+                <svg class="ic" viewBox="0 0 24 24"><path d="M12 3l1.8 5.4L19 10l-5.2 1.6L12 17l-1.8-5.4L5 10l5.2-1.6L12 3Z"></path></svg>
+              </span>
+              <span class="svc-name" data-i18n="nav.smartPlaylist">Smart-Playlist</span>
+            </button>
+            <button class="nav-item nav-new" id="btn-spotify-import" title="Playlist übertragen" data-i18n-title="nav.importPlaylistTitle">
+              <span class="nav-ic"><span aria-hidden="true">↗</span></span>
+              <span class="svc-name" data-i18n="nav.importPlaylist">Playlist übertragen</span>
+            </button>
+          </div>
         </div>
         <div id="playlist-nav" class="playlist-nav"></div>
-        <button class="nav-item" data-view="downloads">
-          <span class="nav-ic">
-            <svg class="ic" viewBox="0 0 24 24"><path d="M12 4v11"></path><path d="m7 10 5 5 5-5"></path><path d="M5 20h14"></path></svg>
-          </span>
-          <span class="svc-name" data-i18n="nav.downloads">Downloads</span>
-        </button>
-        <button class="nav-item" data-view="review">
-          <span class="nav-ic">
-            <svg class="ic" viewBox="0 0 24 24"><path d="M5 20V11"></path><path d="M12 20V5"></path><path d="M19 20v-7"></path></svg>
-          </span>
-          <span class="svc-name" data-i18n="nav.review">Dein Rückblick</span>
-        </button>
-        <button class="nav-item" data-view="achievements" id="nav-achievements" title="Optionale Erfolge" data-i18n-title="nav.achievementsTitle">
-          <span class="nav-ic">
-            <svg class="ic" viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0V4Z"></path><path d="M8 6H5v1a4 4 0 0 0 4 4"></path><path d="M16 6h3v1a4 4 0 0 1-4 4"></path><path d="M12 13v4"></path><path d="M8.5 21h7"></path><path d="M10 17h4l1 4H9l1-4Z"></path></svg>
-          </span>
-          <span class="svc-name" data-i18n="nav.achievements">Erfolge</span>
-          <span class="nav-count" id="achievements-count"></span>
-        </button>
+        <button class="nav-label nav-label-btn more-label" data-nav-toggle="more" aria-expanded="false"><span data-i18n="nav.moreLabel">Mehr</span> <span class="nav-label-hint" id="more-count"></span><span class="nav-chevron">›</span></button>
+        <div id="more-nav" class="nav-collapse" hidden>
+          <button class="nav-item" data-view="downloads">
+            <span class="nav-ic">
+              <svg class="ic" viewBox="0 0 24 24"><path d="M12 4v11"></path><path d="m7 10 5 5 5-5"></path><path d="M5 20h14"></path></svg>
+            </span>
+            <span class="svc-name" data-i18n="nav.downloads">Downloads</span>
+          </button>
+          <button class="nav-item" data-view="review">
+            <span class="nav-ic">
+              <svg class="ic" viewBox="0 0 24 24"><path d="M5 20V11"></path><path d="M12 20V5"></path><path d="M19 20v-7"></path></svg>
+            </span>
+            <span class="svc-name" data-i18n="nav.review">Dein Rückblick</span>
+          </button>
+          <button class="nav-item" data-view="achievements" id="nav-achievements" title="Optionale Erfolge" data-i18n-title="nav.achievementsTitle">
+            <span class="nav-ic">
+              <svg class="ic" viewBox="0 0 24 24"><path d="M8 4h8v5a4 4 0 0 1-8 0V4Z"></path><path d="M8 6H5v1a4 4 0 0 0 4 4"></path><path d="M16 6h3v1a4 4 0 0 1-4 4"></path><path d="M12 13v4"></path><path d="M8.5 21h7"></path><path d="M10 17h4l1 4H9l1-4Z"></path></svg>
+            </span>
+            <span class="svc-name" data-i18n="nav.achievements">Erfolge</span>
+            <span class="nav-count" id="achievements-count"></span>
+          </button>
+        </div>
       </div>
 
       <div class="nav-group grow">
@@ -345,13 +357,28 @@
         </button>
         <button class="icon-btn" id="btn-mini" title="Mini-Player öffnen" data-i18n-title="player.miniPlayer" aria-label="Mini-Player öffnen" data-i18n-aria-label="player.miniPlayer">▣</button>
         <button class="pod-speed" id="btn-pod-speed" title="Tempo der Folge" data-i18n-title="podcasts.speed" hidden>1×</button>
-        <button class="pod-speed rate-btn" id="btn-rate" title="Tempo" data-i18n-title="rate.titleShort">1×</button>
-        <button class="icon-btn" id="btn-ambient" title="Hintergrund-Geräusche" data-i18n-title="ambient.title">
-          <svg class="ic" viewBox="0 0 24 24"><path d="M3 11c2-4 4-4 6 0s4 4 6 0 4-4 6 0"></path><path d="M3 16.5c2-3 4-3 6 0s4 3 6 0 4-3 6 0"></path></svg>
-        </button>
-        <button class="icon-btn" id="btn-sleep" title="Schlaf-Timer" data-i18n-title="player.sleepTimer">
-          <svg class="ic" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"></path></svg>
-        </button>
+        <details class="more-menu player-more" id="player-more">
+          <summary class="icon-btn" title="Mehr" data-i18n-title="player.more" aria-label="Mehr" data-i18n-aria-label="player.more">
+            <svg class="ic" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.5"></circle><circle cx="12" cy="12" r="1.5"></circle><circle cx="18.5" cy="12" r="1.5"></circle></svg>
+          </summary>
+          <div class="more-pop service-menu up left player-menu" role="menu">
+            <button class="service-menu-item" id="btn-rate" title="Tempo" data-i18n-title="rate.titleShort">
+              <span class="menu-ic"><svg class="ic" viewBox="0 0 24 24"><path d="M5 17a9 9 0 0 1 14 0"></path><path d="M12 14l3.5-4"></path><circle cx="12" cy="14" r="1.5"></circle></svg></span>
+              <span class="menu-text" data-i18n="rate.titleShort">Tempo</span>
+              <span class="menu-count">1×</span>
+            </button>
+            <button class="service-menu-item" id="btn-ambient" title="Hintergrund-Geräusche" data-i18n-title="ambient.title">
+              <span class="menu-ic"><svg class="ic" viewBox="0 0 24 24"><path d="M3 11c2-4 4-4 6 0s4 4 6 0 4-4 6 0"></path><path d="M3 16.5c2-3 4-3 6 0s4 3 6 0 4-3 6 0"></path></svg></span>
+              <span class="menu-text" data-i18n="ambient.title">Hintergrund-Geräusche</span>
+              <span class="menu-count" id="ambient-state"></span>
+            </button>
+            <button class="service-menu-item" id="btn-sleep" title="Schlaf-Timer" data-i18n-title="player.sleepTimer">
+              <span class="menu-ic"><svg class="ic" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z"></path></svg></span>
+              <span class="menu-text" data-i18n="player.sleepTimer">Schlaf-Timer</span>
+              <span class="menu-count" id="sleep-state"></span>
+            </button>
+          </div>
+        </details>
         <button id="sleep-chip" class="sleep-chip" hidden></button>
         <button id="focus-chip" class="sleep-chip focus-chip" hidden></button>
         <button class="icon-btn" id="btn-fullscreen" title="Vollbild-Player (F)" data-i18n-title="player.fullscreen">

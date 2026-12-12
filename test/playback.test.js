@@ -37,6 +37,20 @@ check('normalize: known values only, unknown keys survive', () => {
   assert.equal(P.normalize({ shuffle: 0 }).shuffle, false);
 });
 
+check('2.15: shuffle switch reset once, one-time mixes show as shuffle', () => {
+  const old = P.upgrade({ shuffle: true, repeat: 'all' });
+  assert.equal(old.shuffle, false, 'switch picked up via list buttons is reset');
+  assert.equal(old.repeat, 'all', 'repeat stays');
+  assert.equal(old.shuffleRules, P.SHUFFLE_RULES);
+  const chosen = P.upgrade({ shuffle: true, shuffleRules: P.SHUFFLE_RULES });
+  assert.equal(chosen.shuffle, true, 'after the reset the switch is the user\'s');
+  assert.equal(P.upgrade(null).shuffle, false);
+  assert.equal(P.shuffleShown({ shuffle: false }, { shuffleOnce: true }), true);
+  assert.equal(P.shuffleShown({ shuffle: true }, {}), true);
+  assert.equal(P.shuffleShown({ shuffle: false }, { shuffleOnce: false }), false);
+  assert.equal(P.shuffleShown(null, null), false);
+});
+
 check('repeat cycles off → all → one → off', () => {
   assert.equal(P.nextRepeat('off'), 'all');
   assert.equal(P.nextRepeat('all'), 'one');

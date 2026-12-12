@@ -177,6 +177,12 @@
       '<svg class="ic" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"></path><path d="M14 3v5h5"></path><path d="M10 13.5v4l3.5-2z"></path></svg>',
     copy:
       '<svg class="ic" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>',
+    dots:
+      '<svg class="ic" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.4"></circle><circle cx="12" cy="12" r="1.4"></circle><circle cx="18.5" cy="12" r="1.4"></circle></svg>',
+    sort:
+      '<svg class="ic" viewBox="0 0 24 24"><path d="M7 4v16"></path><path d="m3.5 16.5 3.5 3.5 3.5-3.5"></path><path d="M13 6h8"></path><path d="M13 11h6"></path><path d="M13 16h4"></path></svg>',
+    chevron:
+      '<svg class="ic" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"></path></svg>',
     discord:
       '<svg class="ic" viewBox="0 0 24 24"><path d="M8 7.5c2.6-.9 5.4-.9 8 0"></path><path d="M7 16.5c3.2 1.2 6.8 1.2 10 0"></path><path d="M6.5 6.5 5 9c-1.2 2.8-1.6 5.6-1 8.5 1.5 1.2 3 1.9 4.5 2.2l1-2"></path><path d="m17.5 6.5 1.5 2.5c1.2 2.8 1.6 5.6 1 8.5-1.5 1.2-3 1.9-4.5 2.2l-1-2"></path><circle cx="9.5" cy="12.5" r="1"></circle><circle cx="14.5" cy="12.5" r="1"></circle></svg>',
   };
@@ -494,7 +500,7 @@
       .slice(0, 200),
     laterQuery: '',
     matches: readJSON(STORAGE.matches, {}) || {},
-    playback: CMPlayback.normalize(readJSON(STORAGE.playback, {})),
+    playback: CMPlayback.upgrade(readJSON(STORAGE.playback, {})),
     settings: CMState.normalizeSettings(readJSON(STORAGE.settings, {})),
     lyricsOffsets: CMLyrics.offsetMap(readJSON(STORAGE.lyricsOffset, {})),
     resume: window.CMResume ? window.CMResume.prune(readJSON(STORAGE.resume, [])) : [],
@@ -1946,19 +1952,21 @@
     playFromQueue(start);
   }
 
+  // A Shuffle button mixes this list once. The shuffle switch in the player
+  // stays as it is – the next "Play" or row click plays in order again.
   function playListShuffled(key) {
     const list = listEntries(key);
     if (!list.length) return;
-    if (!state.playback.shuffle) {
-      state.playback.shuffle = true;
-      writeJSON(STORAGE.playback, state.playback);
-      syncPlaybackButtons();
-    }
     const pending = state.queue.items.length ? pendingQueued() : [];
     const items = shuffled(list.slice());
     items.splice(1, 0, ...pending);
-    state.queue = queueSlice.replace(items, 0, key, { shuffleBase: list.slice() });
+    state.queue = queueSlice.replace(items, 0, key, { shuffleBase: list.slice(), shuffleOnce: true });
+    syncPlaybackButtons();
     playFromQueue(0);
+  }
+
+  function shuffleActive() {
+    return CMPlayback.shuffleShown(state.playback, state.queue);
   }
 
   /* ---------------------------------------------------------------- *
@@ -2037,34 +2045,136 @@
     return entry;
   }
 
+  /* ---------------------------------------------------------------- *
+   * Compact action bars and track tables (2.16)
+   *
+   * A view shows one round Play button, a few round icon buttons and puts
+   * everything else in a "⋯" menu. The menus are <details>, so their buttons
+   * stay in the DOM with the same data-* actions (handlers and smokes keep
+   * working); wireMoreMenus closes them on outside clicks, Escape and choice.
+   * ---------------------------------------------------------------- */
+
+  function roundButton({ attrs = '', icon, label, primary = false, disabled = false, className = '' }) {
+    return `<button class="round-btn${primary ? ' primary' : ''}${className ? ` ${className}` : ''}" ${attrs} title="${esc(
+      label
+    )}" aria-label="${esc(label)}"${disabled ? ' disabled' : ''}>${icon}</button>`;
+  }
+
+  // items: { attrs, icon, label, danger, title } or 'sep' (empty entries are skipped).
+  function moreMenuHtml(items, options = {}) {
+    const list = items.filter(Boolean);
+    while (list[0] === 'sep') list.shift();
+    while (list[list.length - 1] === 'sep') list.pop();
+    if (!list.length) return '';
+    const label = options.label || t('menu.more');
+    return `<details class="more-menu${options.className ? ` ${options.className}` : ''}">
+      <summary class="round-btn" title="${esc(label)}" aria-label="${esc(label)}">${options.icon || ICONS.dots}</summary>
+      <div class="more-pop service-menu${options.up ? ' up' : ''}${options.left ? ' left' : ''}" role="menu">${list
+        .map((item) =>
+          item === 'sep'
+            ? '<div class="menu-sep"></div>'
+            : `<button class="service-menu-item${item.danger ? ' danger' : ''}" role="menuitem" ${item.attrs || ''}${
+                item.title ? ` title="${esc(item.title)}"` : ''
+              }${item.disabled ? ' disabled' : ''}><span class="menu-ic">${item.icon || ''}</span><span class="menu-text">${esc(
+                item.label
+              )}</span></button>`
+        )
+        .join('')}</div>
+    </details>`;
+  }
+
+  // Sorting as one button with a menu instead of a row of chips.
+  function sortMenuHtml(options, current, attr) {
+    const active = options.find(([id]) => id === current) || options[0];
+    return `<details class="more-menu sort-menu">
+      <summary class="btn ghost small" title="${t('playlist.sortAria')}" aria-label="${t('playlist.sortAria')}">${ICONS.sort}<span>${t(
+        active[1]
+      )}</span>${ICONS.chevron}</summary>
+      <div class="more-pop service-menu" role="menu">${options
+        .map(
+          ([id, key]) => `<button class="service-menu-item${id === active[0] ? ' active' : ''}" role="menuitemradio" aria-checked="${
+            id === active[0]
+          }" ${attr}="${id}"><span class="menu-text">${t(key)}</span>${
+            id === active[0] ? `<span class="menu-count">${ICONS.check}</span>` : ''
+          }</button>`
+        )
+        .join('')}</div>
+    </details>`;
+  }
+
+  function closeMoreMenus(except) {
+    $$('details.more-menu[open]').forEach((menu) => {
+      if (menu !== except) menu.open = false;
+    });
+  }
+
+  function wireMoreMenus() {
+    document.addEventListener('click', (event) => {
+      const menu = event.target && event.target.closest ? event.target.closest('details.more-menu') : null;
+      if (!menu) {
+        closeMoreMenus();
+        return;
+      }
+      if (event.target.closest('summary')) {
+        closeMoreMenus(menu);
+        return;
+      }
+      // A choice was made: close after the view's own handler has run.
+      if (event.target.closest('.more-pop button')) setTimeout(() => (menu.open = false), 0);
+    });
+    document.addEventListener('click', (event) => {
+      const newMenu = $('#nav-new-menu');
+      if (newMenu && newMenu.classList.contains('open') && !newMenu.contains(event.target)) setNavNewOpen(false);
+    });
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      if (document.querySelector('details.more-menu[open]')) closeMoreMenus();
+      setNavNewOpen(false);
+    });
+  }
+
+  // The source most rows share – only titles from other sources show a badge.
+  function dominantSource(entries) {
+    const counts = new Map();
+    for (const entry of entries || []) {
+      const source = entry && (entry.source || entry.kind);
+      if (source) counts.set(source, (counts.get(source) || 0) + 1);
+    }
+    let best = '';
+    let most = 0;
+    counts.forEach((count, source) => {
+      if (count > most) {
+        best = source;
+        most = count;
+      }
+    });
+    return best;
+  }
+
+  function trackTableHead(options = {}) {
+    return `<div class="track-head${options.handle ? ' has-handle' : ''}" aria-hidden="true">
+      ${options.handle ? '<span></span>' : ''}<span class="th-num">#</span><span></span><span>${t('row.colTitle')}</span><span class="th-album">${t(
+      'row.colAlbum'
+    )}</span><span></span><span></span><span class="th-time">${ICONS.clock}</span>
+    </div>`;
+  }
+
   function songRow(entry, index, listKey, options = {}) {
     const playing = isPlayingId(entry.id);
     const selected = isSelected(listKey, entry.id);
+    const table = Boolean(options.table);
     const sub =
-      [entry.artist, entry.album].filter(Boolean).join(' · ') ||
+      (table ? entry.artist : [entry.artist, entry.album].filter(Boolean).join(' · ')) ||
       (entry.kind === 'local' ? entry.dir || t('row.localFile') : entry.meta || '');
     const searchable = entry.kind !== 'radio' && entry.kind !== 'stream';
-
-    return `
-      <div class="song-row ${playing ? 'playing' : ''} ${selected ? 'selected' : ''} ${options.handle ? 'has-handle' : ''}"
-        data-list="${esc(listKey)}" data-index="${index}" data-track-id="${esc(entry.id)}"
-        role="button" tabindex="0" draggable="true">
-        ${options.handle ? `<span class="drag-handle" title="${t('row.dragToSort')}">${ICONS.grip}</span>` : ''}
-        <div class="song-art">${songArt(entry)}</div>
-        <div class="song-info">
-          <div class="song-title">${esc(entry.title)}</div>
-          <div class="song-sub">${
-            entry.artist && !['local', 'radio', 'stream'].includes(entry.kind)
-              ? `<span class="artist-link" data-artist="${esc(entry.artist)}"${
-                  entry.source === 'deezer' && entry.artistId ? ` data-artist-deezer="${esc(entry.artistId)}"` : ''
-                } title="${t('row.openArtist')}">${esc(entry.artist)}</span>${entry.album ? ` · ${esc(entry.album)}` : ''}`
-              : esc(sub)
-          }</div>
-        </div>
-        <span class="song-badges">
-          <span class="song-source" data-source="${esc(entry.source || entry.kind)}">${esc(
-            entry.sourceLabel || ''
-          )}</span>
+    const source = entry.source || entry.kind;
+    // In tables the usual source stays quiet; only a different one is named.
+    const sourceBadge =
+      table && (!entry.sourceLabel || (options.quietSource && source === options.quietSource))
+        ? ''
+        : `<span class="song-source" data-source="${esc(source)}">${esc(entry.sourceLabel || '')}</span>`;
+    const badges = `<span class="song-badges">
+          ${sourceBadge}
           ${licenseBadge(entry)}
           ${aiBadge(entry)}
           ${
@@ -2074,9 +2184,36 @@
                 )}</button>`
               : ''
           }
-        </span>
-        ${bpmBadge(entry)}
-        ${lengthBadge(entry)}
+          ${table ? bpmBadge(entry) : ''}
+        </span>`;
+
+    return `
+      <div class="song-row ${playing ? 'playing' : ''} ${selected ? 'selected' : ''} ${options.handle ? 'has-handle' : ''}"
+        data-list="${esc(listKey)}" data-index="${index}" data-track-id="${esc(entry.id)}"
+        role="button" tabindex="0" draggable="true">
+        ${options.handle ? `<span class="drag-handle" title="${t('row.dragToSort')}">${ICONS.grip}</span>` : ''}
+        ${
+          table
+            ? `<button class="song-num" data-act="play" tabindex="-1" aria-label="${t('row.play')}"><span class="song-num-n">${
+                index + 1
+              }</span><span class="song-num-play">${PLAY_SVG}</span></button>`
+            : ''
+        }
+        <div class="song-art">${songArt(entry)}</div>
+        <div class="song-info">
+          <div class="song-title">${esc(entry.title)}</div>
+          <div class="song-sub">${
+            entry.artist && !['local', 'radio', 'stream'].includes(entry.kind)
+              ? `<span class="artist-link" data-artist="${esc(entry.artist)}"${
+                  entry.source === 'deezer' && entry.artistId ? ` data-artist-deezer="${esc(entry.artistId)}"` : ''
+                } title="${t('row.openArtist')}">${esc(entry.artist)}</span>${!table && entry.album ? ` · ${esc(entry.album)}` : ''}`
+              : esc(sub)
+          }</div>
+        </div>
+        ${table ? `<span class="song-album" title="${esc(entry.album || '')}">${esc(entry.album || '')}</span>` : ''}
+        ${badges}
+        ${table ? '' : bpmBadge(entry)}
+        ${table ? '' : lengthBadge(entry)}
         <div class="song-actions">
           ${downloadButton(entry)}
           ${listKey === 'creator' ? `<button class="btn ghost small project-add" data-act="project" title="${t('row.addToProjectTitle')}">${t('row.addToProject')}</button>` : ''}
@@ -2098,8 +2235,9 @@
               ? `<button class="icon-btn" data-act="remove" title="${t('row.removeFromPlaylist')}">${ICONS.close}</button>`
               : ''
           }
-          <button class="icon-btn song-play" data-act="play" title="${t('row.play')}">${PLAY_SVG}</button>
+          ${table ? '' : `<button class="icon-btn song-play" data-act="play" title="${t('row.play')}">${PLAY_SVG}</button>`}
         </div>
+        ${table ? `<span class="song-length">${lengthBadge(entry)}</span>` : ''}
       </div>`;
   }
 
@@ -3456,7 +3594,7 @@
   const NAV_STATE_KEY = STORAGE.nav;
   const savedNav = readJSON(NAV_STATE_KEY, {});
   let navState = Object.assign(
-    { services: false, creator: false, folders: {} },
+    { services: false, creator: false, more: false, folders: {} },
     savedNav && typeof savedNav === 'object' ? savedNav : {}
   );
   if (!navState.folders || typeof navState.folders !== 'object') navState.folders = {};
@@ -3465,6 +3603,7 @@
     writeJSON(NAV_STATE_KEY, {
       services: Boolean(navState.services),
       creator: Boolean(navState.creator),
+      more: Boolean(navState.more),
       folders: navState.folders,
     });
   }
@@ -3518,6 +3657,36 @@
     if (toggle) {
       toggle.setAttribute('aria-expanded', String(Boolean(navState.creator)));
       toggle.classList.toggle('open', Boolean(navState.creator));
+    }
+    syncMoreNav();
+  }
+
+  // "Mehr" in the sidebar (2.16): Downloads, Rückblick and Erfolge – opens by
+  // itself when one of them is shown.
+  const MORE_NAV_VIEWS = ['downloads', 'review', 'achievements'];
+
+  function syncMoreNav() {
+    const group = $('#more-nav');
+    const toggle = document.querySelector('[data-nav-toggle="more"]');
+    if (group) group.hidden = !navState.more;
+    if (toggle) {
+      toggle.setAttribute('aria-expanded', String(Boolean(navState.more)));
+      toggle.classList.toggle('open', Boolean(navState.more));
+      const chevron = toggle.querySelector('.nav-chevron');
+      if (chevron) chevron.classList.toggle('open', Boolean(navState.more));
+    }
+  }
+
+  // "＋ Neu" in the sidebar (2.16): the four create actions in one small menu.
+  function setNavNewOpen(open) {
+    const menu = $('#nav-new-menu');
+    if (!menu) return;
+    menu.classList.toggle('open', Boolean(open));
+    const toggle = $('#btn-nav-new');
+    if (toggle) {
+      toggle.setAttribute('aria-expanded', String(Boolean(open)));
+      const chevron = toggle.querySelector('.nav-chevron');
+      if (chevron) chevron.classList.toggle('open', Boolean(open));
     }
   }
 
@@ -3691,6 +3860,14 @@
     renderLibraryNav();
   }
 
+  // A small cover from the first title with artwork (2.16); smart lists and
+  // empty ones keep their symbol.
+  function navPlaylistCover(playlist) {
+    const art = playlist.smart ? '' : (playlist.items.find((entry) => entry && entry.artwork) || {}).artwork;
+    if (art) return `<span class="nav-ic nav-cover"><img src="${esc(art)}" alt="" loading="lazy" draggable="false" /></span>`;
+    return `<span class="nav-ic">${playlist.smart ? ICONS.spark : ICONS.list}</span>`;
+  }
+
   function renderLibraryNav() {
     const count = $('#fav-count');
     if (count) count.textContent = songFavorites().length || '';
@@ -3716,7 +3893,7 @@
         data-drop="playlist:${esc(playlist.id)}"
         title="${esc(playlist.name)}${playlist.smart ? t('nav.smartSuffix') : ''}"
       >
-        <span class="nav-ic">${playlist.smart ? ICONS.spark : ICONS.list}</span>
+        ${navPlaylistCover(playlist)}
         <span class="svc-name">${esc(playlist.name)}</span>
         <span class="nav-count">${playlist.items.length || ''}</span>
       </button>`;
@@ -4053,7 +4230,93 @@
     });
   }
 
+  /* Home: one big "continue" card instead of many equal buttons (2.16).
+   * Running title → play/pause; saved session → restore; history → play the
+   * last titles; nothing yet → search. */
+  const PAUSE_ICON =
+    '<svg class="ic fill" viewBox="0 0 24 24"><path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"></path></svg>';
+
+  function homeContinueData() {
+    const current = currentItem();
+    if (current) {
+      const shown = displayTrack(current);
+      return {
+        mode: 'now',
+        entry: current,
+        title: shown.title,
+        artist: shown.artist || current.album || '',
+        kicker: `${t(audio.paused ? 'home.continuePaused' : 'home.continueNow')} · ${whyOrigin(current)}`,
+        playing: !audio.paused,
+      };
+    }
+    const session = state.session;
+    const sessionEntry = session && session.items ? session.items[session.index] : null;
+    if (sessionEntry) {
+      return {
+        mode: 'session',
+        entry: sessionEntry,
+        title: sessionEntry.title,
+        artist: sessionEntry.artist || sessionEntry.album || '',
+        kicker: t('home.continueSession', { count: session.items.length }),
+      };
+    }
+    const last = listEntries('recent')[0];
+    if (last) {
+      return {
+        mode: 'recent',
+        entry: last,
+        title: last.title,
+        artist: last.artist || last.album || '',
+        kicker: t('home.continueRecent'),
+      };
+    }
+    return { mode: 'start', entry: null, title: t('home.continueStartTitle'), artist: t('home.continueStartText'), kicker: '' };
+  }
+
+  function renderHomeContinue() {
+    const host = $('#home-continue');
+    if (!host) return;
+    const data = homeContinueData();
+    const art = data.entry && data.entry.artwork ? `<img src="${esc(data.entry.artwork)}" alt="" loading="lazy" />` : ICONS.note;
+    const label = data.mode === 'now' && data.playing ? t('player.pause') : t('home.continue');
+    host.innerHTML = `
+      <div class="continue-card" data-mode="${data.mode}">
+        <button class="continue-cover" data-home-action="continue" tabindex="-1" aria-hidden="true">${
+          data.mode === 'start' ? ICONS.search : art
+        }</button>
+        <div class="continue-body">
+          ${data.kicker ? `<span class="continue-kicker">${esc(data.kicker)}</span>` : ''}
+          <strong>${esc(data.title)}</strong>
+          <small>${esc(data.artist)}</small>
+          ${data.mode === 'now' ? '<div class="continue-progress" id="home-continue-progress"><i></i></div>' : ''}
+        </div>
+        ${roundButton({
+          attrs: 'data-home-action="continue"',
+          icon: data.mode === 'start' ? ICONS.search : data.mode === 'now' && data.playing ? PAUSE_ICON : ICONS.play,
+          label: data.mode === 'start' ? t('home.searchSong') : label,
+          primary: true,
+        })}
+      </div>`;
+    updateHomeContinueProgress();
+  }
+
+  function updateHomeContinueProgress() {
+    const bar = document.querySelector('#home-continue-progress i');
+    if (!bar) return;
+    const dur = Number.isFinite(audio.duration) ? audio.duration : 0;
+    bar.style.width = dur ? `${Math.min(100, ((Number(audio.currentTime) || 0) / dur) * 100)}%` : '0%';
+  }
+
+  function continueFromHome() {
+    const data = homeContinueData();
+    if (data.mode === 'now') $('#btn-play').click();
+    else if (data.mode === 'session') restoreSession();
+    else if (data.mode === 'recent') playList('recent', 0);
+    else focusSearch();
+  }
+
   function renderHomeSession() {
+    renderHomeContinue();
     const section = $('#home-session-section');
     const host = $('#home-session');
     if (!section || !host) return;
@@ -4251,7 +4514,10 @@
   function laterRowsHtml() {
     const list = filteredLater();
     if (list.length) {
-      return `<div class="song-list">${list.map((entry, index) => songRow(entry, index, 'later')).join('')}</div>`;
+      const quietSource = dominantSource(state.later);
+      return `<div class="song-list table">${trackTableHead()}${list
+        .map((entry, index) => songRow(entry, index, 'later', { table: true, quietSource }))
+        .join('')}</div>`;
     }
     if (String(state.laterQuery || '').trim()) {
       return `<div class="empty compact">
@@ -4428,45 +4694,44 @@
       <div class="page home-page">
         <section class="hero">
           <div class="hero-copy">
-            <div class="eyebrow">The Music Launcher</div>
+            <div class="hero-top">
+              <div class="eyebrow">The Music Launcher</div>
+              <span class="hero-badge">${
+                full ? t('home.badgeFull', { name: esc(fullPlugin.name) }) : t('home.badgePreview')
+              }</span>
+            </div>
             <h1 class="home-greeting" id="home-greeting">${t(`home.greeting.${greetingKey()}`)}</h1>
             <p class="home-greeting-sub">${t('home.greetingSub')}</p>
-            <div class="quick-actions">
-              <button class="quick-action primary" data-home-action="search">
-                ${ICONS.search} ${t('home.searchSong')} <kbd>Strg K</kbd>
-              </button>
-              <button class="quick-action" data-home-action="favorites">
-                ${ICONS.heart} ${t('nav.favorites')}
-              </button>
-              <button class="quick-action" data-home-action="presets">
-                ${ICONS.spark} ${t('nav.presets')}
-              </button>
-              <button class="quick-action" data-home-action="mixes">
-                ${ICONS.star} ${t('nav.mixes')}
-              </button>
-              <button class="quick-action" data-home-action="creator">
-                ${ICONS.scissors} ${t('nav.creator')}
-              </button>
-              <button class="quick-action" data-home-action="add-folder">
-                ${ICONS.folder} ${t('home.addFolder')}
-              </button>
-              <button class="quick-action" data-home-action="radio">
-                ${ICONS.radio} ${t('nav.radio')}
-              </button>
-              <button class="quick-action" data-home-action="musickit">
-                ${ICONS.spark} MusicKit
-              </button>
+            <div class="hero-grid">
+              <div id="home-continue" class="continue-host"></div>
+              <div class="hero-shortcuts">
+                <button class="quick-action primary" data-home-action="search">
+                  ${ICONS.search} ${t('home.searchSong')} <kbd>Strg K</kbd>
+                </button>
+                <button class="quick-action" data-home-action="mixes">
+                  ${ICONS.star} ${t('home.dailyMix')}
+                </button>
+                <button class="quick-action" data-home-action="favorites">
+                  ${ICONS.heart} ${t('nav.favorites')}
+                </button>
+                <div class="hero-shortcut-row">
+                  <button class="quick-action" data-home-action="radio">
+                    ${ICONS.radio} ${t('nav.radio')}
+                  </button>
+                  ${moreMenuHtml(
+                    [
+                      { attrs: 'data-home-action="presets"', icon: ICONS.spark, label: t('nav.presets') },
+                      { attrs: 'data-home-action="creator"', icon: ICONS.scissors, label: t('nav.creator') },
+                      { attrs: 'data-home-action="add-folder"', icon: ICONS.folder, label: t('home.addFolder') },
+                      { attrs: 'data-home-action="musickit"', icon: ICONS.spark, label: 'MusicKit' },
+                    ],
+                    { left: true, label: t('home.moreShortcuts') }
+                  )}
+                </div>
+              </div>
             </div>
           </div>
-          <div class="hero-art" aria-hidden="true">
-            <div class="hero-eq">${'<span></span>'.repeat(14)}</div>
-            <span class="hero-badge">${
-              full ? t('home.badgeFull', { name: esc(fullPlugin.name) }) : t('home.badgePreview')
-            }</span>
-          </div>
         </section>
-
-        <div class="status-row" id="status-row"></div>
 
         <section class="home-section wr-home" id="home-wrapped" hidden></section>
 
@@ -5335,13 +5600,12 @@
     const mixed = shuffleOrder || state.playback.shuffle;
     const items = mixed ? shuffled(list.slice()) : list.slice();
 
-    if (shuffleOrder && !state.playback.shuffle) {
-      state.playback.shuffle = true;
-      writeJSON(STORAGE.playback, state.playback);
-      syncPlaybackButtons();
-    }
-
-    state.queue = queueSlice.replace(items, 0, `mix:${id}`, { shuffleBase: mixed ? list.slice() : null });
+    // Like the list Shuffle buttons: mixes once, the player switch stays.
+    state.queue = queueSlice.replace(items, 0, `mix:${id}`, {
+      shuffleBase: mixed ? list.slice() : null,
+      shuffleOnce: Boolean(shuffleOrder) && !state.playback.shuffle,
+    });
+    syncPlaybackButtons();
     playFromQueue(0);
     toast(`${def ? def.title : 'Mix'} · ${items.length} Titel`);
   }
@@ -5502,10 +5766,18 @@
   function favoritesRowsHtml() {
     const list = filteredFavorites();
     if (list.length) {
+      const quietSource = dominantSource(favBase());
       rowSources.favorites = (start, end) =>
-        list.slice(start, end).map((entry, offset) => songRow(entry, start + offset, 'favorites')).join('');
+        list
+          .slice(start, end)
+          .map((entry, offset) => songRow(entry, start + offset, 'favorites', { table: true, quietSource }))
+          .join('');
       const first = Math.min(list.length, ROW_STEP);
-      return `<div class="song-list">${rowSources.favorites(0, first)}${moreRowsHtml('favorites', first, list.length)}</div>`;
+      return `<div class="song-list table">${trackTableHead()}${rowSources.favorites(0, first)}${moreRowsHtml(
+        'favorites',
+        first,
+        list.length
+      )}</div>`;
     }
     if (String(state.favQuery || '').trim() || state.favSort !== 'custom') {
       return `<div class="empty compact">
@@ -5556,39 +5828,33 @@
             <h2>${t('nav.favorites')}</h2>
             <p>${songs.length ? t('fav.summary', { tracks: songs.length }) : t('fav.intro')}</p>
           </div>
-          <div class="page-actions">
-            <button class="btn ghost small" data-fav-action="spotify-import">${t('nav.importPlaylist')}</button>
-            ${
-              list.length
-                ? `<button class="btn ghost small" data-fav-action="add-all">${ICONS.plus} ${t('fav.toPlaylist')}</button>
-                   <button class="btn ghost small" data-fav-action="shuffle">${ICONS.shuffle} ${t('player.shuffle')}</button>
-                   ${
-                     exportAvailable()
-                       ? `<button class="btn ghost small" data-fav-action="export">${ICONS.download} ${t('export.button')}</button>`
-                       : ''
-                   }
-                   <button class="btn primary small" data-fav-action="play">${ICONS.play} ${t('row.play')}</button>`
-                : ''
-            }
-          </div>
+        </div>
+
+        <div class="action-bar">
+          ${
+            list.length
+              ? `${roundButton({ attrs: 'data-fav-action="play"', icon: ICONS.play, label: t('row.play'), primary: true })}
+                 ${roundButton({ attrs: 'data-fav-action="shuffle"', icon: ICONS.shuffle, label: t('player.shuffle') })}
+                 ${roundButton({ attrs: 'data-fav-action="add-all"', icon: ICONS.plus, label: t('fav.toPlaylist') })}`
+              : ''
+          }
+          ${moreMenuHtml([
+            list.length && exportAvailable() && { attrs: 'data-fav-action="export"', icon: ICONS.download, label: t('export.button') },
+            { attrs: 'data-fav-action="spotify-import"', icon: ICONS.list, label: t('nav.importPlaylist') },
+          ])}
+          ${
+            favBase().length > 1
+              ? `<span class="action-bar-gap"></span>
+                 <span class="muted small" id="fav-view-count">${esc(favCountText())}</span>
+                 <label class="action-search">${ICONS.search}<input id="fav-search" type="search" placeholder="${t(
+                   'fav.searchPlaceholder'
+                 )}" value="${esc(state.favQuery)}" spellcheck="false" aria-label="${t('fav.searchAria')}" /></label>
+                 ${sortMenuHtml(FAV_SORT_LABELS, state.favSort, 'data-fav-sort')}`
+              : ''
+          }
         </div>
 
         ${radioHint}
-
-        ${
-          favBase().length > 1
-            ? `<div class="playlist-tools fav-tools">
-                 <input id="fav-search" type="search" placeholder="${t('fav.searchPlaceholder')}" value="${esc(
-                   state.favQuery
-                 )}" spellcheck="false" aria-label="${t('fav.searchAria')}" />
-                 <span class="muted small" id="fav-view-count">${esc(favCountText())}</span>
-                 <div class="radio-tags" role="group" aria-label="${t('playlist.sortAria')}">${FAV_SORT_LABELS.map(
-                   ([id, key]) =>
-                     `<button class="radio-tag ${state.favSort === id ? 'active' : ''}" data-fav-sort="${id}">${t(key)}</button>`
-                 ).join('')}</div>
-               </div>`
-            : ''
-        }
 
         <div id="fav-rows">${favoritesRowsHtml()}</div>
 
@@ -5612,12 +5878,13 @@
   function historyRowsChunk(rows, start, end) {
     let lastDay = start > 0 && rows[start - 1] ? dayKeyOf(rows[start - 1].last) : '';
     let out = '';
+    const quietSource = dominantSource(rows.slice(0, 200).map((row) => row.entry));
     for (let index = start; index < end; index += 1) {
       const row = rows[index];
       const day = dayKeyOf(row.last);
       if (day !== lastDay) out += `<div class="history-day">${esc(historyDayLabel(row.last))}</div>`;
       lastDay = day;
-      out += songRow(row.entry, index, 'historyview');
+      out += songRow(row.entry, index, 'historyview', { table: true, quietSource });
     }
     return out;
   }
@@ -5627,7 +5894,7 @@
     if (rows.length) {
       rowSources.historyview = (start, end) => historyRowsChunk(rows, start, end);
       const first = Math.min(rows.length, ROW_STEP);
-      return `<div class="song-list history-list">${historyRowsChunk(rows, 0, first)}${moreRowsHtml(
+      return `<div class="song-list history-list table">${historyRowsChunk(rows, 0, first)}${moreRowsHtml(
         'historyview',
         first,
         rows.length
@@ -5815,8 +6082,10 @@
     const active = playlistViewOn(playlist);
     const rows = playlistViewRows(playlist);
     if (!rows.length) return `<p class="muted small playlist-nohit">${t('playlist.noMatch', { query: esc(state.playlistQuery.trim()) })}</p>`;
-    return `<div class="song-list playlist-list">${rows
-      .map((row, index) => songRow(row.entry, index, key, { handle: !smart && !active, removable: !smart }))
+    const handle = !smart && !active;
+    const quietSource = dominantSource(playlist.items);
+    return `<div class="song-list playlist-list table">${trackTableHead({ handle })}${rows
+      .map((row, index) => songRow(row.entry, index, key, { handle, removable: !smart, table: true, quietSource }))
       .join('')}</div>`;
   }
 
@@ -5873,52 +6142,50 @@
             }${smart ? ` · ${esc(smartUpdatedLabel(playlist.smart.updatedAt))}` : ''}</p>
             ${smart ? `<div class="smart-chips">${smartRuleChips(playlist.smart)}</div>` : ''}
           </div>
-          <div class="page-actions">
-            ${
-              smart
-                ? `<button class="btn ghost small" data-pl-action="smart-rules">${ICONS.edit} ${t('playlist.rules')}</button>
-                   <button class="btn ghost small" data-pl-action="smart-refresh">${ICONS.refresh} ${t('playlist.refresh')}</button>`
-                : ''
-            }
-            ${items.length ? `<button class="btn ghost small" data-pl-action="share" title="${t('playlist.shareTitle')}">${ICONS.copy} ${t('playlist.share')}</button>` : ''}
-            ${
-              items.length && exportAvailable()
-                ? `<button class="btn ghost small" data-pl-action="export">${ICONS.download} ${t('export.button')}</button>`
-                : ''
-            }
-            <button class="btn ghost small" data-pl-action="rename">${ICONS.edit} ${t('playlist.rename')}</button>
-            <button class="btn ghost small" data-pl-action="folder">${ICONS.folder} ${t('folder.button')}</button>
-            ${smart ? '' : `<button class="btn ghost small" data-pl-action="duplicate">${ICONS.copy} ${t('playlist.duplicate')}</button>`}
-            <button class="btn ghost small danger" data-pl-action="delete">${ICONS.trash} ${t('playlist.delete')}</button>
-            ${
-              items.length
-                ? `${
-                    smart
-                      ? ''
-                      : `<button class="btn ghost small" data-pl-action="extend" ${
-                          playlistExtendBusy.has(playlist.id) ? 'disabled' : ''
-                        }>${ICONS.plus} ${playlistExtendBusy.has(playlist.id) ? t('playlist.extending') : t('playlist.extend')}</button>`
-                  }
-                   <button class="btn ghost small" data-pl-action="shuffle">${ICONS.shuffle} ${t('player.shuffle')}</button>
-                   <button class="btn primary small" data-pl-action="play">${ICONS.play} ${t('row.play')}</button>`
-                : ''
-            }
-          </div>
         </div>
 
-        ${
-          items.length > 1
-            ? `<div class="playlist-tools">
-                 <input id="pl-filter" type="search" placeholder="${t('playlist.searchIn', {
-                   name: esc(playlist.name),
-                 })}" value="${esc(state.playlistQuery)}" spellcheck="false" aria-label="${t('playlist.searchAria')}" />
+        <div class="action-bar">
+          ${
+            items.length
+              ? `${roundButton({ attrs: 'data-pl-action="play"', icon: ICONS.play, label: t('row.play'), primary: true })}
+                 ${roundButton({ attrs: 'data-pl-action="shuffle"', icon: ICONS.shuffle, label: t('player.shuffle') })}`
+              : ''
+          }
+          ${
+            smart
+              ? roundButton({ attrs: 'data-pl-action="smart-refresh"', icon: ICONS.refresh, label: t('playlist.refresh') })
+              : items.length
+                ? roundButton({
+                    attrs: 'data-pl-action="extend"',
+                    icon: ICONS.plus,
+                    label: playlistExtendBusy.has(playlist.id) ? t('playlist.extending') : t('playlist.extendTitle'),
+                    disabled: playlistExtendBusy.has(playlist.id),
+                    className: playlistExtendBusy.has(playlist.id) ? 'busy' : '',
+                  })
+                : ''
+          }
+          ${moreMenuHtml([
+            smart && { attrs: 'data-pl-action="smart-rules"', icon: ICONS.edit, label: t('playlist.rules') },
+            items.length && { attrs: 'data-pl-action="share"', icon: ICONS.copy, label: t('playlist.share'), title: t('playlist.shareTitle') },
+            items.length && exportAvailable() && { attrs: 'data-pl-action="export"', icon: ICONS.download, label: t('export.button') },
+            'sep',
+            { attrs: 'data-pl-action="rename"', icon: ICONS.edit, label: t('playlist.rename') },
+            { attrs: 'data-pl-action="folder"', icon: ICONS.folder, label: t('folder.button') },
+            !smart && { attrs: 'data-pl-action="duplicate"', icon: ICONS.copy, label: t('playlist.duplicate') },
+            'sep',
+            { attrs: 'data-pl-action="delete"', icon: ICONS.trash, label: t('playlist.delete'), danger: true },
+          ])}
+          ${
+            items.length > 1
+              ? `<span class="action-bar-gap"></span>
                  <span class="muted small" id="pl-count">${esc(playlistCountText(playlist))}</span>
-                 <div class="radio-tags" role="group" aria-label="${t('playlist.sortAria')}">${PLAYLIST_SORT_LABELS.map(
-                   ([id, key]) => `<button class="radio-tag ${sortId === id ? 'active' : ''}" data-pl-sort="${id}">${t(key)}</button>`
-                 ).join('')}</div>
-               </div>`
-            : ''
-        }
+                 <label class="action-search">${ICONS.search}<input id="pl-filter" type="search" placeholder="${t('playlist.searchIn', {
+                   name: esc(playlist.name),
+                 })}" value="${esc(state.playlistQuery)}" spellcheck="false" aria-label="${t('playlist.searchAria')}" /></label>
+                 ${sortMenuHtml(PLAYLIST_SORT_LABELS, sortId, 'data-pl-sort')}`
+              : ''
+          }
+        </div>
 
         ${
           items.length
@@ -7416,16 +7683,36 @@
     updateRateUi(item);
   }
 
+  // The "⋯" menu of the player bar is one button; a small mark shows that
+  // tempo, background sounds or the sleep timer changed something.
+  function syncPlayerMore() {
+    const summary = document.querySelector('#player-more > summary');
+    if (!summary) return;
+    const item = currentItem();
+    const radio = item && (item.kind === 'radio' || item.kind === 'podcast');
+    const rateOn =
+      !radio && CMPlayback.rateFor(item, state.settings, { guest: roomGuestMode() }) !== 1;
+    const ambientOn =
+      Boolean(state.ambient && state.ambient.on) &&
+      Boolean(window.CMAmbient && window.CMAmbient.activeSounds(state.ambient).length);
+    const sleepOn = Boolean(sleepLabel());
+    summary.classList.toggle('active', Boolean(rateOn || ambientOn || sleepOn));
+  }
+
   function updateRateUi(item = currentItem()) {
     const radio = item && (item.kind === 'radio' || item.kind === 'podcast');
     const rate = radio ? 1 : CMPlayback.rateFor(item, state.settings, { guest: roomGuestMode() });
     const button = $('#btn-rate');
     if (button) {
+      const label = CMPlayback.rateLabel(rate);
+      const value = button.querySelector('.menu-count');
+      if (value) value.textContent = label;
+      else button.textContent = label;
       button.hidden = Boolean(radio);
-      button.textContent = CMPlayback.rateLabel(rate);
       button.classList.toggle('active', rate !== 1);
-      button.title = t('rate.title', { rate: CMPlayback.rateLabel(rate) });
+      button.title = t('rate.title', { rate: label });
     }
+    syncPlayerMore();
     const fsChip = $('#fs-rate');
     if (fsChip) {
       const show = Boolean(item) && !radio && rate !== 1;
@@ -10372,6 +10659,8 @@
   async function playFromQueue(index, options = {}) {
     const item = state.queue.items[index];
     if (!item) return;
+    // A new list ends a one-time mix – the shuffle button follows.
+    syncPlaybackButtons();
     cancelSleepFade();
     previewStop();
     if (state.session) {
@@ -10584,7 +10873,7 @@
     if (
       direction > 0 &&
       next === 0 &&
-      state.playback.shuffle &&
+      shuffleActive() &&
       state.playback.repeat === 'all' &&
       items.length > 1
     ) {
@@ -10681,6 +10970,7 @@
     badge.hidden = !text;
     updateNowPlayingActions();
     applyArtworkColors(item ? item.artwork : '');
+    renderHomeContinue();
     syncFullscreen();
     pushPresence();
     pushPlayerState();
@@ -10870,16 +11160,17 @@
     const repeatButton = $('#btn-repeat');
     const repeat = CMPlayback.repeatMode(state.playback.repeat);
 
-    shuffleButton.classList.toggle('active', Boolean(state.playback.shuffle));
-    shuffleButton.title = CMPlayback.shuffleTitle(state.playback.shuffle);
+    const shuffleOn = shuffleActive();
+    shuffleButton.classList.toggle('active', shuffleOn);
+    shuffleButton.title = CMPlayback.shuffleTitle(shuffleOn);
 
     repeatButton.classList.toggle('active', CMPlayback.repeatActive(repeat));
     repeatButton.classList.toggle('repeat-one', CMPlayback.repeatOne(repeat));
     const fsShuffle = $('#fs-shuffle');
     const fsRepeat = $('#fs-repeat');
     if (fsShuffle) {
-      fsShuffle.classList.toggle('active', Boolean(state.playback.shuffle));
-      fsShuffle.title = CMPlayback.shuffleTitle(state.playback.shuffle);
+      fsShuffle.classList.toggle('active', shuffleOn);
+      fsShuffle.title = CMPlayback.shuffleTitle(shuffleOn);
     }
     if (fsRepeat) {
       fsRepeat.classList.toggle('active', CMPlayback.repeatActive(repeat));
@@ -11194,8 +11485,10 @@
     });
 
     $('#btn-shuffle').addEventListener('click', () => {
-      const on = !state.playback.shuffle;
+      // Off also ends a one-time mix from a Shuffle button (order comes back).
+      const on = !shuffleActive();
       state.playback.shuffle = on;
+      state.queue.shuffleOnce = false;
       writeJSON(STORAGE.playback, state.playback);
       if (state.queue.items.length) {
         if (on) shuffleQueueTail(true);
@@ -11213,6 +11506,10 @@
       syncPlaybackButtons();
     });
 
+    // Keep the one-time shuffle reset of 2.15 (CMPlayback.upgrade) for good.
+    if ((readJSON(STORAGE.playback, {}) || {}).shuffleRules !== CMPlayback.SHUFFLE_RULES) {
+      writeJSON(STORAGE.playback, state.playback);
+    }
     syncPlaybackButtons();
 
     $('#btn-np-why').addEventListener('click', whyCurrent);
@@ -11331,6 +11628,7 @@
       $('#t-cur').textContent = fmtTime(audio.currentTime);
       if (state.showRemaining) updateDurationLabel(audio.duration);
       updateQueueNowProgress();
+      if (state.view === 'home') updateHomeContinueProgress();
       updateFsProgress();
     });
 
@@ -16275,6 +16573,9 @@
     const overview = CMAchievements.overview(state.achievements);
     badge.textContent = overview.available ? String(overview.available) : '';
     badge.classList.toggle('ready', overview.available > 0);
+    // Shown on the closed "Mehr" group, so a ready key is not hidden there.
+    const more = $('#more-count');
+    if (more) more.textContent = overview.available ? '•' : '';
     badge.title = t('ach.badgeTitle', {
       done: overview.done,
       total: overview.total,
@@ -21771,6 +22072,7 @@
   // The record turns only while music plays (the arm lifts on pause).
   function syncPlayingClass() {
     document.documentElement.classList.toggle('is-playing', Boolean(audio.getAttribute('src')) && !audio.paused);
+    if (state.view === 'home') renderHomeContinue();
   }
 
   function wireVinyl() {
@@ -21996,12 +22298,13 @@
   }
 
   function queueSnapshot() {
-    const { items, index, kind, shuffleBase } = state.queue;
+    const { items, index, kind, shuffleBase, shuffleOnce } = state.queue;
     return {
       items: items.slice(),
       index,
       kind,
       shuffleBase: Array.isArray(shuffleBase) ? shuffleBase.slice() : shuffleBase,
+      shuffleOnce: Boolean(shuffleOnce),
     };
   }
 
@@ -22009,7 +22312,9 @@
     if (!snapshot) return;
     state.queue = queueSlice.replace(snapshot.items, snapshot.index, snapshot.kind, {
       shuffleBase: snapshot.shuffleBase,
+      shuffleOnce: Boolean(snapshot.shuffleOnce),
     });
+    syncPlaybackButtons();
     planUpcoming();
     schedulePrefetch();
     renderQueuePanel();
@@ -22237,7 +22542,7 @@
                 : t('queue.end')
         }</p>`;
       }
-      if (state.playback.shuffle && !needle) {
+      if (shuffleActive() && !needle) {
         body += `<p class="queue-hint">${t('queue.shuffleHint')}</p>`;
       }
       if (state.settings.queueLock) {
@@ -22576,6 +22881,8 @@
     const label = sleepLabel();
     button.classList.toggle('active', Boolean(label));
     button.title = label ? t('sleep.titleWith', { label }) : t('sleep.title');
+    const sleepState = $('#sleep-state');
+    if (sleepState) sleepState.textContent = label;
     const chip = $('#sleep-chip');
     if (chip) {
       chip.hidden = !label;
@@ -22588,6 +22895,7 @@
         chip.title = t('sleep.titleWith', { label });
       }
     }
+    syncPlayerMore();
   }
 
   function openSleepMenu(anchor) {
@@ -23230,7 +23538,10 @@
       const on = Boolean(state.ambient.on) && window.CMAmbient && window.CMAmbient.activeSounds(state.ambient).length > 0;
       button.classList.toggle('active', on);
       button.title = on ? t('ambient.titleOn') : t('ambient.title');
+      const ambientState = $('#ambient-state');
+      if (ambientState) ambientState.textContent = on ? t('ambient.on') : '';
     }
+    syncPlayerMore();
   }
 
   function setAmbientOn(on) {
@@ -27709,7 +28020,10 @@
     refreshStartMenu();
     if (settingsTab === 'connections') refreshParty();
     if (settingsTab === 'connections') refreshListenbrainz();
-    if (settingsTab === 'system') refreshSync();
+    if (settingsTab === 'system') {
+      refreshSync();
+      updateStatusChips();
+    }
   }
 
   // Language lives in settings and takes effect on the next start; the button
@@ -28136,6 +28450,7 @@
 
         <div class="panel">
           <h3>${t('settings.system.title')}</h3>
+          <div class="status-row" id="status-row"></div>
           <dl class="facts">
             ${facts.map(([key, value]) => `<dt>${esc(key)}</dt><dd>${esc(value)}</dd>`).join('')}
           </dl>
@@ -28305,6 +28620,12 @@ ${updatePanel()}
     }
 
     if (name === 'home' || name === 'favorites') loadRecs(false);
+    if (name === 'home') renderHomeContinue();
+    if (MORE_NAV_VIEWS.includes(name) && !navState.more) {
+      navState.more = true;
+      saveNavState();
+      syncMoreNav();
+    }
     if (name === 'home') {
       renderHomeMixes();
       renderHomeSession();
@@ -29007,6 +29328,17 @@ ${updatePanel()}
     window.addEventListener('resize', hideMenus);
 
     $('#sidebar').addEventListener('click', (event) => {
+      if (event.target.closest('#btn-nav-new')) {
+        setNavNewOpen(!$('#nav-new-menu').classList.contains('open'));
+        return;
+      }
+      if (event.target.closest('#nav-new-menu .nav-actions')) setNavNewOpen(false);
+      if (event.target.closest('[data-nav-toggle="more"]')) {
+        navState.more = !navState.more;
+        saveNavState();
+        syncMoreNav();
+        return;
+      }
       if (event.target.closest('#btn-spotify-import')) {
         openPlaylistImportDialog();
         return;
@@ -29360,6 +29692,9 @@ ${updatePanel()}
       if (action) {
         switch (action.dataset.homeAction) {          case 'search':
             focusSearch();
+            return;
+          case 'continue':
+            continueFromHome();
             return;
           case 'add-folder':
             addFolder();
@@ -31219,6 +31554,7 @@ ${updatePanel()}
     wireNavLayout();
     wireUpdateNotice();
     wireCommandPalette();
+    wireMoreMenus();
     wireSelection();
     wirePlayer();
     wireQueuePanel();
@@ -31497,11 +31833,13 @@ ${updatePanel()}
       const out = {};
       const check = (entry) => {
         applyPodcastMode(entry);
+        const rateButton = $('#btn-rate');
+        const rateValue = rateButton ? rateButton.querySelector('.menu-count') : null;
         return {
           rate: Number((audio.playbackRate || 1).toFixed(2)),
           preservesPitch: audio.preservesPitch,
-          label: $('#btn-rate').textContent,
-          hidden: $('#btn-rate').hidden,
+          label: (rateValue || rateButton || {}).textContent,
+          hidden: rateButton ? rateButton.hidden : true,
         };
       };
       try {
@@ -33453,7 +33791,10 @@ ${updatePanel()}
       current: currentItem() ? currentItem().title : null,
       items: state.queue.items.map((entry) => ({ id: entry.id, title: entry.title, queued: Boolean(entry.queued), autoplay: Boolean(entry.autoplay), by: entry.requestedBy || '' })),
       autoplayPending: Boolean(autoplayTask),
+      shuffleOnce: Boolean(state.queue.shuffleOnce),
+      shuffleSwitch: Boolean(state.playback.shuffle),
     }),
+    playListShuffled: (key) => playListShuffled(key),
     enqueueAt: (key, index, mode) => enqueue(entryAt(key, index), mode),
     toggleQueue: (open) => toggleQueuePanel(open),
     next: () => stepQueue(1),
