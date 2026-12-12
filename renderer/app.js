@@ -10847,9 +10847,38 @@
     }, 450);
   }
 
+  // Where a single radio title would step to: its station list (favourites
+  // first, then the full radio list). Null when there is nothing to step to.
+  function radioStepTarget(current, direction) {
+    if (!current || current.kind !== 'radio' || !direction) return null;
+    const favorites = radioFavorites();
+    const inFavorites = favorites.some((entry) => entry.id === current.id);
+    const list = inFavorites ? favorites : state.radio.entries;
+    const at = list.findIndex((entry) => entry.id === current.id);
+    if (at < 0 || list.length < 2) return null;
+    return {
+      list,
+      at,
+      target: (at + direction + list.length) % list.length,
+      kind: inFavorites ? 'radiofav' : 'radio',
+    };
+  }
+
   function stepQueue(direction) {
     const items = state.queue.items;
     if (!items.length) return;
+
+    // A station started from the phone remote or a single radio card has no
+    // list behind it. Pull the station list it belongs to, so previous/next
+    // still switch stations instead of doing nothing.
+    if (items.length < 2 && direction) {
+      const step = radioStepTarget(currentItem(), direction);
+      if (step) {
+        state.queue = queueSlice.replace(step.list.slice(), step.at, step.kind, { shuffleBase: null });
+        playFromQueue(step.target);
+        return;
+      }
+    }
 
     if (direction > 0) noteSkip(currentItem());
 
@@ -33996,6 +34025,33 @@ ${updatePanel()}
     enqueueAt: (key, index, mode) => enqueue(entryAt(key, index), mode),
     toggleQueue: (open) => toggleQueuePanel(open),
     next: () => stepQueue(1),
+    // Smoke: a single radio title still steps through its station list.
+    radioStepTest: () => {
+      const favorites = radioFavorites();
+      const current =
+        state.radio.entries.find((entry) => !favorites.some((fav) => fav.id === entry.id)) ||
+        state.radio.entries[0] ||
+        null;
+      if (!current) return { skipped: true };
+      const saved = state.queue;
+      state.queue = queueSlice.replace([current], 0, 'queue', { shuffleBase: null });
+      const forward = radioStepTarget(current, 1);
+      const back = radioStepTarget(current, -1);
+      const out = {
+        ok: Boolean(
+          forward &&
+            back &&
+            forward.list[forward.target].id !== current.id &&
+            back.list[back.target].id !== current.id
+        ),
+        from: current.title,
+        to: forward ? forward.list[forward.target].title : '',
+        kind: forward ? forward.kind : '',
+        length: forward ? forward.list.length : 0,
+      };
+      state.queue = saved;
+      return out;
+    },
     taste: () => {
       const stats = tasteStats();
       return {

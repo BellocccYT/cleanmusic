@@ -1681,6 +1681,18 @@ function createMainWindow() {
           `);
           console.log('SMOKE_RADIO:', JSON.stringify(radioResult));
 
+          // A station started on its own (phone remote) still has previous/next:
+          // the single queue pulls its station list.
+          try {
+            const radioStep = await mainWindow.webContents.executeJavaScript('window.CleanMusic.radioStepTest()');
+            console.log('SMOKE_RADIO_STEP:', JSON.stringify(radioStep));
+            if (!radioStep.skipped && !radioStep.ok) {
+              console.error('SMOKE_RADIO_STEP_FAIL:', JSON.stringify(radioStep));
+            }
+          } catch (error) {
+            console.error('SMOKE_RADIO_STEP_FAIL:', error.message);
+          }
+
           try {
             console.log('SMOKE_RADIO_META:', JSON.stringify(await smokeRadioMeta()));
           } catch (error) {
