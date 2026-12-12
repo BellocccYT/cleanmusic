@@ -11765,6 +11765,16 @@
    * ---------------------------------------------------------------- */
 
   const WHATS_NEW = {
+    '2.16.0': [
+      'Neuer Look für deine Listen: Playlists und Favoriten haben oben einen großen Abspiel-Knopf, Shuffle und „＋“; Teilen, Exportieren, Umbenennen und Co. liegen im ⋯-Menü. Titel stehen jetzt in Spalten – Nummer, Titel, Album, Dauer –, beim Überfahren wird die Nummer zum Play-Knopf, und die Quelle steht nur noch dort, wo sie von den anderen abweicht. Das gilt auch für „Später hören“ und den Verlauf.',
+      'Startseite mit „Weiterhören“: Eine große Karte zeigt, was gerade läuft oder zuletzt lief, und startet es mit einem Klick; daneben vier Schnellzugriffe. Die technischen Status-Chips stehen jetzt unter Einstellungen → System.',
+      'Aufgeräumte Seitenleiste und Player-Leiste: „＋ Neu“ bündelt Playlist, Smart-Playlist, Ordner und Übertragen, „Mehr“ enthält Downloads, Rückblick und Erfolge, und Playlists zeigen ein kleines Cover. Im Player liegen Tempo, Hintergrund-Geräusche und Schlaf-Timer im ⋯-Menü, das Cover ist größer.',
+      'Shuffle repariert: Der Shuffle-Knopf in Favoriten, Playlists, Mixes, Alben und Artists mischt jetzt nur diese eine Liste. „Abspielen“ und ein Klick auf einen Titel spielen wieder in der richtigen Reihenfolge – vorher blieb der Zufallsmodus danach dauerhaft an. Wer ihn so unbemerkt eingeschaltet hatte, bekommt ihn einmal ausgeschaltet; der Shuffle-Schalter im Player bleibt deine Wahl.',
+      'Profilbilder: Unter Einstellungen → Profil (oder per Klick auf deinen Avatar oben) suchst du dir eins von zwölf animierten Bildern aus – neun Figuren plus Platte, Kassette und Welle. Deine Freunde sehen es auch. Fotos gibt es bewusst nicht, übertragen wird nur, welches Bild du gewählt hast.',
+      'Neuer Mini-Player: unscharfes Cover als Hintergrund, größeres Cover, neue Symbole und dünne Leisten für Position und Lautstärke – in allen Player-Skins.',
+      'Auto-Modus für die Handy-Fernbedienung: Der Knopf „Auto“ zeigt große Knöpfe für unterwegs und vier Kacheln für Suche, Radio, Favoriten und Warteschlange. Läuft in jedem Handy-Browser – es ist kein Android Auto.',
+      'Radio: Vor und Zurück wechseln jetzt auch dann den Sender, wenn du einen Sender einzeln gestartet hast (zum Beispiel über die Handy-Fernbedienung) – zuerst durch deine Sender, sonst durch alle.',
+    ],
     '2.15.0': [
       'Lokale Musik als Playlist: In „Lokale Musik“ macht „In Playlist umwandeln“ (auch je Ordner und für eine Auswahl) aus deinen Dateien eine normale CleanMusic-Playlist. CleanMusic liest Artist und Titel aus dem Dateinamen, nutzt die Länge der Datei und findet die passenden Katalog-Titel; was nur über den Titel gefunden wurde, kannst du vorher prüfen. Die Dateien bleiben unverändert.',
       'Danach direkt „Gemeinsam hören starten“: Die neue Playlist lässt sich teilen und im Raum abspielen – lokale Dateien konnten die anderen bisher nicht hören. Spielst du im Raum eine lokale Datei, schlägt CleanMusic die Umwandlung vor.',
@@ -12157,6 +12167,16 @@
   // part of the app (2.0.0). Older entries fall back to German – they describe
   // versions that only ever existed in German.
   const WHATS_NEW_EN = {
+    '2.16.0': [
+      'A new look for your lists: playlists and favorites get a big play button at the top, plus shuffle and “＋”; share, export, rename and the rest live in the ⋯ menu. Tracks now sit in columns – number, title, album, length – the number turns into a play button on hover, and the source only shows where it differs from the others. The same goes for “Listen later” and your history.',
+      'Home with “Continue listening”: a large card shows what is playing or played last and starts it with one click, next to four shortcuts. The technical status chips moved to Settings → System.',
+      'A tidier sidebar and player bar: “＋ New” bundles playlist, smart playlist, folder and transfer, “More” holds downloads, your review and achievements, and playlists show a small cover. In the player, speed, background sounds and the sleep timer moved into the ⋯ menu, and the cover is bigger.',
+      'Shuffle fixed: the shuffle button in favorites, playlists, mixes, albums and artists now mixes just that one list. “Play” and a click on a track play in order again – before, shuffle stayed on for good afterwards. If it got switched on that way without you noticing, it is turned off once; the shuffle switch in the player stays your choice.',
+      'Profile pictures: under Settings → Profile (or click your avatar at the top) pick one of twelve animated pictures – nine characters plus a record, a cassette and a wave. Your friends see it too. There are deliberately no photos; only the choice of picture is sent.',
+      'A new mini player: blurred cover as the background, a bigger cover, new icons and slim bars for position and volume – in every player skin.',
+      'Car mode for the phone remote: the “Car” button shows big controls for the road and four tiles for search, radio, favorites and the queue. It runs in any phone browser – it is not Android Auto.',
+      'Radio: next and previous now switch stations even when you started a single station (for example from the phone remote) – through your stations first, otherwise through all of them.',
+    ],
     '2.15.0': [
       'Local music as a playlist: in “Local music”, “Turn into playlist” (also per folder and for a selection) builds a normal CleanMusic playlist from your files. CleanMusic reads artist and title from the file name, uses the file length and finds the matching catalogue tracks; anything found by the title only can be checked first. Your files stay as they are.',
       'Then “Start listening together” right away: the new playlist can be shared and played in a room – the others could never hear local files before. If you play a local file in a room, CleanMusic suggests the conversion.',
