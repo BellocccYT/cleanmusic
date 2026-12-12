@@ -1,0 +1,22 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+# UpgradeBehavior "install": die App ersetzt sich beim Update selbst (siehe main.js).
+PackageIdentifier: Belloccc.CleanMusic
+PackageVersion: 2.14.1
+Platform:
+  - Windows.Desktop
+MinimumOSVersion: 10.0.17763.0
+InstallerType: nullsoft
+Scope: user
+InstallModes:
+  - silent
+  - silentWithProgress
+UpgradeBehavior: install
+Protocols:
+  - cleanmusic
+ReleaseDate: 2026-12-10
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/BellocccYT/cleanmusic/releases/download/v2.14.1/CleanMusic-2.14.1-setup.exe
+    InstallerSha256: 74F793D6DCDDF1CBFD46268204C1907F6264C37AD1320A4252839300A9B15882
+ManifestType: installer
+ManifestVersion: 1.28.0
