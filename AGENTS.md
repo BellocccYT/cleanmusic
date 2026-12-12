@@ -946,3 +946,24 @@ Reaktionen/Raum-Mitglieder liefern es; `social-main.js` (Fake-Server) kennt den 
 und das Prisma-Bild des Freundes sowie das eigene Sonnenfinsternis-Bild im Freunde-Tab. Datenschutzseite
 `site/privacy/social/` nennt das Bild (nur die Kennung, keine Fotos). Keine Änderung an Audio-Kette,
 Lautstärke, Downloads oder bestehenden Nutzerdaten; ohne Social wirkt das Bild nur lokal.
+
+Mini-Player & Auto-Modus der Handyfernbedienung (für 2.16.0, `package.json` bleibt 2.15.0): Der Mini-Player
+(`renderer/mini.html`/`mini.js`, weiterhin 380 × 196, alle IDs und `window.mini` unverändert) ist neu
+aufgebaut: unscharfes Cover als Hintergrund (`#bg-art`, gesetzt aus `track.artwork`, bei fehlendem Bild aus),
+großes Cover, Titel/Artist, Songtextzeile + nächste Zeile, dünne Gradient-Spuren für Position und Lautstärke
+(`--fill`), SVG-Icons statt Textglyphen; `#play` trägt `data-playing` (CSS tauscht Play/Pause), das Anheften
+ist ein Pin-Symbol (`#topmost`/`#topmost-label` bleiben). Die Skins (Standard, Minimal, Glas, Kassette,
+Radio, Gold, Holo, Glut, Galaxie) sind über Akzentfarben/Flächen nachgezogen; `mini.js` kennt jetzt alle neun.
+Smoke `SMOKE_REMOTE.miniBridge` prüft zusätzlich `#bg-art`, `#play[data-playing]` und `#topmost-label`.
+**Auto-Modus** der Handyfernbedienung (`renderer/remote/index.html`): Knopf „Auto“ im Kopf (oder `?car=1`)
+schaltet `body.car` – vollflächig, links großes „Jetzt läuft“ (Cover bis 230 px, große Transport-Knöpfe,
+Zeit/Volume), rechts ein 2×2-Raster mit Suche/Radio/Favoriten/Warteschlange (`#car-nav`,
+`data-car-open`). Die vier Bereiche öffnen als Vollbild-Blätter (`body[data-panel]`,
+`section[data-car-panel]`, `#car-back`, Escape), Suche fokussiert das Feld, Radio/Favoriten laden neu;
+Portrait stapelt. „Auto“ merkt sich die Wahl in `localStorage cm.car`, versucht Vollbild und den
+Wake-Lock (beide dürfen scheitern; LAN-http ist kein sicherer Kontext). Es ist dieselbe Seite und dieselbe
+API wie die normale Fernbedienung – **kein Android Auto, keine neue Server-Route**, funktioniert in jedem
+Android-Browser. Neue Texte `car*` in beiden Sprachen der Seite. Smoke `SMOKE_REMOTE` prüft
+`page.car` (Knopf, Raster, Blätter, Zurück) und `miniBridge`. Geprüft: `test:unit`, `npm run smoke`
+(keine `_FAIL`), `build:web`, `mobile build:web`; Screenshots der neuen Oberflächen über temporäre
+Electron-Previews (Mini 380 × 196, Auto 1920 × 1054).

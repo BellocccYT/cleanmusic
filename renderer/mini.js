@@ -69,6 +69,11 @@
   let seekTarget = null;
   let seekAt = 0;
   const seek = $('#seek');
+  const paintRange = (input) => {
+    const max = Number(input.max) || 0;
+    const value = Number(input.value) || 0;
+    input.style.setProperty('--fill', `${max ? Math.max(0, Math.min(1, value / max)) * 100 : 0}%`);
+  };
   const releaseSeek = () => {
     seekHeld = false;
     seekTarget = null;
@@ -76,6 +81,7 @@
   seek.addEventListener('pointerdown', () => {
     seekHeld = true;
   });
+  seek.addEventListener('input', () => paintRange(seek));
   seek.addEventListener('change', (event) => {
     seekTarget = Number(event.target.value) || 0;
     seekAt = Date.now();
@@ -87,7 +93,10 @@
     if (seekTarget === null) releaseSeek();
   });
   seek.addEventListener('blur', releaseSeek);
-  $('#volume').addEventListener('input', (event) => window.mini.command('volume', Number(event.target.value)));
+  $('#volume').addEventListener('input', (event) => {
+    paintRange(event.target);
+    window.mini.command('volume', Number(event.target.value));
+  });
   $('#topmost').addEventListener('change', (event) => window.mini.command('alwaysOnTop', event.target.checked));
 
   // The current lyric line and the next one. Long lines scroll once instead
@@ -136,7 +145,7 @@
     if (!document.hidden) remeasureLyric();
   });
 
-  const SKINS = ['default', 'minimal', 'glass', 'cassette', 'radio', 'gold'];
+  const SKINS = ['default', 'minimal', 'glass', 'cassette', 'radio', 'gold', 'holo', 'ember', 'galaxy'];
 
   window.mini.onState((state) => {
     applyLanguage(state.lang);
@@ -160,7 +169,19 @@
         cover.append(image);
       } else cover.textContent = '♪';
     }
-    $('#play').textContent = state.playing ? 'Ⅱ' : '▶';
+    const backdrop = $('#bg-art');
+    if (backdrop) {
+      if (backdrop.dataset.src !== art) {
+        backdrop.dataset.src = art;
+        if (art) backdrop.src = art;
+        else backdrop.removeAttribute('src');
+      }
+      backdrop.hidden = !art;
+    }
+    const play = $('#play');
+    const playing = Boolean(state.playing);
+    if (play.dataset.playing !== (playing ? '1' : '0')) play.dataset.playing = playing ? '1' : '0';
+    play.title = t('playPause');
     const duration = Math.max(0, Number(state.duration) || 0);
     const position = Math.min(duration, Number(state.position) || 0);
     if (seekHeld && seekTarget !== null) {
@@ -171,8 +192,12 @@
     $('#seek').max = String(duration);
     if (!seekHeld) $('#seek').value = String(position);
     $('#seek').disabled = !state.duration;
+    // Thin gradient track instead of the browser default.
+    $('#seek').style.setProperty('--fill', `${duration ? Math.max(0, Math.min(1, position / duration)) * 100 : 0}%`);
     $('#time').textContent = `${format(state.position)} / ${format(state.duration)}`;
-    $('#volume').value = String(Math.max(0, Math.min(1.5, Number(state.volume) || 0)));
+    const volume = Math.max(0, Math.min(1.5, Number(state.volume) || 0));
+    $('#volume').value = String(volume);
+    $('#volume').style.setProperty('--fill', `${(volume / 1.5) * 100}%`);
     $('#topmost').checked = Boolean(state.alwaysOnTop);
   });
 })();

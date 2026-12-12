@@ -9,7 +9,7 @@
     :root[data-theme="light"] { color-scheme: light; background: #f0f3f9; color: #18202d; --panel: white; --muted: #596579; --accent: #365ddd; }
     * { box-sizing: border-box; }
     body { margin: 0 auto; padding: max(14px, env(safe-area-inset-top)) 14px max(20px, env(safe-area-inset-bottom)); max-width: 600px; }
-    header { display:flex; align-items:center; justify-content:space-between; margin-bottom:14px; }
+    header { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; margin-bottom:14px; }
     h1 { font-size:18px; margin:0; } h2 { font-size:16px; margin:0 0 10px; }
     .card { border-radius:16px; background:var(--panel); padding:16px; margin:12px 0; box-shadow:0 8px 30px #0002; }
     .now { display:flex; gap:12px; align-items:center; min-height:76px; }
@@ -30,17 +30,175 @@
     .search { display:grid; grid-template-columns:1fr auto; gap:8px; } .search input { min-width:0; border:1px solid #8490a344; border-radius:12px; background:transparent; color:inherit; padding:10px 12px; }
     .result { display:flex; align-items:center; gap:10px; padding:10px 0; border-top:1px solid #7a879622; } .result .meta { flex:1; }
     .result button { min-height:40px; padding:8px 10px; font-size:13px; }
-    .toolbar { display:flex; gap:8px; } .toolbar button { min-height:38px; padding:6px 10px; font-size:13px; }
+    .toolbar { display:flex; flex-wrap:wrap; gap:8px; } .toolbar button { min-height:38px; padding:6px 10px; font-size:13px; }
     .genre { background:#263245; color:#c9d3e4; } .genre.active { background:var(--accent); color:#08101e; font-weight:700; }
     .rowline { display:flex; align-items:center; gap:8px; padding:8px 0; border-top:1px solid #7a879622; }
     .rowline .grow { flex:1; min-width:0; } .rowline .grow div { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
     .rowline button { min-height:40px; padding:8px 10px; font-size:13px; }
     .status { text-align:center; font-size:12px; color:var(--muted); min-height:18px; }
+
+    /* Car mode: full screen, large touch targets, CarPlay-like grid. */
+    #car-nav { display: none; }
+    #car-back { display: none; }
+
+    body.car {
+      max-width: none;
+      width: 100%;
+      height: 100dvh;
+      padding: max(16px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right))
+        max(14px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow: hidden;
+      background: radial-gradient(130% 120% at 12% 0%, #1b2740, #080b12 62%);
+    }
+
+    body.car header { margin-bottom: 0; }
+    body.car h1 { font-size: 16px; font-weight: 600; letter-spacing: 0.02em; color: var(--muted); }
+    body.car #lyrics-toggle,
+    body.car #theme { display: none; }
+    body.car #car-toggle { background: var(--accent); color: #08101e; font-weight: 700; min-height: 46px; border-radius: 14px; }
+
+    body.car main {
+      display: grid;
+      grid-template-columns: minmax(280px, 42%) minmax(0, 1fr);
+      gap: 14px;
+      flex: 1;
+      min-height: 0;
+    }
+
+    body.car main > section:not([data-ta="playback"]) { display: none; }
+    body.car .card {
+      margin: 0;
+      background: rgba(255, 255, 255, 0.055);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      box-shadow: none;
+    }
+
+    body.car [data-ta="playback"] {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      padding: 22px;
+      overflow: hidden;
+    }
+
+    body.car [data-ta="playback"] .now { flex-direction: column; text-align: center; gap: 12px; }
+    body.car [data-ta="playback"] .cover {
+      width: min(42vh, 230px);
+      height: min(42vh, 230px);
+      border-radius: 24px;
+      font-size: 58px;
+      margin: 0 auto;
+    }
+    body.car [data-ta="playback"] .meta { width: 100%; }
+    body.car [data-ta="playback"] .title {
+      font-size: 24px;
+      line-height: 1.2;
+      white-space: normal;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+    }
+    body.car [data-ta="playback"] .artist { font-size: 15px; margin-top: 4px; }
+    body.car .transport { gap: 14px; margin-top: 20px; grid-template-columns: 1fr 1.4fr 1fr; }
+    body.car .transport button { min-height: 70px; border-radius: 999px; font-size: 25px; width: 100%; max-width: 108px; justify-self: center; }
+    body.car .transport .primary { font-size: 23px; max-width: 140px; }
+    body.car .sliders { margin-top: 14px; grid-template-columns: 48px 1fr 56px; font-size: 14px; }
+    body.car .sliders input[type="range"] { min-height: 42px; }
+    body.car .lyrics { margin-top: 12px; }
+    body.car .lyric { font-size: 20px; }
+    body.car .lyric-next { font-size: 15px; }
+    body.car .status { display: none; }
+
+    body.car #car-nav {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+      min-height: 0;
+    }
+
+    body.car #car-nav button {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      height: 100%;
+      min-height: 0;
+      border-radius: 22px;
+      font-size: 19px;
+      font-weight: 650;
+      background: rgba(255, 255, 255, 0.07);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+    }
+
+    body.car #car-nav button:hover { background: rgba(255, 255, 255, 0.12); }
+    body.car #car-nav button svg { width: 46px; height: 46px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+
+    body.car[data-panel="search"] main > section[data-car-panel="search"],
+    body.car[data-panel="radio"] main > section[data-car-panel="radio"],
+    body.car[data-panel="favorites"] main > section[data-car-panel="favorites"],
+    body.car[data-panel="queue"] main > section[data-car-panel="queue"] {
+      display: block;
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      margin: 0;
+      border: 0;
+      border-radius: 0;
+      padding: max(20px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right))
+        max(20px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+      overflow: auto;
+      background: #0c1320;
+    }
+
+    body.car[data-panel] main > section[data-ta="playback"],
+    body.car[data-panel] #car-nav { visibility: hidden; }
+
+    body.car[data-panel] main > section[data-car-panel] h2 { font-size: 26px; margin-bottom: 18px; }
+    body.car .rowline { padding: 14px 0; font-size: 17px; gap: 12px; }
+    body.car .rowline button { min-height: 54px; padding: 10px 18px; font-size: 15px; }
+    body.car .result { padding: 14px 0; font-size: 17px; }
+    body.car .result button { min-height: 54px; font-size: 15px; }
+    body.car .search input { min-height: 56px; font-size: 18px; }
+    body.car .search button { min-height: 56px; font-size: 17px; }
+    body.car .genre { min-height: 52px; font-size: 16px; }
+    body.car .queue li { padding: 14px 0; font-size: 17px; }
+
+    #car-back {
+      position: fixed;
+      top: max(16px, env(safe-area-inset-top));
+      right: max(18px, env(safe-area-inset-right));
+      z-index: 40;
+      min-height: 54px;
+      padding: 0 22px;
+      border-radius: 16px;
+      background: var(--accent);
+      color: #08101e;
+      font-weight: 700;
+      font-size: 16px;
+    }
+
+    body.car[data-panel] #car-back { display: block; }
+
+    @media (orientation: portrait) {
+      body.car main {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1.35fr) auto;
+        overflow: auto;
+      }
+      body.car #car-nav { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      body.car #car-nav button { min-height: 108px; }
+      body.car [data-ta="playback"] .cover { width: min(34vw, 160px); height: min(34vw, 160px); }
+    }
+
     @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) { color-scheme:light; background:#f0f3f9; color:#18202d; --panel:white; --muted:#596579; --accent:#365ddd; } }
   </style>
 </head>
 <body>
-  <header><h1 data-t="remoteTitle">CleanMusic · Fernbedienung</h1><div class="toolbar"><button id="lyrics-toggle" type="button" aria-pressed="true" data-t="lyrics">Songtext</button><button id="theme" type="button" data-t="theme">Hell / dunkel</button></div></header>
+  <header><h1 data-t="remoteTitle">CleanMusic · Fernbedienung</h1><div class="toolbar"><button id="car-toggle" type="button" aria-pressed="false" data-t="car">Auto</button><button id="lyrics-toggle" type="button" aria-pressed="true" data-t="lyrics">Songtext</button><button id="theme" type="button" data-t="theme">Hell / dunkel</button></div></header>
   <main>
     <section class="card" aria-label="Wiedergabe" data-ta="playback">
       <div class="now"><div id="cover" class="cover">♪</div><div class="meta"><div id="title" class="title" data-t="connecting">Verbinde …</div><div id="artist" class="artist"></div></div></div>
@@ -56,8 +214,14 @@
         <p id="lyric-next" class="lyric-next"></p>
       </div>
     </section>
-    <section class="card"><h2 data-t="searchTitle">Suche · Vorschauen</h2><form id="search" class="search"><input id="query" type="search" maxlength="120" data-tp="searchPlaceholder" placeholder="Titel oder Künstler" autocomplete="off" /><button class="primary" data-t="search">Suchen</button></form><div id="results"></div></section>
-    <section class="card">
+    <nav id="car-nav" aria-label="Auto">
+      <button type="button" data-car-open="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"></circle><path d="m20 20-4.3-4.3"></path></svg><span data-t="carSearch">Suche</span></button>
+      <button type="button" data-car-open="radio"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="8.5" width="18" height="11.5" rx="2"></rect><path d="M7.5 8.5 16 4.5"></path><circle cx="8.2" cy="14.2" r="1.6"></circle><path d="M12.4 13.4h5"></path><path d="M12.4 16.4h5"></path></svg><span data-t="carRadio">Radio</span></button>
+      <button type="button" data-car-open="favorites"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.2s-7.2-4.4-9.2-8.9C1.5 8.1 3.4 4.6 6.9 4.6c2.2 0 3.9 1.3 5.1 3 1.2-1.7 2.9-3 5.1-3 3.5 0 5.4 3.5 4.1 6.7-2 4.5-9.2 8.9-9.2 8.9Z"></path></svg><span data-t="carFavorites">Favoriten</span></button>
+      <button type="button" data-car-open="queue"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h11"></path><path d="M4 11h11"></path><path d="M4 16h7"></path><path d="M18 18.5V8l3-1"></path><circle cx="16" cy="18.5" r="2"></circle></svg><span data-t="carQueue">Warteschlange</span></button>
+    </nav>
+    <section class="card" data-car-panel="search"><h2 data-t="searchTitle">Suche · Vorschauen</h2><form id="search" class="search"><input id="query" type="search" maxlength="120" data-tp="searchPlaceholder" placeholder="Titel oder Künstler" autocomplete="off" /><button class="primary" data-t="search">Suchen</button></form><div id="results"></div></section>
+    <section class="card" data-car-panel="radio">
       <h2 data-t="radio">Radio</h2>
       <div class="toolbar" style="flex-wrap:wrap;margin-bottom:8px">
         <button type="button" class="genre active" data-radio-tag="" data-t="popular">Beliebt</button>
@@ -69,10 +233,11 @@
       </div>
       <div id="radio"><p class="muted" data-t="loadingStations">Sender werden geladen …</p></div>
     </section>
-    <section class="card"><h2 data-t="favorites">Favoriten</h2><div id="favorites"><p class="muted" data-t="loadingFavorites">Favoriten werden geladen …</p></div></section>
-    <section class="card"><h2 data-t="upNext">Als Nächstes</h2><ol id="queue" class="queue"><li class="muted" data-t="noTracks">Noch keine Titel</li></ol></section>
+    <section class="card" data-car-panel="favorites"><h2 data-t="favorites">Favoriten</h2><div id="favorites"><p class="muted" data-t="loadingFavorites">Favoriten werden geladen …</p></div></section>
+    <section class="card" data-car-panel="queue"><h2 data-t="upNext">Als Nächstes</h2><ol id="queue" class="queue"><li class="muted" data-t="noTracks">Noch keine Titel</li></ol></section>
     <p id="status" class="status" role="status"></p>
   </main>
+  <button id="car-back" type="button" data-t="carBack">Zurück</button>
   <script>
     (() => {
       const key = new URLSearchParams(location.search).get('k') || '';
@@ -86,6 +251,13 @@
         de: {
           title: 'CleanMusic Fernbedienung',
           remoteTitle: 'CleanMusic · Fernbedienung',
+          car: 'Auto',
+          carOff: 'Auto aus',
+          carSearch: 'Suche',
+          carRadio: 'Radio',
+          carFavorites: 'Favoriten',
+          carQueue: 'Warteschlange',
+          carBack: 'Zurück',
           theme: 'Hell / dunkel',
           lyrics: 'Songtext',
           playback: 'Wiedergabe',
@@ -127,6 +299,13 @@
         en: {
           title: 'CleanMusic remote',
           remoteTitle: 'CleanMusic · Remote',
+          car: 'Car',
+          carOff: 'Car off',
+          carSearch: 'Search',
+          carRadio: 'Radio',
+          carFavorites: 'Favourites',
+          carQueue: 'Queue',
+          carBack: 'Back',
           theme: 'Light / dark',
           lyrics: 'Lyrics',
           playback: 'Playback',
@@ -246,6 +425,76 @@
         syncLyricsToggle();
         paintLyrics(lastState || {});
       });
+
+      // Car mode: a full-screen, large-target layout like a car head unit.
+      // `?car=1` opens it directly (bookmark on the phone), the button toggles
+      // and remembers the choice. It is the same page and the same API - no
+      // extra server, no Android Auto certification.
+      let carOn = false;
+      try {
+        const params = new URLSearchParams(location.search);
+        carOn = params.get('car') === '1' ||
+          (params.get('car') !== '0' && localStorage.getItem('cm.car') === '1');
+      } catch { /* private mode */ }
+      let wakeLock = null;
+      const syncCar = () => {
+        const on = document.body.classList.contains('car');
+        const button = $('#car-toggle');
+        button.textContent = on ? t('carOff') : t('car');
+        button.setAttribute('aria-pressed', on ? 'true' : 'false');
+        if (!on) delete document.body.dataset.panel;
+      };
+      const openCarPanel = (panel) => {
+        if (!document.body.classList.contains('car')) return;
+        if (!panel) {
+          delete document.body.dataset.panel;
+          return;
+        }
+        document.body.dataset.panel = panel;
+        if (panel === 'search') setTimeout(() => $('#query').focus(), 60);
+        if (panel === 'favorites') loadFavorites();
+        if (panel === 'radio') {
+          const active = document.querySelector('[data-radio-tag].active');
+          loadRadio(active ? active.dataset.radioTag : '');
+        }
+      };
+      const setCar = (on) => {
+        document.body.classList.toggle('car', Boolean(on));
+        if (!on) delete document.body.dataset.panel;
+        try { localStorage.setItem('cm.car', on ? '1' : '0'); } catch { /* private mode */ }
+        syncCar();
+        if (on) {
+          // Fullscreen and keeping the screen awake are nice-to-have; both
+          // may be refused (no user gesture, insecure LAN address) - ignore.
+          if (document.documentElement.requestFullscreen) {
+            document.documentElement.requestFullscreen().catch(() => {});
+          }
+          if ('wakeLock' in navigator && !wakeLock) {
+            navigator.wakeLock.request('screen').then((lock) => { wakeLock = lock; }).catch(() => {});
+          }
+        } else {
+          if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(() => {});
+          if (wakeLock) {
+            wakeLock.release().catch(() => {});
+            wakeLock = null;
+          }
+        }
+      };
+      $('#car-toggle').addEventListener('click', () => setCar(!document.body.classList.contains('car')));
+      $('#car-back').addEventListener('click', () => openCarPanel(''));
+      document.querySelectorAll('[data-car-open]').forEach((button) => {
+        button.addEventListener('click', () => openCarPanel(button.dataset.carOpen));
+      });
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && document.body.dataset.panel) openCarPanel('');
+      });
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden && document.body.classList.contains('car') && 'wakeLock' in navigator && !wakeLock) {
+          navigator.wakeLock.request('screen').then((lock) => { wakeLock = lock; }).catch(() => {});
+        }
+      });
+      if (carOn) setCar(true);
+      else syncCar();
 
       const loadRadio = async (tag) => {
         const host = $('#radio'); host.textContent = t('loadingStations');

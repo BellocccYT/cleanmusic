@@ -10771,6 +10771,7 @@ async function smokeRemote() {
   const initial = await stateResponse.json();
   const serialized = JSON.stringify(initial);
   const sanitized = !/(?:[A-Z]:\\Users\\|\\\\|"path"|"pluginId")/i.test(serialized);
+  const carUi = ['id="car-toggle"', 'data-car-open="search"', 'data-car-open="radio"', 'data-car-panel="queue"', 'id="car-back"', 'body.car'].every((needle) => page.includes(needle));
 
   const setup = await mainWindow.webContents.executeJavaScript(`
     (async () => {
@@ -10843,7 +10844,7 @@ async function smokeRemote() {
     });
     await Promise.race([loaded, new Promise((resolve) => setTimeout(resolve, 5000))]);
     miniBridge = await miniWindow.webContents.executeJavaScript(
-      'Boolean(window.mini && typeof window.mini.onState === "function" && typeof window.mini.command === "function" && !window.cm)'
+      'Boolean(window.mini && typeof window.mini.onState === "function" && typeof window.mini.command === "function" && !window.cm && document.querySelector("#bg-art") && document.querySelector("#play") && /^(0|1)$/.test(document.querySelector("#play").dataset.playing) && document.querySelector("#topmost-label"))'
     );
     closeMiniWindow(false);
   }
@@ -10855,7 +10856,7 @@ async function smokeRemote() {
     port,
     noKey: noKey.status,
     wrongKey: wrongKey.status,
-    page: { status: pageResponse.status, csp: Boolean(pageResponse.headers.get('content-security-policy')), inlineOnly: !/<(?:script|link)[^>]+(?:src|href)=["']https?:/i.test(page) },
+    page: { status: pageResponse.status, csp: Boolean(pageResponse.headers.get('content-security-policy')), inlineOnly: !/<(?:script|link)[^>]+(?:src|href)=["']https?:/i.test(page), car: carUi },
     qr: /^http:\/\/127\.0\.0\.1:\d+\//.test(remoteSettings.url) && remoteSettings.qr.startsWith('data:image/png;base64,'),
     state: stateResponse.status,
     sanitized,
@@ -10870,7 +10871,7 @@ async function smokeRemote() {
     disabledFeatures,
     stopped: !remoteServer,
   };
-  if (!defaultOff || noKey.status !== 401 || wrongKey.status !== 401 || pageResponse.status !== 200 || !result.page.csp || !result.page.inlineOnly || !result.qr || stateResponse.status !== 200 || !sanitized || !toggled || !searchResponse.ok || !searchCount || !radioResponse.ok || !radioCount || !favoritesResponse.ok || !favoritesOk || queueStatus !== 200 || !taskbarIcons || !miniBridge || !diagnosticsSafe || !disabledFeatures || !result.stopped) {
+  if (!defaultOff || noKey.status !== 401 || wrongKey.status !== 401 || pageResponse.status !== 200 || !result.page.csp || !result.page.inlineOnly || !result.page.car || !result.qr || stateResponse.status !== 200 || !sanitized || !toggled || !searchResponse.ok || !searchCount || !radioResponse.ok || !radioCount || !favoritesResponse.ok || !favoritesOk || queueStatus !== 200 || !taskbarIcons || !miniBridge || !diagnosticsSafe || !disabledFeatures || !result.stopped) {
     throw new Error(JSON.stringify(result));
   }
   return result;
