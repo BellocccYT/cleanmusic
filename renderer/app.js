@@ -11440,6 +11440,7 @@
       'Danach direkt „Gemeinsam hören starten“: Die neue Playlist lässt sich teilen und im Raum abspielen – lokale Dateien konnten die anderen bisher nicht hören. Spielst du im Raum eine lokale Datei, schlägt CleanMusic die Umwandlung vor.',
       'Deutlich weniger GPU-Last: Visualizer, Live-Hintergrund und Songtext-Bühne fragen nur noch so oft nach einem Bild, wie sie wirklich zeichnen (vorher bei jedem Bildschirm-Frame – auf 240-Hz-Monitoren 240-mal pro Sekunde), und schlafen, wenn nichts zu sehen ist. Die Startseite braucht ohne Wiedergabe fast keine GPU mehr, „Ausgewogen“ beim Abspielen rund ein Drittel, der Sparmodus fast nichts.',
       'Leistung selbst einstellen: Einstellungen → Darstellung → „Leistung & GPU“ hat jetzt die Stufe „Eigene“ mit Feineinstellungen – Bildrate (5–60 fps), Auflösung von Visualizer und Live-Hintergrund, Details, Leuchten, optische Effekte, Dauer-Animationen (Aus/Sparsam/Flüssig), Deko im Songtext-Vollbild, Visualizer bei Pause, „Alles anhalten, wenn CleanMusic nicht aktiv ist“ und bewegte Hintergründe. Dazu lässt sich die Hardwarebeschleunigung abschalten (gilt nach einem Neustart).',
+      'Schneller mit großen Bibliotheken: Der Start ist rund dreimal so schnell, und Verlauf und Favoriten mit Tausenden Titeln öffnen sofort – lange Listen laden beim Scrollen in Stufen nach.',
       'Neue Gewinnspiel-Pakete: Holo, Glut und Galaxie – jeweils ein eigenes Theme, Player-Skin, App-Symbol, Profil-Rahmen und eine Teilen-Karte – dazu das Sammler-Paket mit allem in einem Code. Einlösen unter Einstellungen → System → „Code einlösen“; dort steht jetzt auch, was es zu gewinnen gibt. Gewinnspiel-Codes sind immer kostenlos.',
     ],
     '2.14.1': [
@@ -11831,6 +11832,7 @@
       'Then “Start listening together” right away: the new playlist can be shared and played in a room – the others could never hear local files before. If you play a local file in a room, CleanMusic suggests the conversion.',
       'Much lower GPU load: the visualizer, live background and lyric stage only ask for a frame as often as they really draw (before: on every screen frame – 240 times a second on 240 Hz monitors) and sleep while nothing is visible. The home page needs almost no GPU without playback, “Balanced” about a third while playing, Saver almost nothing.',
       'Set performance yourself: Settings → Appearance → “Performance & GPU” now has the level “Custom” with fine-tuning – frame rate (5–60 fps), visualizer and live background resolution, details, glow, visual effects, endless animations (off/light/smooth), fullscreen lyric decoration, visualizer while paused, “Stop everything while CleanMusic is not active” and moving backgrounds. Hardware acceleration can be switched off as well (takes effect after a restart).',
+      'Faster with big libraries: start-up is about three times as fast, and history and favorites with thousands of tracks open instantly – long lists load in steps while you scroll.',
       'New giveaway packs: Holo, Ember and Galaxy – each with its own theme, player skin, app icon, avatar frame and share card – plus the Collector pack with everything in one code. Redeem them under Settings → System → “Redeem a code”, which now also lists what you can win. Giveaway codes are always free.',
     ],
     '2.14.1': [
@@ -23180,10 +23182,15 @@
           )}
         </select>
       </div>
-      <label class="alarm-row alarm-toggle">
+      ${
+        // Keeping the PC awake is a desktop-only switch (Android/Web have no such bridge).
+        bridge.isElectron && typeof bridge.alarmKeepAwake === 'function'
+          ? `<label class="alarm-row alarm-toggle">
         <span>${t('alarm.keepAwake')}<small>${t('alarm.keepAwakeHelp')}</small></span>
         <input type="checkbox" id="alarm-keepawake" ${conf.keepAwake ? 'checked' : ''} />
-      </label>
+      </label>`
+          : ''
+      }
       <p class="alarm-hint">${t('alarm.honest')}</p>`;
   }
 
@@ -25201,7 +25208,9 @@
   }
 
   function wireWindowActivity() {
-    if (typeof bridge.onWindowActive === 'function') {
+    // Only the desktop app reports it (the web bridge answers every unknown
+    // call with a stub, so a plain typeof check is not enough there).
+    if (bridge.isElectron && typeof bridge.onWindowActive === 'function') {
       bridge.onWindowActive((active) => {
         windowActive = active !== false;
         applyInactivePause();
@@ -26885,8 +26894,13 @@
 
   // 2.15: hardware acceleration lives in cleanmusic-config.json (main process).
   let gpuState = null;
+  // Hardware acceleration is a switch of the desktop app only.
+  function gpuControlsSupported() {
+    return Boolean(bridge.isElectron && typeof bridge.gpuAcceleration === 'function');
+  }
+
   async function refreshGpuAcceleration() {
-    if (!bridge.gpuAcceleration) return;
+    if (!gpuControlsSupported()) return;
     try {
       gpuState = await bridge.gpuAcceleration('status');
     } catch {
@@ -26896,7 +26910,7 @@
   }
 
   async function setHardwareAcceleration(enabled) {
-    if (!bridge.gpuAcceleration) return;
+    if (!gpuControlsSupported()) return;
     try {
       gpuState = await bridge.gpuAcceleration('set', { enabled });
     } catch {
@@ -26907,7 +26921,7 @@
   }
 
   async function restartForGpu() {
-    if (!bridge.gpuAcceleration) return;
+    if (!gpuControlsSupported()) return;
     const ok = await askConfirm({ title: t('perf.restartTitle'), text: t('perf.restartText'), confirm: t('perf.restartNow') });
     if (!ok) return;
     const result = await bridge.gpuAcceleration('restart').catch(() => null);
@@ -26937,7 +26951,7 @@
   }
 
   function hardwareAccelerationHtml() {
-    if (!bridge.gpuAcceleration) return '';
+    if (!gpuControlsSupported()) return '';
     const known = Boolean(gpuState && gpuState.ok);
     const saved = known ? gpuState.saved : true;
     const pending = known && gpuState.saved !== gpuState.active;

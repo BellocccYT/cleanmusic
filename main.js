@@ -9436,7 +9436,7 @@ async function smokeI18n() {
         settingsEnglish.look =
           lookText.includes('Appearance') &&
           lookText.includes('Show visualizer') &&
-          lookText.includes('Fullscreen performance');
+          lookText.includes('Performance & GPU');
         const systemTab = document.querySelector('[data-settings-tab="system"]');
         if (systemTab) systemTab.click();
         await new Promise((resolve) => setTimeout(resolve, 80));
