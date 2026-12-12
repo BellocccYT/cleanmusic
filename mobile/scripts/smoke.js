@@ -356,7 +356,7 @@ async function main() {
       return { status: info.status, latest: info.latest, asset: info.asset && info.asset.name, kind: info.kind };
     })()
   `);
-  ok('Update: neue APK wird erkannt', update.status === 'available' && update.latest === '1.2.0' && update.kind === 'apk', update);
+  ok('Update: neue APK wird erkannt', update.status === 'available' && update.latest === '99.0.0' && update.kind === 'apk', update);
 
   const ready = await phone.webContents.executeJavaScript(`
     (async () => {
@@ -371,7 +371,7 @@ async function main() {
     const el = document.querySelector('#update-card');
     return { hidden: el.hidden, text: el.textContent.replace(/\\s+/g, ' ').trim().slice(0, 120) };
   })()`);
-  ok('Update: Hinweis-Karte sichtbar', !card.hidden && /1\.2\.0/.test(card.text), card);
+  ok('Update: Hinweis-Karte sichtbar', !card.hidden && /99\.0\.0/.test(card.text), card);
 
   // ---------------------------------------------------------------- //
   // Geräte & Abgleich (2.12, Phase 4): Android-Brücke
@@ -472,6 +472,43 @@ async function main() {
     })()
   `);
   ok('Abgleich: Panel liegt in Einstellungen → System', syncPanel.shown && syncPanel.button, syncPanel);
+
+  // 2.15 on the phone: performance fine-tuning without the desktop-only
+  // hardware switch, the alarm without "keep the PC awake", gift packs listed.
+  const phone215 = await phone.webContents.executeJavaScript(`
+    (async () => {
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const cm = window.CleanMusic;
+      cm.openSettings('look');
+      await wait(400);
+      const perf = document.querySelector('#performance-panel');
+      const out = {
+        perf: Boolean(perf),
+        fine: perf ? perf.querySelectorAll('[data-perf-set]').length : 0,
+        hw: Boolean(document.querySelector('#opt-hw-accel')),
+      };
+      cm.openSettings('system');
+      await wait(400);
+      out.packs = document.querySelectorAll('#redeem-panel .redeem-packs li').length;
+      const sleep = document.querySelector('#btn-sleep');
+      if (sleep) sleep.click();
+      await wait(250);
+      const entry = document.querySelector('[data-alarm="panel"]');
+      if (entry) entry.click();
+      await wait(300);
+      const alarm = document.querySelector('#alarm-panel');
+      out.alarm = Boolean(alarm && !alarm.hidden && alarm.querySelector('#alarm-fade'));
+      out.keepAwake = Boolean(document.querySelector('#alarm-keepawake'));
+      if (alarm) alarm.hidden = true;
+      cm.showView('home');
+      return out;
+    })()
+  `);
+  ok(
+    '2.15: Leistung einstellbar ohne Hardware-Schalter, Wecker ohne „PC wach halten“, Gewinnspiel-Pakete gelistet',
+    phone215.perf && phone215.fine >= 10 && !phone215.hw && phone215.alarm && !phone215.keepAwake && phone215.packs >= 7,
+    phone215
+  );
 
   // ---------------------------------------------------------------- //
   // TV Lite
@@ -645,7 +682,7 @@ async function main() {
       return result;
     })()
   `);
-  ok('TV: Update-Hinweis per Fernbedienung', tvUpdate.open && /Update 1\.2\.0/.test(tvUpdate.title) && /Updaten/.test(tvUpdate.yes), tvUpdate);
+  ok('TV: Update-Hinweis per Fernbedienung', tvUpdate.open && /Update 99\.0\.0/.test(tvUpdate.title) && /Updaten/.test(tvUpdate.yes), tvUpdate);
 
   // ---------------------------------------------------------------- //
   // Handy-Steuerung (Referenz-Server mit denselben Prüfungen)

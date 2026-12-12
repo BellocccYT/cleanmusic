@@ -387,22 +387,23 @@ const httpMock = {
       };
     }
 
+    // The fake release is always far ahead of the real version (99.0.0).
     if (parsed.hostname === 'api.github.com' && /releases/.test(parsed.pathname)) {
       return {
         status: 200,
         data: [
           {
-            tag_name: 'mobile-1.2.0',
-            html_url: 'https://github.com/BellocccYT/cleanmusic/releases/tag/mobile-1.2.0',
+            tag_name: 'mobile-99.0.0',
+            html_url: 'https://github.com/BellocccYT/cleanmusic/releases/tag/mobile-99.0.0',
             body: 'Smoke-Update',
             draft: false,
             prerelease: false,
             assets: [
               {
-                name: 'CleanMusic-Android-1.2.0.apk',
+                name: 'CleanMusic-Android-99.0.0.apk',
                 size: 1024,
                 digest: `sha256:${'ab'.repeat(32)}`,
-                browser_download_url: 'https://github.com/BellocccYT/cleanmusic/releases/download/mobile-1.2.0/CleanMusic-Android-1.2.0.apk',
+                browser_download_url: 'https://github.com/BellocccYT/cleanmusic/releases/download/mobile-99.0.0/CleanMusic-Android-99.0.0.apk',
               },
             ],
           },
@@ -479,7 +480,7 @@ window.Capacitor = {
     Updater: {
       async download(input) {
         smoke.updater.push({ method: 'download', ...input });
-        return { file: 'C:/temp/CleanMusic-Android-1.2.0.apk', size: input.size };
+        return { file: 'C:/temp/CleanMusic-Android-99.0.0.apk', size: input.size };
       },
       async install(input) {
         smoke.updater.push({ method: 'install', ...input });
