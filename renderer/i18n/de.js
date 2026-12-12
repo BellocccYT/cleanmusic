@@ -2756,7 +2756,7 @@
     'extras.season.winter':
       'Winter-Extras: Bis 6. Januar für alle frei – Theme „Frost“, Hintergrund „Schneefall“, Songtext „Schneekugel“, Visualizer „Eiskristalle“ sowie Frost-Symbol, -Rahmen und -Karte. Danach gehören sie wieder zu den Supporter-Extras.',
     'extras.seasonTitle': 'Winter-Extra – bis 6. Januar für alle frei',
-    'extras.giftHint': 'Gold-Skin, Gold-Symbol, Gold- und Diamant-Rahmen und die Gold-Karte gibt es nur über Gewinnspiel-Codes.',
+    'extras.giftHint': 'Die Gold-, Holo-, Glut- und Galaxie-Extras und den Diamant-Rahmen gibt es nur über Gewinnspiel-Codes.',
     'extras.giftLink': 'Code einlösen',
     'gift.title': 'Code einlösen',
     'gift.text':
@@ -2766,6 +2766,9 @@
     'gift.help':
       'Groß-/Kleinschreibung und Bindestriche sind egal. Eingelöste Extras bleiben auf diesem Gerät gespeichert. Gewinnspiel-Codes sind immer kostenlos – sie werden nie verkauft.',
     'gift.ownedTitle': 'Deine Gewinne:',
+    'gift.packsTitle': 'Was es zu gewinnen gibt ({count} Pakete)',
+    'gift.vipLine': 'Alle {count} Supporter-Extras dauerhaft frei – wie mit dem Supporter-Code',
+    'gift.collectorLine': 'Alles aus {packs} – {count} Extras in einem Code',
     'gift.show': 'Ansehen',
     'gift.itemLine': '{kind} „{name}“',
     'gift.vipDesc': 'Alle {count} Supporter-Extras sind jetzt dauerhaft frei.',

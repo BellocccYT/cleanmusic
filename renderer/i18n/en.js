@@ -2730,7 +2730,7 @@
     'extras.season.winter':
       'Winter extras: free for everyone until 6 January – theme “Frost”, background “Snowfall”, lyrics “Snow globe”, visualizer “Ice crystals” plus the frost icon, frame and card. Afterwards they are supporter extras again.',
     'extras.seasonTitle': 'Winter extra – free for everyone until 6 January',
-    'extras.giftHint': 'The gold skin, gold icon, gold and diamond frames and the gold card come only from giveaway codes.',
+    'extras.giftHint': 'The gold, holo, ember and galaxy extras and the diamond frame come only from giveaway codes.',
     'extras.giftLink': 'Redeem a code',
     'gift.title': 'Redeem a code',
     'gift.text':
@@ -2739,6 +2739,9 @@
     'gift.redeem': 'Redeem',
     'gift.help':
       'Upper/lower case and dashes do not matter. Redeemed extras stay saved on this device. Giveaway codes are always free – they are never sold.',
+    'gift.packsTitle': 'What you can win ({count} packs)',
+    'gift.vipLine': 'All {count} supporter extras for good – like the supporter code',
+    'gift.collectorLine': 'Everything from {packs} – {count} extras in one code',
     'gift.ownedTitle': 'Your prizes:',
     'gift.show': 'Show',
     'gift.itemLine': '{kind} “{name}”',

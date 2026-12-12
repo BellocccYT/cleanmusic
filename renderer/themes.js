@@ -200,4 +200,39 @@ window.CM_THEMES = [
       accent: '#7fd4ff', accent2: '#c9b8ff', danger: '#ff6b81', ok: '#5fe0b0', warn: '#ffd27a', onAccent: '#04121e',
     },
   },
+  // 2.15: the three giveaway themes (only through a gift code, see
+  // core/supporter.js GIFT_PACKS).
+  {
+    id: 'holo',
+    name: 'Holo',
+    credit: 'CleanMusic',
+    light: false,
+    colors: {
+      bg: '#0b0a14', bg2: '#0f0d1c', panel: '#151327', panel2: '#1b1832', panel3: '#221e3d',
+      border: '#2f2a52', borderSoft: '#221e3d', text: '#f1edff', muted: '#aca5cf', muted2: '#7a73a0',
+      accent: '#ff7ae0', accent2: '#7af2ff', danger: '#ff6b8b', ok: '#6ff2b4', warn: '#ffd27a', onAccent: '#1a0b24',
+    },
+  },
+  {
+    id: 'ember',
+    name: 'Glut',
+    credit: 'CleanMusic',
+    light: false,
+    colors: {
+      bg: '#0e0806', bg2: '#140b08', panel: '#1c110c', panel2: '#24160f', panel3: '#2d1b12',
+      border: '#40261a', borderSoft: '#2d1b12', text: '#fdeee4', muted: '#c9a691', muted2: '#93705c',
+      accent: '#ff6a2b', accent2: '#ffb547', danger: '#ff4d5e', ok: '#8fd16a', warn: '#ffc857', onAccent: '#1f0a02',
+    },
+  },
+  {
+    id: 'galaxy',
+    name: 'Galaxie',
+    credit: 'CleanMusic',
+    light: false,
+    colors: {
+      bg: '#05061a', bg2: '#080a24', panel: '#0e1133', panel2: '#13173f', panel3: '#1a1f4f',
+      border: '#272d66', borderSoft: '#1a1f4f', text: '#eef0ff', muted: '#a3a9d9', muted2: '#6f76ad',
+      accent: '#9b7bff', accent2: '#5ad1ff', danger: '#ff6b8a', ok: '#5fe0b0', warn: '#ffd27a', onAccent: '#0a0626',
+    },
+  },
 ];

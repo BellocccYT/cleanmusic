@@ -61,7 +61,9 @@ check('only listed extras are locked, and only while locked', () => {
   assert.equal(S.isLocked('vizStyle', 'off', locked), false);
   assert.equal(S.isLocked('unknown', 'x', locked), false);
   assert.equal(S.isLocked('theme', 'synthwave', { unlocked: true }), false);
-  assert.equal(S.lockedCount(), 76);
+  // What the public code opens; gift-only and single-code items come on top.
+  assert.equal(S.lockedCount(), 70);
+  assert.equal(S.giftOnlyCount(), 21);
 });
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -295,6 +297,45 @@ check('2.12: gift packs grant their items, the VIP pack opens every supporter ex
   assert.equal(S.isLocked('lyricsEffect', 'neon', vip, SUMMER), false);
   assert.equal(S.isLocked('playerSkin', 'gold', vip, SUMMER), true, 'VIP is not the gold pack');
   assert.equal(S.initial(vip, false, SUMMER).how, 'gift', 'the state survives a restart');
+});
+
+check('2.15: holo, ember and galaxy packs plus the collector pack', () => {
+  const base = trialState(0);
+  const kinds = ['theme', 'playerSkin', 'appIcon', 'avatarFrame', 'cardDesign'];
+  for (const id of ['holo', 'ember', 'galaxy']) {
+    const pack = S.giftPack(id);
+    assert.ok(pack, id);
+    assert.deepEqual(plain(pack.items.map((item) => item.kind)), kinds, `${id}: one of each kind`);
+    for (const item of pack.items) {
+      assert.equal(S.itemOnly(item.kind, item.id), true, `${item.kind}:${item.id} only by code`);
+      assert.equal(S.isLocked(item.kind, item.id, base, SUMMER), true, `${item.kind}:${item.id} locked`);
+      // Neither the trial nor the public code opens it.
+      assert.equal(S.isLocked(item.kind, item.id, trialState(SUMMER + DAY), SUMMER), true, `${item.kind}:${item.id} trial`);
+      assert.equal(S.isLocked(item.kind, item.id, { unlocked: true, how: 'code' }, SUMMER), true, `${item.kind}:${item.id} code`);
+    }
+    const after = S.grantPack(base, pack, SUMMER);
+    assert.equal(S.packOwned(after, pack), true);
+    pack.items.forEach((item) => assert.equal(S.isLocked(item.kind, item.id, after, SUMMER), false));
+  }
+  // The collector pack holds every item of the other packs, once each.
+  const collector = S.giftPack('collector');
+  assert.ok(collector);
+  const keys = plain(collector.items.map((item) => `${item.kind}:${item.id}`));
+  assert.equal(new Set(keys).size, keys.length, 'no duplicates');
+  const expected = plain(
+    S.GIFT_PACKS.filter((pack) => !pack.unlockAll && pack.id !== 'collector').flatMap((pack) =>
+      pack.items.map((item) => `${item.kind}:${item.id}`)
+    )
+  );
+  assert.deepEqual(keys.slice().sort(), Array.from(new Set(expected)).sort());
+  const all = S.grantPack(base, collector, SUMMER);
+  for (const pack of S.GIFT_PACKS.filter((entry) => !entry.unlockAll)) assert.equal(S.packOwned(all, pack), true, pack.id);
+  assert.equal(all.unlocked, false, 'collector is not the VIP pack');
+  assert.equal(S.isLocked('lyricsEffect', 'neon', all, SUMMER), true);
+  // Pack ids are unique and VIP stays last.
+  const ids = S.GIFT_PACKS.map((pack) => pack.id);
+  assert.equal(new Set(ids).size, ids.length);
+  assert.equal(ids[ids.length - 1], 'vip');
 });
 
 check('2.12: winter extras are free in their season only, then reset once', () => {

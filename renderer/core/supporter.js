@@ -53,9 +53,57 @@
       ],
     },
     { id: 'diamond', name: 'Diamant-Rahmen', nameEn: 'Diamond frame', items: [{ kind: 'avatarFrame', id: 'diamond' }] },
+    // 2.15: three more themed packs – each a theme, a player skin, an app
+    // icon, an avatar frame and a share-card design. Static looks only (the
+    // holo frame turns slowly like the rainbow one; nothing else animates).
+    {
+      id: 'holo',
+      name: 'Holo-Paket',
+      nameEn: 'Holo pack',
+      items: [
+        { kind: 'theme', id: 'holo' },
+        { kind: 'playerSkin', id: 'holo' },
+        { kind: 'appIcon', id: 'holo' },
+        { kind: 'avatarFrame', id: 'holo' },
+        { kind: 'cardDesign', id: 'holo' },
+      ],
+    },
+    {
+      id: 'ember',
+      name: 'Glut-Paket',
+      nameEn: 'Ember pack',
+      items: [
+        { kind: 'theme', id: 'ember' },
+        { kind: 'playerSkin', id: 'ember' },
+        { kind: 'appIcon', id: 'ember' },
+        { kind: 'avatarFrame', id: 'ember' },
+        { kind: 'cardDesign', id: 'ember' },
+      ],
+    },
+    {
+      id: 'galaxy',
+      name: 'Galaxie-Paket',
+      nameEn: 'Galaxy pack',
+      items: [
+        { kind: 'theme', id: 'galaxy' },
+        { kind: 'playerSkin', id: 'galaxy' },
+        { kind: 'appIcon', id: 'galaxy' },
+        { kind: 'avatarFrame', id: 'galaxy' },
+        { kind: 'cardDesign', id: 'galaxy' },
+      ],
+    },
     // Opens every supporter extra for good, like the public code.
     { id: 'vip', name: 'Alle Supporter-Extras', nameEn: 'All supporter extras', items: [], unlockAll: true },
   ];
+  // 2.15: the big prize – every pack above in one code (not the VIP extras).
+  GIFT_PACKS.splice(GIFT_PACKS.length - 1, 0, {
+    id: 'collector',
+    name: 'Sammler-Paket',
+    nameEn: 'Collector pack',
+    items: GIFT_PACKS.filter((pack) => !pack.unlockAll)
+      .flatMap((pack) => pack.items)
+      .filter((item, index, all) => all.findIndex((other) => other.kind === item.kind && other.id === item.id) === index),
+  });
   const GIFT_SALT = 'cleanmusic-gift-v1:';
   const GIFT_PREFIX = 'GW';
   const GIFT_LENGTH = 16;
@@ -83,15 +131,15 @@
   ];
 
   const LOCKED = {
-    theme: ['synthwave', 'ozean', 'sonnenuntergang', 'terminal', 'gold', 'kirschbluete', 'frost'],
+    theme: ['synthwave', 'ozean', 'sonnenuntergang', 'terminal', 'gold', 'kirschbluete', 'frost', 'holo', 'ember', 'galaxy'],
     background: ['lava', 'waves', 'synthwave', 'nebula', 'rain', 'custom', 'fv', 'snow'],
     lyricsEffect: ['neon', 'wave', 'typer', 'zoom', 'lyricvideo', 'poster', 'brush', 'cinema', 'glitch', 'collage', 'synthwave', 'comic', 'cards', 'revolt', 'story', 'diary', 'news', 'terminal', 'tunnel', 'chat', 'aurora', 'concert', 'swiss', 'inferno', 'warp', 'vinyl', 'confetti', 'film', 'tape', 'polaroid', 'vhs', 'snowglobe', 'reels', 'phone', 'drive', 'arcade', 'aquarium'],
     vizStyle: ['mirror', 'particles', 'spiral', 'pixel', 'ring', 'starfield', 'crystal'],
     // 2.12: player skins, app icons, avatar frames and share-card designs.
-    playerSkin: ['glass', 'cassette', 'radio', 'gold'],
-    appIcon: ['neon', 'pixel', 'frost', 'gold'],
-    avatarFrame: ['neon', 'rainbow', 'frost', 'gold', 'diamond'],
-    cardDesign: ['neon', 'paper', 'frost', 'gold'],
+    playerSkin: ['glass', 'cassette', 'radio', 'gold', 'holo', 'ember', 'galaxy'],
+    appIcon: ['neon', 'pixel', 'frost', 'gold', 'holo', 'ember', 'galaxy'],
+    avatarFrame: ['neon', 'rainbow', 'frost', 'gold', 'diamond', 'holo', 'ember', 'galaxy'],
+    cardDesign: ['neon', 'paper', 'frost', 'gold', 'holo', 'ember', 'galaxy'],
   };
 
   // Free defaults (the app's own standards) a running trial falls back to.
@@ -371,8 +419,15 @@
     return isExtra(kind, id);
   }
 
+  // Extras the public code (and the trial) opens – the gift-only and
+  // single-code items are not part of it.
   function lockedCount() {
-    return Object.values(LOCKED).reduce((sum, list) => sum + list.length, 0);
+    return Object.entries(LOCKED).reduce((sum, [kind, list]) => sum + list.filter((id) => !itemOnly(kind, id)).length, 0);
+  }
+
+  // Every extra that only a code of its own opens (giveaway packs, item codes).
+  function giftOnlyCount() {
+    return Object.entries(LOCKED).reduce((sum, [kind, list]) => sum + list.filter((id) => itemOnly(kind, id)).length, 0);
   }
 
   function clean(stored) {
@@ -526,6 +581,7 @@
     inTrial,
     trialDaysLeft,
     lockedCount,
+    giftOnlyCount,
     initial,
     unlock,
     trialExpired,

@@ -405,7 +405,8 @@ offiziellen Seiten von Deezer, Apple Music, YouTube Music und Spotify.
 - **Gewinnspiel-Codes** (seit 2.12, `GW-XXXX-XXXX-XXXX-XXXX`, einlösbar unter
   Einstellungen → System) werden **nur kostenlos** verlost oder verschenkt – nie verkauft, nie
   gegen eine Spende, ein Abo oder eine andere Gegenleistung getauscht und nie als
-  Spenden-Dankeschön. Was sie öffnen (Gold-Paket, Diamant-Rahmen, alle Supporter-Extras), ist
+  Spenden-Dankeschön. Was sie öffnen (Gold-, Holo-, Glut-, Galaxie- und Sammler-Paket,
+  Diamant-Rahmen, alle Supporter-Extras), ist
   rein optisch; keine Funktion hängt daran. Die Teilnahme an einem Gewinnspiel darf nichts
   kosten (kein Kauf, keine Spende als Bedingung) – sonst wäre es ein Glücksspiel bzw. ein
   Verkauf. In der App liegen nur gesalzene SHA-256-Hashes der Codes

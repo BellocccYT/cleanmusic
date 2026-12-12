@@ -13882,7 +13882,7 @@ ipcMain.handle('tray-get', () => ({ closeToTray: closeToTray() }));
  * Only the files in renderer/assets/app-icons/ (renderer/core/cosmetics.js
  * APP_ICONS); the renderer checks the lock. The pinned shortcut keeps the
  * EXE icon – Windows reads that one from the file, not from the window. */
-const APP_ICON_IDS = ['default', 'dark', 'neon', 'pixel', 'frost', 'gold'];
+const APP_ICON_IDS = ['default', 'dark', 'neon', 'pixel', 'frost', 'gold', 'holo', 'ember', 'galaxy'];
 
 function appIconId() {
   const id = readConfig().appIcon;

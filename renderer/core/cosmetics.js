@@ -23,6 +23,9 @@
     { id: 'cassette', label: 'Kassette', labelEn: 'Cassette' },
     { id: 'radio', label: 'Retro-Radio', labelEn: 'Retro radio' },
     { id: 'gold', label: 'Gold', labelEn: 'Gold' },
+    { id: 'holo', label: 'Holo', labelEn: 'Holo' },
+    { id: 'ember', label: 'Glut', labelEn: 'Ember' },
+    { id: 'galaxy', label: 'Galaxie', labelEn: 'Galaxy' },
   ];
 
   const APP_ICONS = [
@@ -32,6 +35,9 @@
     { id: 'pixel', label: 'Pixel', labelEn: 'Pixel' },
     { id: 'frost', label: 'Frost', labelEn: 'Frost' },
     { id: 'gold', label: 'Gold', labelEn: 'Gold' },
+    { id: 'holo', label: 'Holo', labelEn: 'Holo' },
+    { id: 'ember', label: 'Glut', labelEn: 'Ember' },
+    { id: 'galaxy', label: 'Galaxie', labelEn: 'Galaxy' },
   ];
 
   const AVATAR_FRAMES = [
@@ -42,6 +48,9 @@
     { id: 'frost', label: 'Frost', labelEn: 'Frost' },
     { id: 'gold', label: 'Gold', labelEn: 'Gold' },
     { id: 'diamond', label: 'Diamant', labelEn: 'Diamond' },
+    { id: 'holo', label: 'Holo', labelEn: 'Holo' },
+    { id: 'ember', label: 'Glut', labelEn: 'Ember' },
+    { id: 'galaxy', label: 'Galaxie', labelEn: 'Galaxy' },
   ];
 
   const CARD_DESIGNS = [
@@ -50,6 +59,9 @@
     { id: 'paper', label: 'Papier', labelEn: 'Paper' },
     { id: 'frost', label: 'Frost', labelEn: 'Frost' },
     { id: 'gold', label: 'Gold', labelEn: 'Gold' },
+    { id: 'holo', label: 'Holo', labelEn: 'Holo' },
+    { id: 'ember', label: 'Glut', labelEn: 'Ember' },
+    { id: 'galaxy', label: 'Galaxie', labelEn: 'Galaxy' },
   ];
 
   const LISTS = {
@@ -80,6 +92,18 @@
       bg: '#14100a', panel: '#261d10', text: '#fff6e0', muted: '#d6c290',
       accent: '#f5c451', accentRgb: '245, 196, 81', accent2Rgb: '255, 226, 140', deco: 'gold',
     },
+    holo: {
+      bg: '#0d0b1a', panel: '#1a1630', text: '#f6f2ff', muted: '#b9b0dd',
+      accent: '#ff7ae0', accentRgb: '255, 122, 224', accent2Rgb: '122, 242, 255', deco: 'holo',
+    },
+    ember: {
+      bg: '#120805', panel: '#22120a', text: '#fff1e6', muted: '#d6ab90',
+      accent: '#ff7a2b', accentRgb: '255, 122, 43', accent2Rgb: '255, 209, 102', deco: 'ember',
+    },
+    galaxy: {
+      bg: '#060722', panel: '#12163f', text: '#f0f2ff', muted: '#a9b0e0',
+      accent: '#9b7bff', accentRgb: '155, 123, 255', accent2Rgb: '90, 209, 255', deco: 'galaxy',
+    },
   };
 
   // Wrapped share card (renderer/wrapped-story.js shareImage): its own slots.
@@ -88,6 +112,9 @@
     paper: { bg1: '#f7efdf', bg2: '#e9d6b2', shape: '#e7a170', accent: '#a8350a', ink: '#2a2118', deco: 'paper' },
     frost: { bg1: '#0b2340', bg2: '#1b5684', shape: '#bfe9ff', accent: '#8fdcff', ink: '#ffffff', deco: 'snow' },
     gold: { bg1: '#1a1208', bg2: '#3a2a0f', shape: '#f5c451', accent: '#ffd877', ink: '#fff6e0', deco: 'gold' },
+    holo: { bg1: '#1a0f33', bg2: '#08243a', shape: '#ff7ae0', accent: '#7af2ff', ink: '#ffffff', deco: 'holo' },
+    ember: { bg1: '#1f0904', bg2: '#4a1607', shape: '#ff7a2b', accent: '#ffd166', ink: '#ffffff', deco: 'ember' },
+    galaxy: { bg1: '#070826', bg2: '#1d1452', shape: '#9b7bff', accent: '#5ad1ff', ink: '#ffffff', deco: 'galaxy' },
   };
 
   function list(kind) {
@@ -124,6 +151,15 @@
 
   // Decoration of a share image on a 2D canvas context. Deterministic (the
   // snow uses a fixed seed), drawn behind the text.
+  // Small deterministic random source for the decorations.
+  function seeded(start) {
+    let seed = start;
+    return () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+  }
+
   function drawDeco(ctx, deco, width, height, colors) {
     if (!ctx || !deco) return;
     const accent = (colors && colors.accent) || '#ffffff';
@@ -168,11 +204,7 @@
       ctx.rotate(0.16);
       ctx.fillRect(0, 0, 200, 48);
     } else if (deco === 'snow') {
-      let seed = 7;
-      const rand = () => {
-        seed = (seed * 16807) % 2147483647;
-        return seed / 2147483647;
-      };
+      const rand = seeded(7);
       ctx.fillStyle = '#ffffff';
       for (let i = 0; i < 150; i += 1) {
         const radius = 1.5 + rand() * 4.5;
@@ -200,6 +232,87 @@
         ctx.closePath();
         ctx.fill();
       });
+    } else if (deco === 'holo') {
+      // Soft iridescent bands across the card plus a thin shimmering frame.
+      const bands = ['#ff7ae0', '#7af2ff', '#ffe98c', '#9b7bff'];
+      ctx.globalAlpha = 0.16;
+      ctx.lineWidth = height * 0.06;
+      bands.forEach((color, index) => {
+        ctx.strokeStyle = color;
+        ctx.beginPath();
+        const y = height * (0.12 + index * 0.24);
+        ctx.moveTo(-40, y + 220);
+        ctx.lineTo(width + 40, y - 220);
+        ctx.stroke();
+      });
+      ctx.globalAlpha = 0.75;
+      ctx.lineWidth = 5;
+      bands.forEach((color, index) => {
+        ctx.strokeStyle = color;
+        const side = index % 2 ? width - 30 : 30;
+        ctx.beginPath();
+        ctx.moveTo(side, 30 + index * (height / 4));
+        ctx.lineTo(side, 30 + (index + 1) * (height / 4) - 60);
+        ctx.stroke();
+      });
+    } else if (deco === 'ember') {
+      // Glowing embers rising from the bottom edge.
+      const rand = seeded(11);
+      const glow = ctx.createLinearGradient ? ctx.createLinearGradient(0, height, 0, height * 0.55) : null;
+      if (glow && glow.addColorStop) {
+        glow.addColorStop(0, 'rgba(255, 106, 43, 0.38)');
+        glow.addColorStop(1, 'rgba(255, 106, 43, 0)');
+        ctx.fillStyle = glow;
+        ctx.fillRect(0, height * 0.55, width, height * 0.45);
+      }
+      ctx.shadowBlur = 12;
+      for (let i = 0; i < 90; i += 1) {
+        const y = height - Math.pow(rand(), 1.8) * height * 0.85;
+        const color = rand() > 0.5 ? accent : accent2;
+        ctx.fillStyle = color;
+        ctx.shadowColor = color;
+        ctx.globalAlpha = 0.25 + rand() * 0.6;
+        ctx.beginPath();
+        ctx.arc(rand() * width, y, 1.5 + rand() * 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else if (deco === 'galaxy') {
+      // A faint nebula, many small stars and a few bright ones with a cross.
+      const rand = seeded(23);
+      ctx.globalAlpha = 0.18;
+      ctx.fillStyle = accent;
+      ctx.beginPath();
+      ctx.ellipse
+        ? ctx.ellipse(width * 0.7, height * 0.28, width * 0.42, height * 0.12, -0.5, 0, Math.PI * 2)
+        : ctx.arc(width * 0.7, height * 0.28, width * 0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = accent2;
+      ctx.beginPath();
+      ctx.ellipse
+        ? ctx.ellipse(width * 0.25, height * 0.78, width * 0.38, height * 0.1, 0.4, 0, Math.PI * 2)
+        : ctx.arc(width * 0.25, height * 0.78, width * 0.26, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      for (let i = 0; i < 220; i += 1) {
+        ctx.globalAlpha = 0.2 + rand() * 0.6;
+        ctx.beginPath();
+        ctx.arc(rand() * width, rand() * height, 0.8 + rand() * 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 0.9;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 6; i += 1) {
+        const x = rand() * width;
+        const y = rand() * height;
+        const size = 10 + rand() * 14;
+        ctx.beginPath();
+        ctx.moveTo(x - size, y);
+        ctx.lineTo(x + size, y);
+        ctx.moveTo(x, y - size);
+        ctx.lineTo(x, y + size);
+        ctx.stroke();
+      }
     }
     ctx.restore();
   }

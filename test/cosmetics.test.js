@@ -111,7 +111,9 @@ check('drawDeco paints every decoration on a canvas stub and ignores unknown one
       },
     }
   );
-  for (const deco of ['neon', 'paper', 'snow', 'gold']) {
+  const decos = Array.from(new Set(Object.values(C.CARD_PALETTES).map((palette) => palette.deco)));
+  assert.ok(decos.length >= 7);
+  for (const deco of decos) {
     calls.length = 0;
     C.drawDeco(ctx, deco, 1080, 1920, { accent: '#ff0000', accent2: 'rgb(0, 0, 255)' });
     assert.ok(calls.length > 3, deco);

@@ -6,7 +6,8 @@
  *   node tools/make-gift-codes.js <pack> [count]
  *   node tools/make-gift-codes.js gold 50
  *
- * Packs: see GIFT_PACKS in renderer/core/supporter.js (gold, diamond, vip).
+ * Packs: see GIFT_PACKS in renderer/core/supporter.js (gold, diamond, holo,
+ * ember, galaxy, collector, vip).
  *
  * Every code is random (GW-XXXX-XXXX-XXXX-XXXX, 80 bits, Crockford Base32).
  * Only its salted SHA-256 hash goes into renderer/core/gift-codes.js – the

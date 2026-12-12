@@ -11440,6 +11440,7 @@
       'Danach direkt „Gemeinsam hören starten“: Die neue Playlist lässt sich teilen und im Raum abspielen – lokale Dateien konnten die anderen bisher nicht hören. Spielst du im Raum eine lokale Datei, schlägt CleanMusic die Umwandlung vor.',
       'Deutlich weniger GPU-Last: Visualizer, Live-Hintergrund und Songtext-Bühne fragen nur noch so oft nach einem Bild, wie sie wirklich zeichnen (vorher bei jedem Bildschirm-Frame – auf 240-Hz-Monitoren 240-mal pro Sekunde), und schlafen, wenn nichts zu sehen ist. Die Startseite braucht ohne Wiedergabe fast keine GPU mehr, „Ausgewogen“ beim Abspielen rund ein Drittel, der Sparmodus fast nichts.',
       'Leistung selbst einstellen: Einstellungen → Darstellung → „Leistung & GPU“ hat jetzt die Stufe „Eigene“ mit Feineinstellungen – Bildrate (5–60 fps), Auflösung von Visualizer und Live-Hintergrund, Details, Leuchten, optische Effekte, Dauer-Animationen (Aus/Sparsam/Flüssig), Deko im Songtext-Vollbild, Visualizer bei Pause, „Alles anhalten, wenn CleanMusic nicht aktiv ist“ und bewegte Hintergründe. Dazu lässt sich die Hardwarebeschleunigung abschalten (gilt nach einem Neustart).',
+      'Neue Gewinnspiel-Pakete: Holo, Glut und Galaxie – jeweils ein eigenes Theme, Player-Skin, App-Symbol, Profil-Rahmen und eine Teilen-Karte – dazu das Sammler-Paket mit allem in einem Code. Einlösen unter Einstellungen → System → „Code einlösen“; dort steht jetzt auch, was es zu gewinnen gibt. Gewinnspiel-Codes sind immer kostenlos.',
     ],
     '2.14.1': [
       'Weniger GPU-Last: keine Backdrop-Blurs mehr, statische App-Hintergründe, pausierte Deko-Loops in den Songtext-Stilen, 15 statt 24 fps und kleinere Canvas-Auflösung im Standard. Für noch weniger im Vollbild: Einstellungen → Darstellung → Leistung → „Sparmodus“.',
@@ -11830,6 +11831,7 @@
       'Then “Start listening together” right away: the new playlist can be shared and played in a room – the others could never hear local files before. If you play a local file in a room, CleanMusic suggests the conversion.',
       'Much lower GPU load: the visualizer, live background and lyric stage only ask for a frame as often as they really draw (before: on every screen frame – 240 times a second on 240 Hz monitors) and sleep while nothing is visible. The home page needs almost no GPU without playback, “Balanced” about a third while playing, Saver almost nothing.',
       'Set performance yourself: Settings → Appearance → “Performance & GPU” now has the level “Custom” with fine-tuning – frame rate (5–60 fps), visualizer and live background resolution, details, glow, visual effects, endless animations (off/light/smooth), fullscreen lyric decoration, visualizer while paused, “Stop everything while CleanMusic is not active” and moving backgrounds. Hardware acceleration can be switched off as well (takes effect after a restart).',
+      'New giveaway packs: Holo, Ember and Galaxy – each with its own theme, player skin, app icon, avatar frame and share card – plus the Collector pack with everything in one code. Redeem them under Settings → System → “Redeem a code”, which now also lists what you can win. Giveaway codes are always free.',
     ],
     '2.14.1': [
       'Lower GPU load: no backdrop blurs, static app backgrounds, paused decoration loops in the lyric styles, 15 instead of 24 fps and a smaller canvas resolution by default. For even less in fullscreen: Settings → Appearance → Performance → “Saver”.',
@@ -15666,16 +15668,52 @@
     const C = window.CMCosmetics;
     const lang = CMI18n.lang();
     return (pack.items || []).map((item) => {
-      const name = C ? C.label(item.kind, item.id, lang) : item.id;
-      return t('gift.itemLine', { kind: t(`extras.kind.${item.kind}`), name });
+      // Cosmetics have their own labels; themes, backgrounds and other extras
+      // use the names the achievements view shows.
+      if (C && C.known(item.kind, item.id)) {
+        return t('gift.itemLine', { kind: t(`extras.kind.${item.kind}`), name: C.label(item.kind, item.id, lang) });
+      }
+      return t('gift.itemLine', { kind: t(`ach.kind.${item.kind}`), name: achievementExtraName(item.kind, item.id) });
     });
   }
 
-  function giftPop(pack) {
+  // One line about a pack: its items, the packs a collector pack holds, or
+  // for the VIP pack the number of supporter extras.
+  function giftPackDesc(pack, { done = false } = {}) {
     const S = window.CMSupporter;
-    const desc = pack.unlockAll
-      ? t('gift.vipDesc', { count: S ? S.lockedCount() : 0 })
-      : giftItemNames(pack).join(' · ');
+    if (pack.unlockAll) return t(done ? 'gift.vipDesc' : 'gift.vipLine', { count: S ? S.lockedCount() : 0 });
+    const keys = (pack.items || []).map((item) => `${item.kind}:${item.id}`);
+    const inside = S
+      ? S.GIFT_PACKS.filter(
+          (other) =>
+            other !== pack && !other.unlockAll && other.items.length && other.items.every((item) => keys.includes(`${item.kind}:${item.id}`))
+        )
+      : [];
+    if (inside.length >= 2) return t('gift.collectorLine', { packs: formatList(inside.map(itemName)), count: keys.length });
+    return giftItemNames(pack).join(' · ');
+  }
+
+  // "What can be won": every pack with its contents, owned ones ticked.
+  function giftPacksHtml(owned) {
+    const S = window.CMSupporter;
+    if (!S || !Array.isArray(S.GIFT_PACKS) || !S.GIFT_PACKS.length) return '';
+    const rows = S.GIFT_PACKS.map((pack) => {
+      const has = owned.includes(pack);
+      const desc = giftPackDesc(pack);
+      return `<li class="${has ? 'owned' : ''}">
+          <strong>${has ? '✓' : '🎁'} ${esc(itemName(pack))}</strong>
+          <small>${esc(desc)}</small>
+        </li>`;
+    }).join('');
+    return `
+          <details class="redeem-packs">
+            <summary>${t('gift.packsTitle', { count: S.GIFT_PACKS.length })}</summary>
+            <ul>${rows}</ul>
+          </details>`;
+  }
+
+  function giftPop(pack) {
+    const desc = giftPackDesc(pack, { done: true });
     achievementPopQueue.push({
       custom: { icon: '🎁', kicker: t('gift.popKicker'), title: itemName(pack), desc, reward: t('gift.popReward') },
     });
@@ -15775,6 +15813,7 @@
                   <button type="button" class="btn ghost small" data-redeem-show>${t('gift.show')}</button></div>`
               : ''
           }
+          ${giftPacksHtml(owned)}
         </div>`;
   }
 

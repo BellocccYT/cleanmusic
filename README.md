@@ -1327,8 +1327,11 @@ normales Supporter-Extra.
 **Gewinnspiel-Codes:** Bei Gewinnspielen (z. B. im Discord oder auf Twitch) gibt es ab und zu
 Codes der Form `GW-XXXX-XXXX-XXXX-XXXX`. Einlösen unter *Einstellungen → System → Code
 einlösen* – je nach Code gibt es das Gold-Paket (Player-Skin, App-Symbol, Profil-Rahmen und
-Teilen-Karte in Gold), den Diamant-Rahmen oder alle Supporter-Extras. Gold und Diamant gibt es
-nur über Gewinnspiel-Codes; sie sind rein optisch. Gewinnspiel-Codes sind **immer kostenlos**
+Teilen-Karte in Gold), den Diamant-Rahmen, seit 2.15 das Holo-, Glut- oder Galaxie-Paket (je
+Theme, Player-Skin, App-Symbol, Profil-Rahmen und Teilen-Karte), das Sammler-Paket (alles davon
+in einem Code) oder alle Supporter-Extras. Was es zu gewinnen gibt, steht direkt unter dem
+Eingabefeld. Gold, Diamant, Holo, Glut und Galaxie gibt es nur über Gewinnspiel-Codes; sie sind
+rein optisch. Gewinnspiel-Codes sind **immer kostenlos**
 und werden nie verkauft oder gegen Spenden vergeben. In der App steckt nur eine Liste
 gesalzener Hashes, keine Codes im Klartext; neue Codes gelten ab dem nächsten Release.
 
