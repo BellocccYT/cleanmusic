@@ -117,6 +117,17 @@ async function js(win, code) {
   return win.webContents.executeJavaScript(code);
 }
 
+// A hidden, locked or idle screen lets Chromium skip frames, and capturePage
+// then returns an older picture. Force a fresh frame and wait for it.
+async function freshFrame(win) {
+  win.webContents.invalidate();
+  await js(win, `new Promise((resolve) => {
+    const done = setTimeout(resolve, 1200);
+    requestAnimationFrame(() => requestAnimationFrame(() => { clearTimeout(done); resolve(); }));
+  })`).catch(() => {});
+  await wait(120);
+}
+
 // Closes whatever floats on top so every view starts the same.
 const RESET = `(() => {
   const C = window.CleanMusic;
@@ -146,11 +157,14 @@ const VIEWS = [
 app.whenReady().then(async () => {
   try {
     let win = await mainWindow();
+    win.webContents.setBackgroundThrottling(false);
     const info = await js(win, 'window.cm.getInfo()').catch(() => ({}));
     await js(win, seedScript(String((info && info.version) || '')));
     win.webContents.reload();
     await wait(800);
     win = await mainWindow();
+    win.webContents.setBackgroundThrottling(false);
+    win.show();
     await wait(2500); // charts and recommendations
     // A title in the player (muted), so the bar and the fullscreen view show something.
     await js(win, `window.CleanMusic.playList('favorites', 0)`);
@@ -167,6 +181,7 @@ app.whenReady().then(async () => {
           await wait(150);
           await js(win, code).catch((error) => console.error(name, error.message));
           await wait(settle || 700);
+          await freshFrame(win);
           const image = await win.webContents.capturePage();
           const file = path.join(OUT, `${theme.id}-${name}-${width}x${height}.jpg`);
           fs.writeFileSync(file, image.toJPEG(84));

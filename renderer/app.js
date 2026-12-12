@@ -25093,6 +25093,13 @@
     if (!theme) return;
     const c = theme.colors;
     const root = document.documentElement;
+    // Text shades that read at 4.5:1 on every surface of the theme (2.15);
+    // the theme's hues stay, only too faint shades move toward the text colour.
+    const C = window.CMContrast;
+    const surfaces = [c.bg, c.panel, c.panel2];
+    const shade = (color) => (C ? C.hex(C.readable(color, surfaces, { toward: c.text })) : color);
+    const fill = (color) => (C ? C.hex(C.readable(color, [c.onAccent], { toward: C.extreme(c.onAccent) })) : color);
+    const muted = shade(c.muted);
     const vars = {
       '--bg': c.bg,
       '--bg-2': c.bg2,
@@ -25102,8 +25109,14 @@
       '--border': c.border,
       '--border-soft': c.borderSoft,
       '--text': c.text,
-      '--muted': c.muted,
+      '--muted': muted,
       '--muted-2': c.muted2,
+      '--subtle': shade(c.muted2),
+      '--accent-2-text': shade(c.accent2),
+      '--accent-2-fill': fill(c.accent2),
+      '--ok-text': shade(c.ok),
+      '--warn-text': shade(c.warn),
+      '--danger-text': shade(c.danger),
       '--accent-2': c.accent2,
       '--danger': c.danger,
       '--ok': c.ok,
@@ -25112,7 +25125,7 @@
       '--bg-rgb': hexToRgb(c.bg).join(', '),
       '--panel-rgb': hexToRgb(c.panel2).join(', '),
       '--border-rgb': hexToRgb(c.border).join(', '),
-      '--muted-rgb': hexToRgb(c.muted).join(', '),
+      '--muted-rgb': hexToRgb(muted).join(', '),
       '--accent-2-rgb': hexToRgb(c.accent2).join(', '),
       '--danger-rgb': hexToRgb(c.danger).join(', '),
       '--ok-rgb': hexToRgb(c.ok).join(', '),
@@ -25144,6 +25157,13 @@
     const root = document.documentElement;
     root.style.setProperty('--accent', rgbToHex(rgb));
     root.style.setProperty('--accent-rgb', rgb.join(', '));
+    // Accent as text and behind on-accent text, readable in every theme (2.15).
+    const theme = currentTheme();
+    const C = window.CMContrast;
+    if (!C || !theme) return;
+    const c = theme.colors;
+    root.style.setProperty('--accent-text', C.hex(C.readable(rgb, [c.bg, c.panel, c.panel2], { toward: c.text })));
+    root.style.setProperty('--accent-fill', C.hex(C.readable(rgb, [c.onAccent], { toward: C.extreme(c.onAccent) })));
   }
 
   function setTheme(id) {
