@@ -1268,6 +1268,24 @@ function createMainWindow() {
       console.log(
         `SMOKE_WIDEVINE: ${widevine ? `${widevine.version} @ ${widevine.dir}` : 'not found'}`
       );
+      // Start-up timing (2.15): only reported, never a failure. Marks come from
+      // init() in renderer/app.js; tools/perf-app.js measures a big library.
+      try {
+        const timing = await mainWindow.webContents.executeJavaScript(`(() => {
+          const out = {};
+          performance.getEntriesByType('mark').forEach((m) => {
+            const k = m.name.startsWith('cm:') ? m.name.slice(3) : '';
+            if (k && !(k in out)) out[k] = Math.round(m.startTime);
+          });
+          const nav = performance.getEntriesByType('navigation')[0] || {};
+          out.domContentLoaded = Math.round(nav.domContentLoadedEventEnd || 0);
+          out.domNodes = document.getElementsByTagName('*').length;
+          return out;
+        })()`);
+        console.log('SMOKE_TIMING:', JSON.stringify(timing));
+      } catch (error) {
+        console.log('SMOKE_TIMING:', JSON.stringify({ error: cleanText(error && error.message, 120) }));
+      }
 
       // Pure helpers that had real bugs – keep them covered.
       try {

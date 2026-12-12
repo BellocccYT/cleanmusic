@@ -1,0 +1,59 @@
+{
+  "label": "before",
+  "at": "2026-12-12T02:32:06.320Z",
+  "readyMs": 3211,
+  "domContentLoaded": 1217,
+  "loadEvent": 3160,
+  "marks": {
+    "init": 140,
+    "applied": 141,
+    "sidebar": 142,
+    "home": 1058,
+    "views": 1059,
+    "favorites": 1159,
+    "achievements": 1161,
+    "settings": 1162,
+    "ready": 1194
+  },
+  "heapMB": 82,
+  "domNodes": 58169,
+  "songRows": 2042,
+  "longTasks": {
+    "count": 1,
+    "total": 1087,
+    "max": 1087
+  },
+  "views": {
+    "home": 45,
+    "favorites": 593,
+    "playlist200": 161,
+    "history": 1770,
+    "settings": 184,
+    "queue": 32,
+    "queueClose": 22,
+    "home2": 75
+  },
+  "domNodesAfter": 201381,
+  "idle": {
+    "Browser": {
+      "count": 1,
+      "memMB": 195,
+      "cpu": 0
+    },
+    "GPU": {
+      "count": 1,
+      "memMB": 249,
+      "cpu": 0.47
+    },
+    "Utility": {
+      "count": 2,
+      "memMB": 138,
+      "cpu": 0
+    },
+    "Tab": {
+      "count": 1,
+      "memMB": 1274,
+      "cpu": 1.84
+    }
+  }
+}

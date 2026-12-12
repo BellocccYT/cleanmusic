@@ -55,7 +55,23 @@
     return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   }
 
+  // normKey runs for every title and artist of the library (mixes, taste,
+  // dedupe); the same names come up again and again, so results are cached
+  // (2.15). Bounded: the cache starts over at NORM_CACHE_MAX entries.
+  const NORM_CACHE_MAX = 20000;
+  const normCache = new Map();
+
   function normKey(value) {
+    const raw = String(value || '');
+    const hit = normCache.get(raw);
+    if (hit !== undefined) return hit;
+    const key = normKeyRaw(raw);
+    if (normCache.size >= NORM_CACHE_MAX) normCache.clear();
+    normCache.set(raw, key);
+    return key;
+  }
+
+  function normKeyRaw(value) {
     return String(value || '')
       .toLowerCase()
       .normalize('NFKD')

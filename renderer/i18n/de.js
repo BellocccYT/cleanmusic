@@ -1189,6 +1189,7 @@
     'import.replacedCount': '{count} durch ähnliche Titel ersetzt',
     'import.untickedMark': 'abgewählt',
 
+    'rows.more': '{count} weitere Titel anzeigen',
     'localpl.button': 'In Playlist umwandeln',
     'localpl.buttonTitle': 'Sucht deine Dateien im Katalog und legt daraus eine CleanMusic-Playlist an – die kannst du teilen und gemeinsam hören.',
     'localpl.folderButton': 'Als Playlist',

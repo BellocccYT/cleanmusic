@@ -1179,6 +1179,7 @@
     'import.replacedCount': '{count} replaced by similar tracks',
     'import.untickedMark': 'unticked',
 
+    'rows.more': 'Show {count} more titles',
     'localpl.button': 'Turn into playlist',
     'localpl.buttonTitle': 'Looks up your files in the catalogue and builds a CleanMusic playlist you can share and listen to together.',
     'localpl.folderButton': 'As playlist',

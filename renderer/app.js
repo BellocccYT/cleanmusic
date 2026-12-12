@@ -3854,8 +3854,25 @@
     return CMTaste.skipPenalty(state.taste, entry, Date.now());
   }
 
+  // id → history row, rebuilt only when the history array changes (2.15):
+  // the mixes score every title of the library against the history.
+  const tasteHistory = { list: null, length: -1, index: null };
+  function tasteHistoryIndex() {
+    if (tasteHistory.list !== history || tasteHistory.length !== history.length) {
+      tasteHistory.list = history;
+      tasteHistory.length = history.length;
+      tasteHistory.index = CMTaste.historyIndex(history);
+    }
+    return tasteHistory.index;
+  }
+
   function tasteScore(entry) {
-    return CMTaste.score(state.taste, entry, { favoriteIds: favIds, history, now: Date.now() });
+    return CMTaste.score(state.taste, entry, {
+      favoriteIds: favIds,
+      history,
+      historyIndex: tasteHistoryIndex(),
+      now: Date.now(),
+    });
   }
 
   function tasteArtists(limit = 5) {
@@ -5428,10 +5445,67 @@
     return t('playlist.countOf', { shown: filteredFavorites().length, total: favBase().length });
   }
 
+  /* Long lists in steps (2.15) ---------------------------------------- *
+   * 2000 favourites or 5000 history rows used to land in the DOM at once
+   * (up to 200 000 nodes, over a second per view). Now the first ROW_STEP
+   * rows render, the rest follow when the end of the list comes into view or
+   * on the button. data-index stays the position in the whole list, so
+   * playing, selection, menus and "play all" work unchanged. */
+  const ROW_STEP = 200;
+  const rowSources = {};
+  let rowsObserver = null;
+
+  function moreRowsHtml(source, shown, total) {
+    if (shown >= total) return '';
+    return `<div class="rows-more" data-rows-source="${esc(source)}" data-shown="${shown}" data-total="${total}">
+              <button class="btn ghost small" type="button" data-rows-more>${esc(
+                t('rows.more', { count: total - shown })
+              )}</button>
+            </div>`;
+  }
+
+  function appendRows(marker) {
+    if (!marker || !marker.isConnected) return;
+    const source = rowSources[marker.dataset.rowsSource];
+    const shown = Number(marker.dataset.shown) || 0;
+    const total = Number(marker.dataset.total) || 0;
+    if (rowsObserver) rowsObserver.unobserve(marker);
+    if (!source || shown >= total) {
+      marker.remove();
+      return;
+    }
+    const end = Math.min(total, shown + ROW_STEP);
+    marker.insertAdjacentHTML('beforebegin', source(shown, end));
+    if (end >= total) {
+      marker.remove();
+      return;
+    }
+    marker.dataset.shown = String(end);
+    const button = marker.querySelector('[data-rows-more]');
+    if (button) button.textContent = t('rows.more', { count: total - end });
+    // Observing again reports the current state: still in view → next step.
+    if (rowsObserver) rowsObserver.observe(marker);
+  }
+
+  function watchMoreRows(root) {
+    const markers = (root || document).querySelectorAll('.rows-more');
+    if (!markers.length) return;
+    if (!rowsObserver && 'IntersectionObserver' in window) {
+      rowsObserver = new IntersectionObserver(
+        (items) => items.forEach((item) => item.isIntersecting && appendRows(item.target)),
+        { rootMargin: '0px 0px 900px 0px' }
+      );
+    }
+    if (rowsObserver) markers.forEach((marker) => rowsObserver.observe(marker));
+  }
+
   function favoritesRowsHtml() {
     const list = filteredFavorites();
     if (list.length) {
-      return `<div class="song-list">${list.map((entry, index) => songRow(entry, index, 'favorites')).join('')}</div>`;
+      rowSources.favorites = (start, end) =>
+        list.slice(start, end).map((entry, offset) => songRow(entry, start + offset, 'favorites')).join('');
+      const first = Math.min(list.length, ROW_STEP);
+      return `<div class="song-list">${rowSources.favorites(0, first)}${moreRowsHtml('favorites', first, list.length)}</div>`;
     }
     if (String(state.favQuery || '').trim() || state.favSort !== 'custom') {
       return `<div class="empty compact">
@@ -5452,6 +5526,7 @@
   function updateFavoritesRows() {
     const host = $('#fav-rows');
     if (host) host.innerHTML = favoritesRowsHtml();
+    watchMoreRows(host);
     const count = $('#fav-view-count');
     if (count) count.textContent = favCountText();
   }
@@ -5529,21 +5604,34 @@
         </section>
       </div>`;
 
+    watchMoreRows(host);
     renderFavRecs();
+  }
+
+  // Rows start…end of the history view, with a day heading where the day changes.
+  function historyRowsChunk(rows, start, end) {
+    let lastDay = start > 0 && rows[start - 1] ? dayKeyOf(rows[start - 1].last) : '';
+    let out = '';
+    for (let index = start; index < end; index += 1) {
+      const row = rows[index];
+      const day = dayKeyOf(row.last);
+      if (day !== lastDay) out += `<div class="history-day">${esc(historyDayLabel(row.last))}</div>`;
+      lastDay = day;
+      out += songRow(row.entry, index, 'historyview');
+    }
+    return out;
   }
 
   function historyRowsHtml() {
     const rows = historyViewRows();
     if (rows.length) {
-      let lastDay = '';
-      let index = 0;
-      const parts = rows.map((row) => {
-        const day = dayKeyOf(row.last);
-        const head = day !== lastDay ? `<div class="history-day">${esc(historyDayLabel(row.last))}</div>` : '';
-        lastDay = day;
-        return head + songRow(row.entry, index++, 'historyview');
-      });
-      return `<div class="song-list history-list">${parts.join('')}</div>`;
+      rowSources.historyview = (start, end) => historyRowsChunk(rows, start, end);
+      const first = Math.min(rows.length, ROW_STEP);
+      return `<div class="song-list history-list">${historyRowsChunk(rows, 0, first)}${moreRowsHtml(
+        'historyview',
+        first,
+        rows.length
+      )}</div>`;
     }
     if (String(state.historyQuery || '').trim()) {
       return `<div class="empty compact">
@@ -5563,6 +5651,7 @@
   function updateHistoryRows() {
     const host = $('#history-rows');
     if (host) host.innerHTML = historyRowsHtml();
+    watchMoreRows(host);
     const count = $('#history-count');
     if (count) {
       count.textContent = String(state.historyQuery || '').trim()
@@ -5613,6 +5702,7 @@
 
         <div id="history-rows">${historyRowsHtml()}</div>
       </div>`;
+    watchMoreRows(host);
   }
 
   function clearHistory() {
@@ -28611,6 +28701,11 @@ ${updatePanel()}
     const search = $('#global-search');
     const content = $('#content');
 
+    document.addEventListener('click', (event) => {
+      const more = event.target.closest('[data-rows-more]');
+      if (more) appendRows(more.closest('.rows-more'));
+    });
+
     search.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') {
         const query = search.value.trim();
@@ -30788,7 +30883,13 @@ ${updatePanel()}
    * Boot
    * ---------------------------------------------------------------- */
 
+  // Start-up timing marks (2.15): tools/perf-app.js and SMOKE_TIMING read them.
+  function perfMark(name) {
+    try { performance.mark(`cm:${name}`); } catch { /* old engines */ }
+  }
+
   function init() {
+    perfMark('init');
     CMI18n.setLang(state.settings.language);
     // The main process shows its own dialogs, tray and notifications; keep it
     // in sync (and in cleanmusic-config.json for the next start).
@@ -30808,18 +30909,25 @@ ${updatePanel()}
       bridge.diagnosticError(`unhandledrejection: ${String(reason)}`);
     });
 
+    perfMark('applied');
     restoreLibrary();
     buildSidebar();
+    perfMark('sidebar');
     buildHome();
+    perfMark('home');
     buildSearch('');
     buildRadio();
     renderLocal();
+    perfMark('views');
     renderFavorites();
+    perfMark('favorites');
     supporterState();
     checkTrialReset(Date.now(), true);
     checkSeasonReset(Date.now(), true);
     syncAchievements({ quiet: true });
+    perfMark('achievements');
     renderSettings();
+    perfMark('settings');
     initSocial();
     applyNavLayout(state.settings.navLayout, { save: false });
     applyPlayerFloat(state.settings.playerFloat, { save: false, render: false });
@@ -31023,6 +31131,7 @@ ${updatePanel()}
     setTransportEnabled(false);
     updateNowPlayingActions();
     updateMuteIcon();
+    perfMark('ready');
 
     bridge
       .getInfo()
@@ -32936,6 +33045,7 @@ ${updatePanel()}
         localMood = 'all';
         state.library = { tracks: [], entries: files.slice(), folder: null };
         showView('local');
+        renderLocal();
         out.viewButton = Boolean(document.querySelector('#view-local [data-local-action="to-playlist"]'));
         out.folderLink = document.querySelectorAll('#view-local [data-local-folder-playlist]').length;
         state.library = savedLibrary;

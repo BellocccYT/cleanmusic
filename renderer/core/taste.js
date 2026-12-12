@@ -72,6 +72,15 @@
     return Math.min(2.6, penalty);
   }
 
+  // id → history row (first row wins, like Array.find).
+  function historyIndex(history) {
+    const map = new Map();
+    (Array.isArray(history) ? history : []).forEach((row) => {
+      if (row && row.entry && row.entry.id && !map.has(row.entry.id)) map.set(row.entry.id, row);
+    });
+    return map;
+  }
+
   /**
    * How much the profile likes a title, roughly −8 … 8.
    * `options` = { favoriteIds: Set, history: rows, now }.
@@ -91,9 +100,14 @@
 
     if (options.favoriteIds && options.favoriteIds.has(entry.id)) value += 1.2;
 
-    const played = (Array.isArray(options.history) ? options.history : []).find(
-      (row) => row && row.entry && row.entry.id === entry.id
-    );
+    // A Map from historyIndex() keeps big libraries fast (one lookup instead
+    // of a walk through up to 5000 history rows per title).
+    const played =
+      options.historyIndex instanceof Map
+        ? options.historyIndex.get(entry.id)
+        : (Array.isArray(options.history) ? options.history : []).find(
+            (row) => row && row.entry && row.entry.id === entry.id
+          );
     if (played) {
       const age = (now - played.last) / DAY;
       value += Math.min(2.2, (Number(played.plays) || 0) * 0.4) * Math.exp(-age / 120);
@@ -285,6 +299,7 @@
     trackValue,
     artistValue,
     skipPenalty,
+    historyIndex,
     score,
     artistScores,
     artists,

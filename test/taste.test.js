@@ -91,6 +91,24 @@ check('score combines taste, favourites, plays and skips', () => {
   assert.ok(T.score(bad, entry('a'), { now: NOW }) >= -8);
 });
 
+check('score with a history index matches the plain walk', () => {
+  const taste = freshTaste();
+  const history = [
+    { entry: entry('a'), plays: 3, last: NOW - 10 * DAY },
+    { entry: entry('b'), plays: 1, last: NOW },
+    { entry: entry('a'), plays: 9, last: NOW },
+  ];
+  const index = T.historyIndex(history);
+  assert.equal(index.size, 2);
+  assert.equal(index.get('a').plays, 3); // first row wins, like Array.find
+  ['a', 'b', 'c'].forEach((id) => {
+    const plain = T.score(taste, entry(id), { history, now: NOW });
+    const fast = T.score(taste, entry(id), { history, historyIndex: index, now: NOW });
+    assert.equal(fast, plain);
+  });
+  assert.equal(T.historyIndex(null).size, 0);
+});
+
 check('artistScores and artists rank the seeds', () => {
   const taste = freshTaste();
   taste.artists[T.artistKey('Loved')] = { value: 1, n: 'Loved', dz: '7' };

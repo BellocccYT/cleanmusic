@@ -1644,6 +1644,12 @@ h3 {
   box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.5);
 }
 
+.rows-more {
+  display: flex;
+  justify-content: center;
+  padding: var(--space-3) 0 var(--space-1);
+}
+
 .song-row.selected:hover {
   background: rgba(var(--accent-rgb), 0.2);
 }
