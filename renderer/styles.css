@@ -6622,6 +6622,22 @@ html.bg-hidden .fs-glow { animation-play-state: paused !important; }
 .performance-row small { color: var(--muted); }
 .performance-row .select-input { width: 100%; }
 .performance-note { margin: 10px 0 0; }
+/* 2.15: fine-tuning of the performance level */
+.perf-fine { margin: var(--space-4) 0 0; border-top: 1px solid var(--hairline); padding-top: var(--space-3); }
+.perf-fine > summary { cursor: pointer; font-weight: var(--fw-semibold, 600); color: var(--text); padding: var(--space-1) 0; }
+.perf-fine > p { margin: var(--space-2) 0 var(--space-1); }
+.perf-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(160px, .6fr); align-items: center; gap: 12px; margin: var(--space-3) 0 0; }
+.perf-row > span:first-child { display: grid; gap: 3px; }
+.perf-row small, .perf-toggle small { color: var(--muted); }
+.perf-row .select-input { width: 100%; }
+.perf-range { display: flex; align-items: center; gap: var(--space-2); }
+.perf-range input[type='range'] { flex: 1; min-width: 0; accent-color: var(--accent); }
+.perf-range output { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: var(--fs-sm); }
+.perf-toggle { margin-top: var(--space-2); }
+.perf-presets { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-4); }
+.perf-hw { margin-top: var(--space-4); border-top: 1px solid var(--hairline); padding-top: var(--space-3); }
+.perf-hw-status { margin: var(--space-2) 0; }
+@media (max-width: 640px) { .perf-row { grid-template-columns: 1fr; } }
 .eq-preset-row { display: grid; grid-template-columns: minmax(90px, .4fr) 1fr; align-items: center; gap: 12px; margin: 12px 0; }
 .eq-advanced { display: grid; gap: 12px; }
 #eq-curve { display: block; width: 100%; height: 128px; border: 1px solid var(--border-soft); border-radius: 10px; background: rgba(var(--bg-rgb), .22); }
@@ -11429,30 +11445,79 @@ html *::after {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
 }
-html[data-perf='balanced'] #app-bg,
-html[data-perf='balanced'] #app-bg::before,
-html[data-perf='balanced'] #app-bg::after,
-html[data-perf='saver'] #app-bg,
-html[data-perf='saver'] #app-bg::before,
-html[data-perf='saver'] #app-bg::after {
+/* 2.15: own switches instead of the level name (core/perf.js attributes) –
+   so "custom" can combine them freely. Static app backgrounds: */
+html[data-perf-bg='static'] #app-bg,
+html[data-perf-bg='static'] #app-bg::before,
+html[data-perf-bg='static'] #app-bg::after {
   animation: none !important;
 }
 /* Fullscreen lyrics: the decorative layers (stars, confetti, rain, fish,
-   scanlines) stay visible but stop their infinite loops at Balanced/Saver. */
-html[data-perf='balanced'] .ls-stage [aria-hidden='true'],
-html[data-perf='balanced'] .ls-stage [aria-hidden='true'] *,
-html[data-perf='balanced'] .ls-stage [aria-hidden='true']::before,
-html[data-perf='balanced'] .ls-stage [aria-hidden='true']::after,
-html[data-perf='saver'] .ls-stage [aria-hidden='true'],
-html[data-perf='saver'] .ls-stage [aria-hidden='true'] *,
-html[data-perf='saver'] .ls-stage [aria-hidden='true']::before,
-html[data-perf='saver'] .ls-stage [aria-hidden='true']::after {
+   scanlines) stay visible but stop their infinite loops. */
+html[data-perf-loops='off'] .ls-stage [aria-hidden='true'],
+html[data-perf-loops='off'] .ls-stage [aria-hidden='true'] *,
+html[data-perf-loops='off'] .ls-stage [aria-hidden='true']::before,
+html[data-perf-loops='off'] .ls-stage [aria-hidden='true']::after {
   animation-play-state: paused !important;
+}
+/* Endless decoration loops of the normal app: each one keeps the GPU drawing
+   at the display rate (up to 240 times a second), however small it is.
+   Paused, they stay visible as a still picture. */
+html[data-perf-anim='off'] .hero-eq span,
+html[data-perf-anim='off'] .eq span,
+html[data-perf-anim='off'] .eq::before,
+html[data-perf-anim='off'] .eq::after,
+html[data-perf-anim='off'] .live-dot,
+html[data-perf-anim='off'] .fs-glow,
+html[data-perf-anim='off'] .fs-background-cover-moving .fs-bg img,
+html[data-perf-anim='off'].cover-vinyl #fs-cover-letter,
+html[data-perf-anim='off'].cover-vinyl #np-art-letter,
+html[data-perf-anim='off'] .fs-lyrics[data-fx='neon'] p.on,
+html[data-perf-anim='off'] .ly-k-typer .ly-k-line::after,
+html[data-perf-anim='off'] .social-strip-item.listening .social-avatar,
+html[data-perf-anim='off'] .social-live-dot,
+html[data-perf-anim='off'] .social-eq i,
+html[data-perf-anim='off'] .topbar-avatar::before,
+html[data-perf-anim='off'] .social-avatar::before,
+html[data-perf-anim='off'] .cos-avatar::before,
+html[data-perf-anim='off'] .wr-home-card::before,
+html[data-perf-anim='off'] .wr-home-card::after {
+  animation-play-state: paused !important;
+}
+/* Light: the small loops jump in a few steps (no change between the steps,
+   so nothing is drawn again), the big fullscreen layers stand still. */
+html[data-perf-anim='low'] .hero-eq span,
+html[data-perf-anim='low'] .eq span,
+html[data-perf-anim='low'] .eq::before,
+html[data-perf-anim='low'] .eq::after,
+html[data-perf-anim='low'] .live-dot,
+html[data-perf-anim='low'] .social-eq i,
+html[data-perf-anim='low'] .social-live-dot {
+  animation-timing-function: steps(8, jump-none) !important;
+}
+html[data-perf-anim='low'] .fs-glow,
+html[data-perf-anim='low'] .fs-background-cover-moving .fs-bg img {
+  animation-play-state: paused !important;
+}
+/* The wave karaoke words have an entry animation first – pause only the bob. */
+html[data-perf-anim='off'] .ly-k-wave .ly-k-line span {
+  animation-play-state: running, paused !important;
+}
+/* Equalizer icons only move while something really plays, and the big hero
+   equalizer gets its glow only at Quality (a filter over an animating group
+   is drawn again on every frame). */
+html:not(.is-playing) .hero-eq span,
+html:not(.is-playing) .eq span,
+html:not(.is-playing) .eq::before,
+html:not(.is-playing) .eq::after {
+  animation-play-state: paused;
+}
+html:not([data-perf='quality']) .hero-eq {
+  filter: none;
 }
 html[data-perf='balanced'][data-bg='aurora'] #app-bg::before,
 html[data-perf='balanced'][data-bg='aurora'] #app-bg::after {
   filter: none;
-  animation: none !important;
   opacity: 0.26;
 }
 html[data-perf='balanced'][data-bg='aurora'] #app-bg::before {
@@ -11464,7 +11529,6 @@ html[data-perf='balanced'][data-bg='aurora'] #app-bg::after {
 html[data-perf='saver'][data-bg='aurora'] #app-bg::before,
 html[data-perf='saver'][data-bg='aurora'] #app-bg::after {
   filter: none;
-  animation: none !important;
   opacity: 0.16;
 }
 html[data-perf='balanced'][data-bg='cover'] #app-bg::before {
@@ -11477,6 +11541,9 @@ html[data-perf='saver'][data-bg='cover'] #app-bg::before {
 }
 html.doc-hidden *,
 html.doc-hidden *::before,
-html.doc-hidden *::after {
+html.doc-hidden *::after,
+html.app-idle *,
+html.app-idle *::before,
+html.app-idle *::after {
   animation-play-state: paused !important;
 }

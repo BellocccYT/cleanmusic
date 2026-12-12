@@ -313,6 +313,20 @@ app.commandLine.appendSwitch('disable-background-timer-throttling');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 
+// 2.15: hardware acceleration can be switched off in the settings (Settings →
+// Appearance → Performance & GPU, needs a restart). Read straight from the
+// config file: readConfig() is defined further down, and this has to happen
+// before the app is ready. Never in the smoke test.
+const HARDWARE_ACCELERATION_OFF = !isSmoke && (() => {
+  try {
+    const raw = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'cleanmusic-config.json'), 'utf8'));
+    return Boolean(raw && raw.hardwareAcceleration === false);
+  } catch {
+    return false;
+  }
+})();
+if (HARDWARE_ACCELERATION_OFF) app.disableHardwareAcceleration();
+
 // Present a normal Chrome UA – several players refuse to start otherwise.
 const userAgentPlatform =
   {
@@ -1214,6 +1228,14 @@ function createMainWindow() {
     clearTimeout(boundsTimer);
     rememberBounds();
   });
+  // 2.15: tell the renderer whether CleanMusic is the active window (it can
+  // pause all drawing then). Never in the smoke test – its window is hidden.
+  const sendActivity = () => {
+    if (isSmoke || !mainWindow || mainWindow.isDestroyed()) return;
+    const active = mainWindow.isVisible() && !mainWindow.isMinimized() && mainWindow.isFocused();
+    mainWindow.webContents.send('window-active', active);
+  };
+  ['focus', 'blur', 'show', 'hide', 'minimize', 'restore'].forEach((name) => mainWindow.on(name, sendActivity));
 
   // Never stay invisible: show the window after a few seconds even if the
   // first paint takes longer (slow disk, virus scanner, many local titles).
@@ -4470,6 +4492,55 @@ function createMainWindow() {
             })()
           `);
           console.log('SMOKE_PERF:', JSON.stringify(performance));
+
+          // 2.15: custom performance values and the fine-tuning panel.
+          const perfCustom = await mainWindow.webContents.executeJavaScript(`
+            (async () => {
+              const cm = window.CleanMusic;
+              const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+              const before = cm.performanceInfo().id;
+              cm.setPerformanceCustom({ fps: 5, pixelRatio: 0.3, appLoops: 'off', stageLoops: false, idleMotion: false });
+              cm.openSettings('look');
+              await wait(120);
+              const attrs = cm.perfAttributes();
+              const info = cm.performanceInfo();
+              const panel = document.querySelector('#performance-panel');
+              const out = {
+                id: info.id,
+                fps: info.canvasPerformance && info.canvasPerformance.maxFps,
+                ratio: info.canvasPerformance && info.canvasPerformance.maxPixelRatio,
+                anim: attrs.perfAnim,
+                loops: attrs.perfLoops,
+                stageFps: attrs.perfFps,
+                fineOpen: Boolean(panel && panel.querySelector('.perf-fine[open]')),
+                controls: panel ? panel.querySelectorAll('[data-perf-set]').length : 0,
+                hwToggle: Boolean(panel && panel.querySelector('#opt-hw-accel')),
+              };
+              // A change in the panel switches a preset to custom (seeded from it).
+              cm.setPerformance('balanced');
+              await wait(60);
+              const select = document.querySelector('#performance-panel [data-perf-set="fps"]');
+              if (select) {
+                select.value = '30';
+                select.dispatchEvent(new Event('change', { bubbles: true }));
+              }
+              await wait(60);
+              const after = cm.performanceInfo();
+              out.viaPanel = { id: after.id, fps: after.canvasPerformance && after.canvasPerformance.maxFps, anim: cm.perfAttributes().perfAnim };
+              out.gpu = window.cm && window.cm.gpuAcceleration ? await window.cm.gpuAcceleration('status') : null;
+              cm.setPerformance(before === 'custom' ? 'balanced' : before);
+              return out;
+            })()
+          `);
+          console.log('SMOKE_PERF_CUSTOM:', JSON.stringify(perfCustom));
+          if (
+            perfCustom.id !== 'custom' || perfCustom.fps !== 5 || perfCustom.anim !== 'off' || perfCustom.stageFps !== '10' ||
+            !perfCustom.fineOpen || perfCustom.controls < 10 || !perfCustom.hwToggle ||
+            !perfCustom.viaPanel || perfCustom.viaPanel.id !== 'custom' || perfCustom.viaPanel.fps !== 30 || perfCustom.viaPanel.anim !== 'low' ||
+            !perfCustom.gpu || perfCustom.gpu.active !== true
+          ) {
+            console.error('SMOKE_PERF_CUSTOM_FAIL: eigene Leistungswerte, Panel oder GPU-Status stimmen nicht');
+          }
 
           const v113Ui = await mainWindow.webContents.executeJavaScript(`
             (async () => {
@@ -13695,6 +13766,40 @@ ipcMain.handle('update-set', (_event, patch) => {
 });
 
 /* Interface language of the renderer, mirrored for the main process. */
+// 2.15: hardware acceleration (Settings → Appearance → Performance & GPU).
+// status: what runs now and what is saved; set: save for the next start;
+// restart: start CleanMusic again (never in the smoke test).
+function gpuAccelerationStatus() {
+  let compositing = '';
+  try {
+    compositing = String((app.getGPUFeatureStatus() || {}).gpu_compositing || '');
+  } catch {
+    compositing = '';
+  }
+  return {
+    ok: true,
+    active: !HARDWARE_ACCELERATION_OFF,
+    saved: readConfig().hardwareAcceleration !== false,
+    compositing,
+  };
+}
+
+ipcMain.handle('gpu-acceleration', (event, action, data) => {
+  if (event.sender !== (mainWindow && mainWindow.webContents)) return { ok: false };
+  if (action === 'set') {
+    writeConfig({ hardwareAcceleration: Boolean(data && data.enabled) });
+    return gpuAccelerationStatus();
+  }
+  if (action === 'restart') {
+    if (isSmoke) return { ok: false, smoke: true };
+    quitting = true;
+    app.relaunch({ execPath: mainPlayerPath(), args: app.isPackaged ? [] : process.argv.slice(1) });
+    app.quit();
+    return { ok: true };
+  }
+  return gpuAccelerationStatus();
+});
+
 ipcMain.handle('language-set', (event, value) => {
   if (event.sender !== (mainWindow && mainWindow.webContents)) return mainI18n.language();
   const language = mainI18n.setLanguage(value);

@@ -11438,6 +11438,8 @@
     '2.15.0': [
       'Lokale Musik als Playlist: In „Lokale Musik“ macht „In Playlist umwandeln“ (auch je Ordner und für eine Auswahl) aus deinen Dateien eine normale CleanMusic-Playlist. CleanMusic liest Artist und Titel aus dem Dateinamen, nutzt die Länge der Datei und findet die passenden Katalog-Titel; was nur über den Titel gefunden wurde, kannst du vorher prüfen. Die Dateien bleiben unverändert.',
       'Danach direkt „Gemeinsam hören starten“: Die neue Playlist lässt sich teilen und im Raum abspielen – lokale Dateien konnten die anderen bisher nicht hören. Spielst du im Raum eine lokale Datei, schlägt CleanMusic die Umwandlung vor.',
+      'Deutlich weniger GPU-Last: Visualizer, Live-Hintergrund und Songtext-Bühne fragen nur noch so oft nach einem Bild, wie sie wirklich zeichnen (vorher bei jedem Bildschirm-Frame – auf 240-Hz-Monitoren 240-mal pro Sekunde), und schlafen, wenn nichts zu sehen ist. Die Startseite braucht ohne Wiedergabe fast keine GPU mehr, „Ausgewogen“ beim Abspielen rund ein Drittel, der Sparmodus fast nichts.',
+      'Leistung selbst einstellen: Einstellungen → Darstellung → „Leistung & GPU“ hat jetzt die Stufe „Eigene“ mit Feineinstellungen – Bildrate (5–60 fps), Auflösung von Visualizer und Live-Hintergrund, Details, Leuchten, optische Effekte, Dauer-Animationen (Aus/Sparsam/Flüssig), Deko im Songtext-Vollbild, Visualizer bei Pause, „Alles anhalten, wenn CleanMusic nicht aktiv ist“ und bewegte Hintergründe. Dazu lässt sich die Hardwarebeschleunigung abschalten (gilt nach einem Neustart).',
     ],
     '2.14.1': [
       'Weniger GPU-Last: keine Backdrop-Blurs mehr, statische App-Hintergründe, pausierte Deko-Loops in den Songtext-Stilen, 15 statt 24 fps und kleinere Canvas-Auflösung im Standard. Für noch weniger im Vollbild: Einstellungen → Darstellung → Leistung → „Sparmodus“.',
@@ -11826,6 +11828,8 @@
     '2.15.0': [
       'Local music as a playlist: in “Local music”, “Turn into playlist” (also per folder and for a selection) builds a normal CleanMusic playlist from your files. CleanMusic reads artist and title from the file name, uses the file length and finds the matching catalogue tracks; anything found by the title only can be checked first. Your files stay as they are.',
       'Then “Start listening together” right away: the new playlist can be shared and played in a room – the others could never hear local files before. If you play a local file in a room, CleanMusic suggests the conversion.',
+      'Much lower GPU load: the visualizer, live background and lyric stage only ask for a frame as often as they really draw (before: on every screen frame – 240 times a second on 240 Hz monitors) and sleep while nothing is visible. The home page needs almost no GPU without playback, “Balanced” about a third while playing, Saver almost nothing.',
+      'Set performance yourself: Settings → Appearance → “Performance & GPU” now has the level “Custom” with fine-tuning – frame rate (5–60 fps), visualizer and live background resolution, details, glow, visual effects, endless animations (off/light/smooth), fullscreen lyric decoration, visualizer while paused, “Stop everything while CleanMusic is not active” and moving backgrounds. Hardware acceleration can be switched off as well (takes effect after a restart).',
     ],
     '2.14.1': [
       'Lower GPU load: no backdrop blurs, static app backgrounds, paused decoration loops in the lyric styles, 15 instead of 24 fps and a smaller canvas resolution by default. For even less in fullscreen: Settings → Appearance → Performance → “Saver”.',
@@ -12416,6 +12420,7 @@
       }
     }
     root.classList.toggle('bg-still', state.settings.bgMotion === false);
+    applyPerfAttributes();
     bgCoverUrl = '';
     updateBackgroundCover();
     syncLiveBackground();
@@ -12886,8 +12891,8 @@
   }
 
   function perfHintThreshold() {
-    // The saver profile draws fewer frames on purpose; warn later than there.
-    return performanceProfile().id === 'saver' ? 12 : 20;
+    // Slow levels draw fewer frames on purpose; warn later there.
+    return performanceProfile().stageFps < 20 ? 12 : 20;
   }
 
   function showPerfHint(style, fps) {
@@ -25042,24 +25047,28 @@
     image.src = src;
   }
 
+  // 2.15: the values live in core/perf.js (CMPerf: presets, custom values,
+  // data attributes); here only the names and hints of the four levels.
   const PERFORMANCE_PROFILES = {
     saver: {
-      id: 'saver', label: 'Sparmodus', labelEn: 'Saver', fps: 10, pixelRatio: 0.5, liveResolution: 0.4,
-      detail: 0.4, shadow: 0,
-      hint: '10 fps, kleine Canvas-Auflösung, keine Schatten, Blur- oder Dauer-Effekte. Minimum an GPU.',
-      hintEn: '10 fps, small canvas resolution, no shadows, blur or looping effects. Minimum GPU.',
+      id: 'saver', label: 'Sparmodus', labelEn: 'Saver',
+      hint: '10 fps, kleine Canvas-Auflösung, keine Schatten, Blur- oder Dauer-Animationen; alles pausiert, wenn CleanMusic nicht das aktive Fenster ist. Minimum an GPU.',
+      hintEn: '10 fps, small canvas resolution, no shadows, blur or endless animations; everything pauses while CleanMusic is not the active window. Minimum GPU.',
     },
     balanced: {
-      id: 'balanced', label: 'Ausgewogen', labelEn: 'Balanced', fps: 15, pixelRatio: 0.65, liveResolution: 0.55,
-      detail: 0.6, shadow: 0.2,
+      id: 'balanced', label: 'Ausgewogen', labelEn: 'Balanced',
       hint: '15 fps, reduzierte Canvas-Auflösung, statische Hintergründe und pausierte Deko-Loops. Empfohlen und GPU-schonend.',
       hintEn: '15 fps, reduced canvas resolution, static backgrounds and paused decoration loops. Recommended and GPU-friendly.',
     },
     quality: {
-      id: 'quality', label: 'Qualität', labelEn: 'Quality', fps: 30, pixelRatio: 1, liveResolution: 1,
-      detail: 1, shadow: 1,
+      id: 'quality', label: 'Qualität', labelEn: 'Quality',
       hint: 'Maximal 30 fps mit vollen Effekten. Braucht die meiste GPU-Leistung.',
       hintEn: 'Up to 30 fps with full effects. Needs the most GPU power.',
+    },
+    custom: {
+      id: 'custom', label: 'Eigene', labelEn: 'Custom',
+      hint: 'Alle Werte selbst einstellen – unter „Feineinstellungen“.',
+      hintEn: 'Set every value yourself – under “Fine-tuning”.',
     },
   };
 
@@ -25068,8 +25077,11 @@
     return CMI18n.lang() === 'en' && profile[key] ? profile[key] : profile[field];
   }
 
+  // Effective values (fps, resolution, loops …) plus name and hint.
   function performanceProfile() {
-    return PERFORMANCE_PROFILES[state.settings.performance] || PERFORMANCE_PROFILES.balanced;
+    const effective = CMPerf.resolve(state.settings);
+    const names = PERFORMANCE_PROFILES[effective.id] || PERFORMANCE_PROFILES.balanced;
+    return Object.assign({}, effective, { label: names.label, labelEn: names.labelEn, hint: names.hint, hintEn: names.hintEn });
   }
 
   function fsVisualizerOn() {
@@ -25078,28 +25090,94 @@
 
   function setPerformance(id) {
     if (!PERFORMANCE_PROFILES[id]) return;
+    // "Custom" starts as a copy of the level that was active until now.
+    if (id === 'custom' && state.settings.performance !== 'custom') {
+      state.settings.perfCustom = CMPerf.customFrom(state.settings.performance);
+    }
     state.settings.performance = id;
     saveSettings();
     applyPerformance();
     renderSettings();
-    toast(`Leistung: ${performanceProfile().label}`);
+    toast(t('perf.toast', { name: performanceText(performanceProfile(), 'label') }));
+  }
+
+  // One fine-tuning value; switches to "custom" (seeded from the active level).
+  function setPerformanceValue(key, value) {
+    state.settings.perfCustom = CMPerf.setCustom(state.settings, key, value);
+    state.settings.performance = 'custom';
+    saveSettings();
+    applyPerformance();
+    renderSettings();
+  }
+
+  function usePerformancePreset(id) {
+    if (!CMPerf.PRESETS[id]) return;
+    state.settings.perfCustom = CMPerf.customFrom(id);
+    state.settings.performance = 'custom';
+    saveSettings();
+    applyPerformance();
+    renderSettings();
+    toast(t('perf.copied', { name: performanceText(PERFORMANCE_PROFILES[id], 'label') }));
+  }
+
+  // html[data-perf] (effect level), data-perf-anim (endless app animations),
+  // data-perf-loops (lyric stage decoration), data-perf-bg (moving
+  // backgrounds), data-perf-fps (lyric stage frame rate).
+  function applyPerfAttributes() {
+    const attrs = CMPerf.attributes(performanceProfile());
+    const root = document.documentElement;
+    Object.keys(attrs).forEach((key) => {
+      root.dataset[key] = attrs[key];
+    });
   }
 
   function applyPerformance() {
     const profile = performanceProfile();
-    document.documentElement.dataset.perf = profile.id;
+    applyPerfAttributes();
     if (window.CMVisualizer && window.CMVisualizer.setPerformance) {
       window.CMVisualizer.setPerformance({
         maxFps: profile.fps,
         maxPixelRatio: profile.pixelRatio,
         detail: profile.detail,
         shadow: profile.shadow,
+        idleMotion: profile.idleMotion,
       });
     }
     syncLiveBackground();
     syncVisualizerEngine();
     applyVisualizerVisibility();
+    applyInactivePause();
     if (state.fullscreen) syncFullscreen();
+  }
+
+  // 2.15: stop all drawing while CleanMusic is not the active window (Saver,
+  // or the custom switch). Sound, analysis and timers keep running.
+  let windowActive = true;
+  function applyInactivePause() {
+    const idle = Boolean(performanceProfile().pauseInactive) && !windowActive;
+    document.documentElement.classList.toggle('app-idle', idle);
+    [window.CMVisualizer, window.CMLiveBackground, window.CMLyricStage].forEach((module) => {
+      if (module && typeof module.setSuspended === 'function') module.setSuspended(idle);
+    });
+  }
+
+  function wireWindowActivity() {
+    if (typeof bridge.onWindowActive === 'function') {
+      bridge.onWindowActive((active) => {
+        windowActive = active !== false;
+        applyInactivePause();
+      });
+      return;
+    }
+    // Web/Android: the page's own focus (a hidden tab is covered by doc-hidden).
+    window.addEventListener('focus', () => {
+      windowActive = true;
+      applyInactivePause();
+    });
+    window.addEventListener('blur', () => {
+      windowActive = false;
+      applyInactivePause();
+    });
   }
 
   function setFullscreenVisualizer(enabled) {
@@ -26766,8 +26844,79 @@
       </div>`;
   }
 
+  // 2.15: hardware acceleration lives in cleanmusic-config.json (main process).
+  let gpuState = null;
+  async function refreshGpuAcceleration() {
+    if (!bridge.gpuAcceleration) return;
+    try {
+      gpuState = await bridge.gpuAcceleration('status');
+    } catch {
+      gpuState = null;
+    }
+    if (state.view === 'settings' && settingsTab === 'look') renderSettings();
+  }
+
+  async function setHardwareAcceleration(enabled) {
+    if (!bridge.gpuAcceleration) return;
+    try {
+      gpuState = await bridge.gpuAcceleration('set', { enabled });
+    } catch {
+      /* keep the old state */
+    }
+    renderSettings();
+    if (gpuState && gpuState.saved !== gpuState.active) toast(t('perf.hwPendingToast'));
+  }
+
+  async function restartForGpu() {
+    if (!bridge.gpuAcceleration) return;
+    const ok = await askConfirm({ title: t('perf.restartTitle'), text: t('perf.restartText'), confirm: t('perf.restartNow') });
+    if (!ok) return;
+    const result = await bridge.gpuAcceleration('restart').catch(() => null);
+    if (!result || !result.ok) toast(t('perf.restartFailed'));
+  }
+
+  function perfRange(key, value, label, help) {
+    const percent = Math.round(Number(value) * 100);
+    const range = CMPerf.RANGES[key];
+    return `
+      <label class="perf-row">
+        <span><strong>${label}</strong><small>${help}</small></span>
+        <span class="perf-range">
+          <input type="range" min="${Math.round(range.min * 100)}" max="${Math.round(range.max * 100)}" step="${Math.round(range.step * 100)}"
+            value="${percent}" data-perf-set="${key}" aria-label="${esc(label)}" />
+          <output data-perf-out="${key}">${percent} %</output>
+        </span>
+      </label>`;
+  }
+
+  function perfToggle(key, checked, label, help, attrs = '') {
+    return `
+      <label class="toggle-row perf-toggle">
+        <span><strong>${label}</strong><small>${help}</small></span>
+        <input type="checkbox" ${attrs || `data-perf-set="${key}"`} ${checked ? 'checked' : ''} />
+      </label>`;
+  }
+
+  function hardwareAccelerationHtml() {
+    if (!bridge.gpuAcceleration) return '';
+    const known = Boolean(gpuState && gpuState.ok);
+    const saved = known ? gpuState.saved : true;
+    const pending = known && gpuState.saved !== gpuState.active;
+    const status = !known ? '' : gpuState.active ? t('perf.hwOn') : t('perf.hwOff');
+    return `
+      <div class="perf-hw">
+        ${perfToggle('', saved, t('perf.hw'), t('perf.hwHelp'), `id="opt-hw-accel" ${known ? '' : 'disabled'}`)}
+        <p class="muted small perf-hw-status">${esc(status)}${pending ? ` · <strong>${t('perf.hwPending')}</strong>` : ''}</p>
+        ${pending ? `<button class="btn small" data-perf-restart>${t('perf.restartNow')}</button>` : ''}
+      </div>`;
+  }
+
   function performancePanel() {
     const profile = performanceProfile();
+    const bgAllowed = profile.id === 'quality' || profile.custom;
+    const presetChips = Object.keys(CMPerf.PRESETS)
+      .map((id) => `<button class="chip" data-perf-from="${id}">${esc(performanceText(PERFORMANCE_PROFILES[id], 'label'))}</button>`)
+      .join('');
     return `
       <div class="panel" id="performance-panel">
         <h3>${t('settings.look.performance')}</h3>
@@ -26787,8 +26936,59 @@
               .join('')}
           </select>
         </label>
+        <details class="perf-fine" ${profile.custom ? 'open' : ''}>
+          <summary>${t('perf.fine')}</summary>
+          <p class="muted small">${t('perf.fineText')}</p>
+          <label class="perf-row">
+            <span><strong>${t('perf.fps')}</strong><small>${t('perf.fpsHelp')}</small></span>
+            <select class="select-input" data-perf-set="fps" aria-label="${esc(t('perf.fps'))}">
+              ${CMPerf.FPS_OPTIONS.map((fps) => `<option value="${fps}" ${profile.fps === fps ? 'selected' : ''}>${fps} fps</option>`).join('')}
+            </select>
+          </label>
+          ${perfRange('pixelRatio', profile.pixelRatio, t('perf.pixelRatio'), t('perf.pixelRatioHelp'))}
+          ${perfRange('liveResolution', profile.liveResolution, t('perf.liveResolution'), t('perf.liveResolutionHelp'))}
+          ${perfRange('detail', profile.detail, t('perf.detail'), t('perf.detailHelp'))}
+          ${perfRange('shadow', profile.shadow, t('perf.shadow'), t('perf.shadowHelp'))}
+          <label class="perf-row">
+            <span><strong>${t('perf.effects')}</strong><small>${t('perf.effectsHelp')}</small></span>
+            <select class="select-input" data-perf-set="effects" aria-label="${esc(t('perf.effects'))}">
+              ${CMPerf.EFFECTS.map((id) => `<option value="${id}" ${profile.effects === id ? 'selected' : ''}>${t(`perf.effects.${id}`)}</option>`).join('')}
+            </select>
+          </label>
+          <label class="perf-row">
+            <span><strong>${t('perf.appLoops')}</strong><small>${t('perf.appLoopsHelp')}</small></span>
+            <select class="select-input" data-perf-set="appLoops" aria-label="${esc(t('perf.appLoops'))}">
+              ${CMPerf.LOOPS.map((id) => `<option value="${id}" ${profile.appLoops === id ? 'selected' : ''}>${t(`perf.loops.${id}`)}</option>`).join('')}
+            </select>
+          </label>
+          ${perfToggle('stageLoops', profile.stageLoops, t('perf.stageLoops'), t('perf.stageLoopsHelp'))}
+          ${perfToggle('idleMotion', profile.idleMotion, t('perf.idleMotion'), t('perf.idleMotionHelp'))}
+          ${perfToggle('pauseInactive', profile.pauseInactive, t('perf.pauseInactive'), t('perf.pauseInactiveHelp'))}
+          ${perfToggle('', bgAllowed && state.settings.bgMotion === true, t('perf.bgMotion'), t('perf.bgMotionHelp'), 'id="opt-bg-motion-perf"')}
+          <div class="perf-presets"><span class="muted small">${t('perf.startFrom')}</span>${presetChips}</div>
+        </details>
+        ${hardwareAccelerationHtml()}
         <p class="muted small performance-note">${t('settings.look.performanceNote')}</p>
       </div>`;
+  }
+
+  // Range sliders show their value while dragging; the value is saved on release.
+  function wirePerformanceSettings() {
+    document.addEventListener('input', (event) => {
+      const range = event.target && event.target.closest ? event.target.closest('input[type="range"][data-perf-set]') : null;
+      if (!range) return;
+      const out = document.querySelector(`[data-perf-out="${range.dataset.perfSet}"]`);
+      if (out) out.textContent = `${range.value} %`;
+    });
+    document.addEventListener('click', (event) => {
+      const from = event.target && event.target.closest ? event.target.closest('[data-perf-from]') : null;
+      if (from) {
+        usePerformancePreset(from.dataset.perfFrom);
+        return;
+      }
+      if (event.target && event.target.closest && event.target.closest('[data-perf-restart]')) restartForGpu();
+    });
+    refreshGpuAcceleration();
   }
 
   function discordPanel() {
@@ -30145,6 +30345,38 @@ ${updatePanel()}
         return;
       }
 
+      // 2.15: fine-tuning – every value switches to "custom".
+      const perfSet = event.target.closest ? event.target.closest('[data-perf-set]') : null;
+      if (perfSet) {
+        const key = perfSet.dataset.perfSet;
+        let value = perfSet.value;
+        if (perfSet.type === 'checkbox') value = perfSet.checked;
+        else if (perfSet.type === 'range') value = Number(perfSet.value) / 100;
+        else if (key === 'fps') value = Number(perfSet.value);
+        setPerformanceValue(key, value);
+        return;
+      }
+
+      if (event.target.id === 'opt-hw-accel') {
+        setHardwareAcceleration(event.target.checked);
+        return;
+      }
+
+      if (event.target.id === 'opt-bg-motion-perf') {
+        // Moving backgrounds only exist at Quality or custom – switch to custom
+        // (seeded from the current level) so the choice really takes effect.
+        if (state.settings.performance !== 'quality' && state.settings.performance !== 'custom') {
+          state.settings.perfCustom = CMPerf.customFrom(state.settings.performance);
+          state.settings.performance = 'custom';
+        }
+        state.settings.bgMotion = event.target.checked;
+        saveSettings();
+        applyBackground();
+        applyPerformance();
+        renderSettings();
+        return;
+      }
+
       if (event.target.id === 'opt-fs-viz') {
         setFullscreenVisualizer(event.target.checked);
         return;
@@ -30975,8 +31207,12 @@ ${updatePanel()}
     viz.register($('#fs-viz'), { style: state.settings.vizStyle, anchor: $('#fs-cover') });
     applyPerformance();
     let lastBackgroundPulse = 0;
+    // Only needs frames for the fullscreen cover pulse or a pulsing live
+    // background – otherwise this listener must not keep the loop awake.
+    const frameWanted = () => state.fullscreen || (Boolean(state.settings.bgPulse) && state.settings.background && state.settings.background !== 'none');
     viz.onFrame((energy) => {
-      const motionAllowed = state.settings.bgMotion !== false && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      // 2.15: follows the effective level (Saver/Balanced keep it still).
+      const motionAllowed = document.documentElement.dataset.perfBg === 'motion' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       if (state.fullscreen) {
         $('#fs-cover').style.setProperty('--beat', motionAllowed ? energy.toFixed(3) : '0');
         const backdrop = $('#fs-bg-img');
@@ -30990,9 +31226,11 @@ ${updatePanel()}
       lastBackgroundPulse = now;
       const beat = motionAllowed && state.settings.bgPulse && !audio.paused && viz.level ? viz.level() : 0;
       if (window.CMLiveBackground) window.CMLiveBackground.setBeat(beat);
-    });
+    }, frameWanted);
     syncVisualizerEngine();
     document.addEventListener('visibilitychange', syncVisualizerEngine);
+    wireWindowActivity();
+    wirePerformanceSettings();
     applyVisualizerVisibility();
     applyVolume();
     applyPlaybackRate(currentItem());
@@ -34794,6 +35032,15 @@ ${updatePanel()}
     setBackground: (id) => setBackground(id),
     setFsBackground: (mode) => setFullscreenBackground(mode),
     setPerformance: (id) => setPerformance(id),
+    // 2.15: custom performance values (smoke + tools/perf-gpu.js).
+    setPerformanceCustom: (values) => {
+      state.settings.perfCustom = CMPerf.normalizeCustom(values, 'balanced');
+      state.settings.performance = 'custom';
+      saveSettings();
+      applyPerformance();
+      return performanceProfile();
+    },
+    perfAttributes: () => Object.assign({}, document.documentElement.dataset),
     setFsVisualizer: (on) => setFullscreenVisualizer(on),
     performanceInfo: () => {
       const profile = performanceProfile();

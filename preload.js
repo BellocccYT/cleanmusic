@@ -156,6 +156,13 @@ contextBridge.exposeInMainWorld('cm', {
   onDiscordStatus: (listener) => {
     ipcRenderer.on('discord-status', (_event, status) => listener(status));
   },
+  // 2.15: is CleanMusic the active window (pause drawing while it is not)?
+  onWindowActive: (listener) => {
+    ipcRenderer.on('window-active', (_event, active) => listener(active !== false));
+  },
+  // 2.15: hardware acceleration – 'status' | 'set' ({ enabled }) | 'restart'.
+  gpuAcceleration: (action, data) =>
+    ipcRenderer.invoke('gpu-acceleration', String(action || 'status'), data && typeof data === 'object' ? { enabled: Boolean(data.enabled) } : null),
 
   // Optional source plugins (user-installed files in the plugin folder).
   pluginsList: (refresh) => ipcRenderer.invoke('plugins-list', Boolean(refresh)),

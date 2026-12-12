@@ -20,7 +20,8 @@
     fsVisualizer: true,
     vizStyle: 'radial',
     miniViz: true,
-    performance: 'balanced', // saver | balanced | quality
+    performance: 'balanced', // saver | balanced | quality | custom (2.15)
+    perfCustom: null, // custom values (core/perf.js normalizeCustom), set on first use
 
     normalize: false,
     volumeBoost: false,

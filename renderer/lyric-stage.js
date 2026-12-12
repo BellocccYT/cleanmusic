@@ -94,6 +94,16 @@ window.CMLyricStage = (function () {
     return FPS[value] ? value : 'balanced';
   }
 
+  // 2.15: the frame rate comes from the performance settings (html[data-perf-fps],
+  // custom values included); the old table stays the fallback.
+  function stageFps() {
+    const value = Number(document.documentElement.dataset.perfFps);
+    return Number.isFinite(value) && value >= 5 ? Math.min(60, value) : FPS[perf()];
+  }
+
+  // 2.15: CleanMusic is not the active window and nothing should be drawn.
+  let suspended = false;
+
   function reducedMotion() {
     return Boolean(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   }
@@ -101,7 +111,7 @@ window.CMLyricStage = (function () {
   // Hidden fullscreen player or lyrics box: nothing to draw. The smoke test
   // switches `measuring` on for its own invisible window.
   function stageVisible(stage) {
-    return (measuring || !document.hidden) && stage.isConnected && !stage.closest('[hidden]');
+    return (measuring || (!document.hidden && !suspended)) && stage.isConnected && !stage.closest('[hidden]');
   }
 
   function setWatch(r, on) {
@@ -223,8 +233,17 @@ window.CMLyricStage = (function () {
     setWatch(r, false);
   }
 
-  function schedule(r) {
+  function schedule(r, delay = 0) {
     if (r !== run || r.raf || r.timer) return;
+    // 2.15: wait on a timer until shortly before the next frame is due – an
+    // animation frame on every vsync keeps the GPU busy at the display rate.
+    if (delay > 8) {
+      r.timer = setTimeout(() => {
+        r.timer = 0;
+        schedule(r);
+      }, delay - 4);
+      return;
+    }
     r.raf = requestAnimationFrame((now) => tick(r, now));
   }
 
@@ -244,12 +263,12 @@ window.CMLyricStage = (function () {
       }, 400);
       return;
     }
-    const fps = FPS[perf()];
-    if (now - r.last >= 1000 / fps - 2) {
+    const interval = 1000 / stageFps();
+    if (now - r.last >= interval - 6) {
       r.last = now;
       frame(r, now);
     }
-    schedule(r);
+    schedule(r, interval - (performance.now() - r.last));
   }
 
   function frame(r, now) {
@@ -267,7 +286,7 @@ window.CMLyricStage = (function () {
     if (!r.preview) {
       if (Math.abs(nowTime - r.lastTime) < 0.001) r.still += 1;
       else r.still = 0;
-      const stillLimit = Math.max(6, Math.round(FPS[perf()] / 3));
+      const stillLimit = Math.max(6, Math.round(stageFps() / 3));
       const hold = r.still >= stillLimit;
       if (hold !== r.hold) {
         r.hold = hold;
@@ -3120,6 +3139,10 @@ window.CMLyricStage = (function () {
     perf: frameStats,
     setMeasuring: (on) => {
       measuring = Boolean(on);
+    },
+    setSuspended: (on) => {
+      suspended = Boolean(on);
+      return suspended;
     },
     refit: () => refit(run),
     STYLES: (window.CMLyricVideo && window.CMLyricVideo.STYLES) || ['lyricvideo', 'poster', 'brush', 'cinema'],

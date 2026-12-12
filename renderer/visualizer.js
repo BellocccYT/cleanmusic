@@ -30,7 +30,9 @@ window.CMVisualizer = (function () {
   const output = { gain: 1, normalize: false, bass: 0, treble: 0, eqEnabled: false, eq: Array(10).fill(0), karaoke: false, karaokeAmount: 0.75 };
   // Fullscreen drawing is deliberately capped: 60 fps at device pixel ratio 2
   // with large blur shadows was by far the biggest GPU cost of the player.
-  const performance = { maxFps: 24, maxPixelRatio: 1, detail: 0.8, shadow: 0.55 };
+  const performance = { maxFps: 24, maxPixelRatio: 1, detail: 0.8, shadow: 0.55, idleMotion: true };
+  // 2.15: the window is not the active one and the user wants nothing drawn then.
+  let suspended = false;
   let freq = null;
   let wave = null;
   let enabled = false;
@@ -38,7 +40,9 @@ window.CMVisualizer = (function () {
   // on-screen visualizer is switched off. It then owns the analyser tap.
   let watching = false;
   const watchers = new Set(); // 'plugin' (OBS etc.), 'silence' (silence guard)
-  let raf = 0;
+  let raf = 0; // > 0 = animation frame, -1 = waiting on frameTimer
+  let frameTimer = 0;
+  let restSince = 0;
   let lastDraw = 0;
   let lastDrawDelta = 0;
   let energy = 0;
@@ -173,6 +177,8 @@ window.CMVisualizer = (function () {
     // With the engine the sound itself runs through the context – keep it awake.
     audio.addEventListener('play', () => {
       if (engine && ctx && ctx.state !== 'running') ctx.resume().catch(() => {});
+      // The loop may sleep while paused (no idle motion): start it again.
+      wake();
     });
   }
 
@@ -399,7 +405,8 @@ window.CMVisualizer = (function () {
 
   function setPerformance(options = {}) {
     if (Number.isFinite(options.maxFps)) performance.maxFps = Math.max(5, Math.min(60, options.maxFps));
-    if (Number.isFinite(options.maxPixelRatio)) performance.maxPixelRatio = Math.max(0.5, Math.min(2, options.maxPixelRatio));
+    if (Number.isFinite(options.maxPixelRatio)) performance.maxPixelRatio = Math.max(0.3, Math.min(2, options.maxPixelRatio));
+    if (typeof options.idleMotion === 'boolean') performance.idleMotion = options.idleMotion;
     if (Number.isFinite(options.detail)) performance.detail = Math.max(0.25, Math.min(1, options.detail));
     if (Number.isFinite(options.shadow)) performance.shadow = Math.max(0, Math.min(1, options.shadow));
     // Force the next frame to re-fit (and apply a lower internal resolution).
@@ -421,8 +428,7 @@ window.CMVisualizer = (function () {
       connect();
       // A pending frame may never fire (background throttling, returned from
       // sleep). Reset it so the loop really starts again.
-      cancelAnimationFrame(raf);
-      raf = 0;
+      cancelFrame();
       loop();
     } else {
       // Keep the analyser alive while a plugin is reading the spectrum.
@@ -430,8 +436,7 @@ window.CMVisualizer = (function () {
         disconnectSource();
         if (ctx && ctx.state === 'running' && !engine) ctx.suspend().catch(() => {});
       }
-      cancelAnimationFrame(raf);
-      raf = 0;
+      cancelFrame();
       targets.forEach((_target, canvas) => clearCanvas(canvas));
     }
   }
@@ -508,9 +513,28 @@ window.CMVisualizer = (function () {
     if (Array.isArray(b) && b.length === 3) colorB = b;
   }
 
-  function onFrame(listener) {
+  // `when` (optional) says whether the listener needs frames right now – a
+  // listener that is always registered must not keep the loop awake forever.
+  const listenerWhen = new Map();
+  function onFrame(listener, when) {
     frameListeners.add(listener);
-    return () => frameListeners.delete(listener);
+    if (typeof when === 'function') listenerWhen.set(listener, when);
+    return () => {
+      frameListeners.delete(listener);
+      listenerWhen.delete(listener);
+    };
+  }
+
+  function listenersAwake() {
+    for (const listener of frameListeners) {
+      const when = listenerWhen.get(listener);
+      try {
+        if (!when || when()) return true;
+      } catch {
+        /* a broken predicate counts as "not needed" */
+      }
+    }
+    return false;
   }
 
   function clearCanvas(canvas) {
@@ -522,7 +546,7 @@ window.CMVisualizer = (function () {
     if (!canvas.isConnected || canvas.offsetParent === null || canvas.clientWidth <= 0) return false;
     // Hidden window: the canvas does not need new frames. The audio analysis
     // (spectrum/level for lyrics and plugins) keeps working without drawing.
-    if (document.hidden) return false;
+    if (document.hidden || suspended) return false;
     // The fullscreen lyric stage covers the visualizer with opacity 0; that
     // canvas is still in layout, so stop drawing it until the stage closes.
     if (canvas.closest('.lyrics-stage')) return false;
@@ -1096,6 +1120,28 @@ window.CMVisualizer = (function () {
     }
   }
 
+  // 2.15: ask for an animation frame only shortly before the next drawing is
+  // due. A loop that asks for every vsync keeps the GPU awake at the display
+  // rate (240 times a second on fast monitors) even when it draws 15 times.
+  function requestFrame(tick, delay) {
+    if (delay > 8) {
+      raf = -1;
+      frameTimer = setTimeout(() => {
+        frameTimer = 0;
+        raf = requestAnimationFrame(tick);
+      }, delay - 4);
+    } else {
+      raf = requestAnimationFrame(tick);
+    }
+  }
+
+  function cancelFrame() {
+    if (frameTimer) clearTimeout(frameTimer);
+    frameTimer = 0;
+    if (raf > 0) cancelAnimationFrame(raf);
+    raf = 0;
+  }
+
   function loop() {
     if (raf || !enabled) return;
 
@@ -1104,18 +1150,24 @@ window.CMVisualizer = (function () {
       if (!enabled) return;
 
       const active = Array.from(targets.entries()).filter(([canvas]) => visible(canvas));
-      if (!active.length && !frameListeners.size) return; // sleep until register()/setEnabled()
+      // Sleep until register()/setEnabled()/wake()/play: nothing on screen and
+      // no listener that needs a frame right now.
+      if (!active.length && (suspended || !listenersAwake())) return;
 
-      // Hard cap from the performance profile (15/24/30 fps).
+      // Hard cap from the performance profile (5–60 fps). A frame up to 6 ms
+      // early counts as on time (the timer wakes shortly before the frame).
       const frameInterval = 1000 / Math.max(1, performance.maxFps);
-      if (t - lastDraw < frameInterval) {
-        raf = requestAnimationFrame(tick);
+      if (t - lastDraw < frameInterval - 6) {
+        requestFrame(tick, frameInterval - (t - lastDraw));
         return;
       }
-      // Paused: a calm idle animation is enough even in high quality mode.
+      // Paused: a calm idle animation is enough even in high quality mode –
+      // or none at all (2.15, Saver/custom): the bars settle for a moment,
+      // then the loop sleeps until the next play/wake().
       const resting = !audioEl || audioEl.paused;
+      restSince = resting ? restSince || t : 0;
       if (resting && energy < 0.01 && t - lastDraw < 120) {
-        raf = requestAnimationFrame(tick);
+        requestFrame(tick, 120 - (t - lastDraw));
         return;
       }
       if (lastDraw) lastDrawDelta = t - lastDraw;
@@ -1163,7 +1215,10 @@ window.CMVisualizer = (function () {
         }
       });
 
-      raf = requestAnimationFrame(tick);
+      // Paused and no idle motion wanted: after the bars settled, this was the
+      // last frame.
+      if (resting && !performance.idleMotion && t - restSince > 1200) return;
+      requestFrame(tick, frameInterval - (window.performance.now() - t));
     };
 
     raf = requestAnimationFrame(tick);
@@ -1174,9 +1229,18 @@ window.CMVisualizer = (function () {
     // Hidden windows may leave a scheduled frame that never fires; after a
     // short gap, drop it and start a fresh loop.
     if (raf && window.performance.now() - lastDraw < 500) return;
-    cancelAnimationFrame(raf);
-    raf = 0;
+    cancelFrame();
     loop();
+  }
+
+  // 2.15: CleanMusic is not the active window and the user wants no drawing
+  // then. The audio analysis (silence guard, plugins, lyrics) keeps working.
+  function setSuspended(on) {
+    const next = Boolean(on);
+    if (next === suspended) return suspended;
+    suspended = next;
+    if (!suspended) wake();
+    return suspended;
   }
 
   return {
@@ -1206,6 +1270,8 @@ window.CMVisualizer = (function () {
     setStyle,
     setColors,
     onFrame,
+    setSuspended,
+    suspended: () => suspended,
     wake,
     setWatching,
     onRestricted: (listener) => {

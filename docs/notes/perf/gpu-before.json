@@ -1,0 +1,96 @@
+{
+  "label": "before",
+  "note": "2.14.1 code (bb9cff2 + local 2.15 commits before the GPU work); quality from a first run, balanced/saver from a second run",
+  "hardwareAcceleration": true,
+  "levels": {
+    "quality": {
+      "scenes": {
+        "idle": {
+          "gpu3d": 3.49,
+          "gpuAll": 3.49,
+          "samples": 6,
+          "gpuProcessCpu": 2.18,
+          "totalCpu": 5.15
+        },
+        "play": {
+          "gpu3d": 3.88,
+          "gpuAll": 3.88,
+          "samples": 6,
+          "gpuProcessCpu": 2.39,
+          "totalCpu": 5.64
+        },
+        "fullscreen": {
+          "gpu3d": 6.72,
+          "gpuAll": 7.03,
+          "samples": 6,
+          "gpuProcessCpu": 4.24,
+          "totalCpu": 8.07
+        }
+      }
+    },
+    "balanced": {
+      "applied": true,
+      "effective": {
+        "perf": "balanced",
+        "attrs": {
+          "perf": "balanced"
+        }
+      },
+      "scenes": {
+        "idle": {
+          "gpu3d": 4.74,
+          "gpuAll": 4.74,
+          "samples": 6,
+          "gpuProcessCpu": 2.43,
+          "totalCpu": 5.77
+        },
+        "play": {
+          "gpu3d": 4.65,
+          "gpuAll": 4.65,
+          "samples": 6,
+          "gpuProcessCpu": 2.54,
+          "totalCpu": 6.1
+        },
+        "fullscreen": {
+          "gpu3d": 6.98,
+          "gpuAll": 7.23,
+          "samples": 6,
+          "gpuProcessCpu": 3.88,
+          "totalCpu": 7.96
+        }
+      }
+    },
+    "saver": {
+      "applied": true,
+      "effective": {
+        "perf": "saver",
+        "attrs": {
+          "perf": "saver"
+        }
+      },
+      "scenes": {
+        "idle": {
+          "gpu3d": 5.02,
+          "gpuAll": 5.02,
+          "samples": 6,
+          "gpuProcessCpu": 2.51,
+          "totalCpu": 6.19
+        },
+        "play": {
+          "gpu3d": 4.85,
+          "gpuAll": 4.85,
+          "samples": 6,
+          "gpuProcessCpu": 2.61,
+          "totalCpu": 6.55
+        },
+        "fullscreen": {
+          "gpu3d": 5.27,
+          "gpuAll": 5.27,
+          "samples": 6,
+          "gpuProcessCpu": 2.88,
+          "totalCpu": 6.93
+        }
+      }
+    }
+  }
+}

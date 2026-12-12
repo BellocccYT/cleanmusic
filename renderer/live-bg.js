@@ -25,6 +25,8 @@
   let beat = 0;
   let battery = null;
   let forcedHidden = false;
+  let suspended = false; // 2.15: not the active window, user wants no drawing
+  let frameTimer = 0;
   let mediaUrl = '';
   let mediaKind = '';
   let gifFrozen = false;
@@ -240,7 +242,7 @@
   function shouldRun() {
     const liveApp = scenes.has(config.id) || config.id === 'custom';
     const liveFullscreen = config.fsMode === 'live' && (scenes.has(config.fsLiveId) || config.fsLiveId === 'custom');
-    return (liveApp || liveFullscreen) && config.motion && !reduced.matches && !document.hidden && !forcedHidden && !(config.batteryStop && battery && !battery.charging);
+    return (liveApp || liveFullscreen) && config.motion && !reduced.matches && !document.hidden && !forcedHidden && !suspended && !(config.batteryStop && battery && !battery.charging);
   }
 
   function updateMedia() {
@@ -316,7 +318,9 @@
   }
 
   function stopLoop() {
-    if (raf) cancelAnimationFrame(raf);
+    if (frameTimer) clearTimeout(frameTimer);
+    frameTimer = 0;
+    if (raf > 0) cancelAnimationFrame(raf);
     raf = 0;
     updateMedia();
     draw(0);
@@ -325,17 +329,29 @@
   function tick(time) {
     raf = 0;
     if (!shouldRun()) { stopLoop(); return; }
-    if (time - lastFrame >= 1000 / Math.max(1, config.maxFps)) {
+    const interval = 1000 / Math.max(1, config.maxFps);
+    if (time - lastFrame >= interval - 6) {
       if (lastFrame) lastFrameDelta = time - lastFrame;
       lastFrame = time;
       frames += 1;
       draw(time);
     }
-    raf = requestAnimationFrame(tick);
+    // 2.15: wait on a timer until shortly before the next frame is due – an
+    // animation frame on every vsync keeps the GPU busy at the display rate.
+    const delay = interval - (performance.now() - lastFrame);
+    if (delay > 8) {
+      raf = -1;
+      frameTimer = setTimeout(() => {
+        frameTimer = 0;
+        raf = requestAnimationFrame(tick);
+      }, delay - 4);
+    } else {
+      raf = requestAnimationFrame(tick);
+    }
   }
 
   function update() {
-    root.classList.toggle('bg-hidden', document.hidden || forcedHidden || reduced.matches || (config.batteryStop && battery && !battery.charging));
+    root.classList.toggle('bg-hidden', document.hidden || forcedHidden || suspended || reduced.matches || (config.batteryStop && battery && !battery.charging));
     updateMedia();
     if (shouldRun()) {
       if (!raf) { lastFrame = 0; raf = requestAnimationFrame(tick); }
@@ -351,7 +367,7 @@
     if ('fsLiveId' in next) config.fsLiveId = String(next.fsLiveId || 'none');
     const previousPerf = `${config.maxFps}:${config.resolution}:${config.detail}`;
     if (Number.isFinite(next.maxFps)) config.maxFps = Math.max(5, Math.min(60, next.maxFps));
-    if (Number.isFinite(next.resolution)) config.resolution = Math.max(0.4, Math.min(1, next.resolution));
+    if (Number.isFinite(next.resolution)) config.resolution = Math.max(0.3, Math.min(1, next.resolution));
     if (Number.isFinite(next.detail)) config.detail = Math.max(0.25, Math.min(1, next.detail));
     if (`${config.maxFps}:${config.resolution}:${config.detail}` !== previousPerf) {
       // Rebuild scene particles and force a new internal canvas size.
@@ -397,5 +413,6 @@
       return probeContext.getImageData(0, 0, probe.width, probe.height);
     },
     setVisibilityForTest: (hidden) => { forcedHidden = Boolean(hidden); update(); },
+    setSuspended: (on) => { if (suspended !== Boolean(on)) { suspended = Boolean(on); update(); } return suspended; },
   };
 })();

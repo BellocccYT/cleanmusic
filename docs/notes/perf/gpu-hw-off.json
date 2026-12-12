@@ -1,0 +1,43 @@
+{
+  "label": "hw-off",
+  "hardwareAcceleration": false,
+  "gpuCompositing": "disabled_software",
+  "levels": {
+    "balanced": {
+      "applied": true,
+      "effective": {
+        "perf": "balanced",
+        "perfAnim": "low",
+        "perfLoops": "off",
+        "perfBg": "static",
+        "perfFps": "24"
+      },
+      "scenes": {
+        "idle": {
+          "gpu3d": 0,
+          "gpuAll": 0,
+          "samples": 6,
+          "gpuProcessCpu": 0.25,
+          "totalCpu": 0.88,
+          "focused": true
+        },
+        "play": {
+          "gpu3d": 0,
+          "gpuAll": 0,
+          "samples": 6,
+          "gpuProcessCpu": 0.9,
+          "totalCpu": 1.74,
+          "focused": true
+        },
+        "fullscreen": {
+          "gpu3d": 0,
+          "gpuAll": 0,
+          "samples": 6,
+          "gpuProcessCpu": 3.27,
+          "totalCpu": 9.77,
+          "focused": true
+        }
+      }
+    }
+  }
+}

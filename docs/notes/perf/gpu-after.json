@@ -1,0 +1,151 @@
+{
+  "label": "after",
+  "hardwareAcceleration": true,
+  "gpuCompositing": "enabled",
+  "levels": {
+    "quality": {
+      "applied": true,
+      "effective": {
+        "perf": "quality",
+        "perfAnim": "full",
+        "perfLoops": "on",
+        "perfBg": "static",
+        "perfFps": "30"
+      },
+      "scenes": {
+        "idle": {
+          "gpu3d": 0.17,
+          "gpuAll": 0.17,
+          "samples": 6,
+          "gpuProcessCpu": 0.38,
+          "totalCpu": 1.06,
+          "focused": false
+        },
+        "play": {
+          "gpu3d": 5.77,
+          "gpuAll": 5.78,
+          "samples": 6,
+          "gpuProcessCpu": 2.62,
+          "totalCpu": 4.13,
+          "focused": true
+        },
+        "fullscreen": {
+          "gpu3d": 9.51,
+          "gpuAll": 9.74,
+          "samples": 6,
+          "gpuProcessCpu": 4.82,
+          "totalCpu": 7,
+          "focused": true
+        }
+      }
+    },
+    "balanced": {
+      "applied": true,
+      "effective": {
+        "perf": "balanced",
+        "perfAnim": "low",
+        "perfLoops": "off",
+        "perfBg": "static",
+        "perfFps": "24"
+      },
+      "scenes": {
+        "idle": {
+          "gpu3d": 0.23,
+          "gpuAll": 0.23,
+          "samples": 6,
+          "gpuProcessCpu": 0.37,
+          "totalCpu": 0.97,
+          "focused": true
+        },
+        "play": {
+          "gpu3d": 1.72,
+          "gpuAll": 1.72,
+          "samples": 6,
+          "gpuProcessCpu": 0.96,
+          "totalCpu": 1.93,
+          "focused": true
+        },
+        "fullscreen": {
+          "gpu3d": 2.23,
+          "gpuAll": 2.23,
+          "samples": 6,
+          "gpuProcessCpu": 1.45,
+          "totalCpu": 2.52,
+          "focused": true
+        }
+      }
+    },
+    "saver": {
+      "applied": true,
+      "effective": {
+        "perf": "saver",
+        "perfAnim": "off",
+        "perfLoops": "off",
+        "perfBg": "static",
+        "perfFps": "15"
+      },
+      "scenes": {
+        "idle": {
+          "gpu3d": 0,
+          "gpuAll": 0,
+          "samples": 6,
+          "gpuProcessCpu": 0.04,
+          "totalCpu": 0.18,
+          "focused": true
+        },
+        "play": {
+          "gpu3d": 0.25,
+          "gpuAll": 0.25,
+          "samples": 6,
+          "gpuProcessCpu": 0.18,
+          "totalCpu": 0.58,
+          "focused": true
+        },
+        "fullscreen": {
+          "gpu3d": 0.37,
+          "gpuAll": 0.37,
+          "samples": 6,
+          "gpuProcessCpu": 0.39,
+          "totalCpu": 0.94,
+          "focused": true
+        }
+      }
+    },
+    "custom-min": {
+      "applied": true,
+      "effective": {
+        "perf": "saver",
+        "perfAnim": "off",
+        "perfLoops": "off",
+        "perfBg": "static",
+        "perfFps": "10"
+      },
+      "scenes": {
+        "idle": {
+          "gpu3d": 0,
+          "gpuAll": 0,
+          "samples": 6,
+          "gpuProcessCpu": 0,
+          "totalCpu": 0.11,
+          "focused": true
+        },
+        "play": {
+          "gpu3d": 0.2,
+          "gpuAll": 0.2,
+          "samples": 6,
+          "gpuProcessCpu": 0.18,
+          "totalCpu": 0.6,
+          "focused": true
+        },
+        "fullscreen": {
+          "gpu3d": 0.24,
+          "gpuAll": 0.24,
+          "samples": 6,
+          "gpuProcessCpu": 0.3,
+          "totalCpu": 0.78,
+          "focused": true
+        }
+      }
+    }
+  }
+}
