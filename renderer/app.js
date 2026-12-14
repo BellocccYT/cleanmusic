@@ -11786,6 +11786,10 @@
    * ---------------------------------------------------------------- */
 
   const WHATS_NEW = {
+    '2.16.1': [
+      'Playlists laufen jetzt ganz durch: Startest du Favoriten, eine Playlist, „Später hören“ oder lokale Musik bei einem Titel in der Mitte, kommen nach dem letzten Titel die vom Anfang dran – erst danach übernimmt Autoplay. Vorher landeten nur die Titel nach dem angeklickten in der Warteschlange, und am Ende kamen fremde Vorschläge. Mit Shuffle wird jetzt die ganze Liste gemischt.',
+      '„Weiterhören“ merkt sich die richtige Stelle: Bei langen Playlists ging es bisher nach einem Neustart beim 60. Titel weiter und kurz danach mit Autoplay. Jetzt bleibt der laufende Titel samt den folgenden erhalten.',
+    ],
     '2.16.0': [
       'Neuer Look für deine Listen: Playlists und Favoriten haben oben einen großen Abspiel-Knopf, Shuffle und „＋“; Teilen, Exportieren, Umbenennen und Co. liegen im ⋯-Menü. Titel stehen jetzt in Spalten – Nummer, Titel, Album, Dauer –, beim Überfahren wird die Nummer zum Play-Knopf, und die Quelle steht nur noch dort, wo sie von den anderen abweicht. Das gilt auch für „Später hören“ und den Verlauf.',
       'Startseite mit „Weiterhören“: Eine große Karte zeigt, was gerade läuft oder zuletzt lief, und startet es mit einem Klick; daneben vier Schnellzugriffe. Die technischen Status-Chips stehen jetzt unter Einstellungen → System.',
@@ -12188,6 +12192,10 @@
   // part of the app (2.0.0). Older entries fall back to German – they describe
   // versions that only ever existed in German.
   const WHATS_NEW_EN = {
+    '2.16.1': [
+      'Playlists now play all the way through: start your favorites, a playlist, “Listen later” or local music at a track in the middle, and the tracks from the beginning follow after the last one – only then does autoplay take over. Before, only the tracks after the one you clicked went into the queue, followed by suggestions you never picked. With shuffle, the whole list is mixed now.',
+      '“Continue listening” remembers the right spot: with long playlists it used to resume at track 60 after a restart and switch to autoplay soon after. Now the running track and the ones after it are kept.',
+    ],
     '2.16.0': [
       'A new look for your lists: playlists and favorites get a big play button at the top, plus shuffle and “＋”; share, export, rename and the rest live in the ⋯ menu. Tracks now sit in columns – number, title, album, length – the number turns into a play button on hover, and the source only shows where it differs from the others. The same goes for “Listen later” and your history.',
       'Home with “Continue listening”: a large card shows what is playing or played last and starts it with one click, next to four shortcuts. The technical status chips moved to Settings → System.',
