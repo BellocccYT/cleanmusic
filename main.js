@@ -1808,6 +1808,7 @@ function createMainWindow() {
               await wait(160);
               const homePlaylists = document.querySelectorAll('#home-playlists .home-playlist').length;
               const session = cm.sessionTest();
+              const wholeList = cm.wholeListTest();
               const later = cm.laterTest();
 
               cm.showView('favorites');
@@ -1893,6 +1894,7 @@ function createMainWindow() {
                 queueProgress,
                 queueCleared,
                 session,
+                wholeList,
                 later,
                 homePlaylists,
                 navPlaylists: document.querySelectorAll('#playlist-nav [data-playlist]').length,
@@ -1934,6 +1936,16 @@ function createMainWindow() {
             !libraryResult.session.saved ||
             libraryResult.session.index !== 1 ||
             !libraryResult.session.card ||
+            !libraryResult.session.longKeepsCurrent ||
+            libraryResult.session.longAfter !== 149 ||
+            !libraryResult.wholeList ||
+            libraryResult.wholeList.length !== 30 ||
+            libraryResult.wholeList.index !== 0 ||
+            libraryResult.wholeList.first !== 'sm-whole-20' ||
+            libraryResult.wholeList.afterEnd !== 'sm-whole-0' ||
+            libraryResult.wholeList.last !== 'sm-whole-19' ||
+            !libraryResult.wholeList.allOnce ||
+            !libraryResult.wholeList.shuffledAll ||
             !libraryResult.later ||
             !libraryResult.later.ok ||
             !libraryResult.later.added ||

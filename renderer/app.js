@@ -440,6 +440,11 @@
     return state.lyricPicker;
   }
 
+  // "Weiterhören" keeps up to SESSION_MAX titles, starting SESSION_BEFORE
+  // before the running one (used by loadSession while `state` is built).
+  const SESSION_MAX = 300;
+  const SESSION_BEFORE = 20;
+
   const state = {
     view: 'home',
     currentService: null,
@@ -1943,8 +1948,12 @@
     // A search hit plays on its own – autoplay continues with suggestions
     // instead of the other search results.
     const single = CMPlayback.singleContext(autoplayOn(), key, SINGLE_CONTEXTS);
-    const items = single ? [entry] : list.slice();
-    const start = single ? 0 : index;
+    // Your own lists play as a whole: from the clicked title to the end, then
+    // the titles before it – not only the rest followed by autoplay
+    // suggestions (and with shuffle, every title of the list is mixed in).
+    const whole = !single && CMPlayback.wholeList(key);
+    const items = single ? [entry] : whole ? CMQueue.fromIndex(list, index) : list.slice();
+    const start = single || whole ? 0 : index;
     // Titles the user queued stay queued when another list starts.
     const pending = state.queue.items.length ? pendingQueued() : [];
     items.splice(start + 1, 0, ...pending);
@@ -4206,13 +4215,14 @@
   }
 
   // The last queue (2.6): saved when the app hides/closes, offered on the home
-  // page as "Weiterhören" – never started automatically.
+  // page as "Weiterhören" – never started automatically. SESSION_MAX and
+  // SESSION_BEFORE stand above `state` (loadSession runs while it is built).
   function loadSession() {
     const stored = readJSON(STORAGE.session, null);
     if (!stored || typeof stored !== 'object' || !Array.isArray(stored.items)) return null;
     const at = Number(stored.at) || 0;
     if (at && Date.now() - at > 21 * 24 * 60 * 60 * 1000) return null;
-    const items = stored.items.filter(validEntry).map(migrateEntry).slice(0, 60);
+    const items = stored.items.filter(validEntry).map(migrateEntry).slice(0, SESSION_MAX);
     if (!items.length) return null;
     const index = Math.min(Math.max(0, Math.trunc(Number(stored.index)) || 0), items.length - 1);
     return { items, index, pos: Math.max(0, Number(stored.pos) || 0), at };
@@ -4222,11 +4232,22 @@
     const { items, index } = state.queue;
     const current = items[index];
     if (!current || current.kind === 'radio') return;
-    const trimmed = items.slice(0, 60).map(storable).filter(validEntry);
-    if (!trimmed.length) return;
+    // Keep the titles around the running one: a long playlist used to be cut
+    // to its first 60, so "Weiterhören" at title 100 resumed title 60 and
+    // autoplay took over right after it.
+    const start = Math.max(0, index - SESSION_BEFORE);
+    const trimmed = [];
+    let at = -1;
+    items.slice(start, start + SESSION_MAX).forEach((entry, offset) => {
+      const saved = storable(entry);
+      if (!validEntry(saved)) return;
+      if (start + offset === index) at = trimmed.length;
+      trimmed.push(saved);
+    });
+    if (at < 0) return;
     writeJSON(STORAGE.session, {
       items: trimmed,
-      index: Math.min(index, trimmed.length - 1),
+      index: at,
       pos: Number(audio.currentTime) || 0,
       at: Date.now(),
     });
@@ -35486,16 +35507,99 @@ ${updatePanel()}
         const stored = readJSON(STORAGE.session, null);
         state.session = loadSession();
         renderHomeSession();
+        const card = Boolean(document.querySelector('#home-session .resume-card'));
+        // 2.16.1: a long queue keeps the titles around the running one (it used
+        // to keep the first 60, so title 250 resumed as title 60).
+        const long = Array.from({ length: 400 }, (_, i) => ({
+          id: `sm-session-long-${i}`,
+          title: `Long ${i}`,
+          artist: 'L',
+          kind: 'preview',
+          duration: 120,
+        }));
+        state.queue = { items: long, index: 250, kind: 'session', upcoming: -1, shuffleBase: null };
+        saveSessionNow();
+        const longStored = readJSON(STORAGE.session, null) || {};
+        const longItems = Array.isArray(longStored.items) ? longStored.items : [];
+        const longCurrent = longItems[Number(longStored.index)];
         return {
           saved: Boolean(stored && Array.isArray(stored.items) && stored.items.length === 2),
           index: stored ? Number(stored.index) : -1,
-          card: Boolean(document.querySelector('#home-session .resume-card')),
+          card,
+          longKeepsCurrent: Boolean(longCurrent && longCurrent.id === 'sm-session-long-250'),
+          longCount: longItems.length,
+          longAfter: longItems.length - Number(longStored.index) - 1,
         };
       } finally {
         state.queue = backup;
         state.session = savedSession;
         writeJSON(STORAGE.session, savedStored || {});
         renderHomeSession();
+      }
+    },
+    // 2.16.1: a playlist started at a title in the middle plays the whole list
+    // (clicked title → end → titles before it), with and without shuffle.
+    wholeListTest: () => {
+      const saved = {
+        queue: state.queue,
+        playlists: state.collection.playlists,
+        current: state.currentPlaylist,
+        shuffle: state.playback.shuffle,
+        autoplay: state.settings.autoplay,
+        sort: state.settings.playlistSort,
+        query: state.playlistQuery,
+      };
+      const play = (key, index) => {
+        // Only build the queue: no title starts, nothing reaches the network.
+        const real = playFromQueue;
+        try {
+          playFromQueue = () => {};
+          playList(key, index);
+        } finally {
+          playFromQueue = real;
+        }
+        return state.queue;
+      };
+      try {
+        const items = Array.from({ length: 30 }, (_, i) => ({
+          id: `sm-whole-${i}`,
+          title: `Whole ${i}`,
+          artist: 'W',
+          kind: 'preview',
+          duration: 100,
+        }));
+        const playlist = { id: 'sm-whole', name: 'Whole', items, createdAt: 1, updatedAt: 1 };
+        state.collection.playlists = [playlist].concat(saved.playlists);
+        state.currentPlaylist = 'sm-whole';
+        state.settings.playlistSort = 'custom';
+        state.playlistQuery = '';
+        state.settings.autoplay = true;
+        state.playback.shuffle = false;
+        state.queue = { items: [], index: -1, kind: 'queue', upcoming: -1 };
+        const ordered = play('playlist:sm-whole', 20);
+        const ids = ordered.items.map((entry) => entry.id);
+        state.playback.shuffle = true;
+        state.queue = { items: [], index: -1, kind: 'queue', upcoming: -1 };
+        const mixed = play('playlist:sm-whole', 20);
+        const mixedIds = mixed.items.map((entry) => entry.id);
+        state.playback.shuffle = false;
+        return {
+          length: ids.length,
+          index: ordered.index,
+          first: ids[0],
+          afterEnd: ids[10],
+          last: ids[29],
+          allOnce: new Set(ids).size === 30,
+          shuffledAll: mixedIds[0] === 'sm-whole-20' && new Set(mixedIds).size === 30,
+        };
+      } finally {
+        state.queue = saved.queue;
+        state.collection.playlists = saved.playlists;
+        state.currentPlaylist = saved.current;
+        state.playback.shuffle = saved.shuffle;
+        state.settings.autoplay = saved.autoplay;
+        state.settings.playlistSort = saved.sort;
+        state.playlistQuery = saved.query;
       }
     },
     favoritesViewTest: () => {

@@ -90,6 +90,19 @@ check('titles and single-title contexts', () => {
   assert.equal(P.singleContext(true, 'search', null), false);
 });
 
+check('own lists play as a whole (2.16.1)', () => {
+  assert.equal(P.wholeList('favorites'), true);
+  assert.equal(P.wholeList('later'), true);
+  assert.equal(P.wholeList('local'), true);
+  assert.equal(P.wholeList('playlist:abc'), true);
+  assert.equal(P.wholeList('playlist:'), false);
+  assert.equal(P.wholeList('charts'), false);
+  assert.equal(P.wholeList('search'), false);
+  assert.equal(P.wholeList('albumview'), false);
+  assert.equal(P.wholeList(''), false);
+  assert.equal(P.wholeList(null), false);
+});
+
 check('stall guard waits for 12 s of a running, non-radio title', () => {
   const running = {
     hasSrc: true,

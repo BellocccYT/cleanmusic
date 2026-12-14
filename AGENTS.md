@@ -369,6 +369,19 @@ zuletzt eingereichte sein. Der Store-Build sieht **keine** Daten der Setup-Versi
 `copyright` in `package.json` waren doppelt kodiert (`â€“`/`Â©`) und landeten so im AppX-Manifest und in den
 Windows-Eigenschaften. `build/store/` und `build/appx/` sind reine Build-Ressourcen (nicht in `build.files`).
 
+Eigene Listen ganz abspielen (für 2.16.1, `package.json` bleibt 2.16.0): Wer Favoriten, eine Playlist, „Später hören“
+oder lokale Musik bei einem Titel in der Mitte startete, bekam nur die Titel **danach** in die Warteschlange – die davor
+kamen nie, auch nicht mit Shuffle, und am Ende übernahm Autoplay mit fremden Vorschlägen („nur 20 Songs, dann random“).
+Jetzt baut `playList` für diese Listen (`CMPlayback.wholeList(key)`: `favorites`, `later`, `local`, `playlist:<id>`) die
+Warteschlange über `CMQueue.fromIndex(list, index)`: angeklickter Titel → Ende → Anfang bis davor, Start bei 0; „Zurück“
+auf dem ersten Titel springt per `nextIndex` auf den Titel vor dem angeklickten. Suche/Charts/Alben/Vorschläge starten
+weiter an Ort und Stelle. „Weiterhören“ (`saveSessionNow`) speicherte immer die ersten 60 Titel der Warteschlange, egal wo
+man war (Titel 250 wurde als Titel 60 fortgesetzt, danach Autoplay) – jetzt ein Fenster ab `SESSION_BEFORE` (20) vor dem
+laufenden Titel, höchstens `SESSION_MAX` (300); beide Konstanten stehen **vor** `state` (TDZ, `loadSession` läuft beim
+Aufbau). Tests: `test/queue.test.js` (`fromIndex`), `test/playback.test.js` (`wholeList`); Smoke `SMOKE_LIBRARY`
+(`wholeList` über `wholeListTest`: 30 Titel ab Nr. 21 → 21…30, 1…20, mit Shuffle alle 30; `session.longKeepsCurrent`/
+`longAfter`). Fehler `SMOKE_PLAYLIST_EXTRA_FAIL`.
+
 ## Aufbau
 
 - `packaging/winget/` – winget-Manifeste je Release (erzeugt von `tools/make-winget.js`); `build/store/appmanifest.xml` und `build/appx/*.png` sind die Vorlagen für den Microsoft-Store-Build (`npm run build:store`, Kacheln über `tools/make-store-assets.js`). Ablauf und alle Kanäle: `docs/PLAN-DISTRIBUTION.md`.

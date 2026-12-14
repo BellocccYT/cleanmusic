@@ -73,6 +73,16 @@
     return -1;
   }
 
+  // A list started at one of its titles: that title first, then the rest of
+  // the list, then the titles before it – so the whole list plays once before
+  // autoplay or the end. "Back" on the first one wraps to the title before it.
+  function fromIndex(items, index) {
+    const list = Array.isArray(items) ? items : [];
+    const at = Math.trunc(Number(index));
+    if (!Number.isFinite(at) || at <= 0 || at >= list.length) return list.slice();
+    return list.slice(at).concat(list.slice(0, at));
+  }
+
   function nextIndex(length, current, direction, upcoming) {
     if (!length) return -1;
     if (direction > 0 && upcoming >= 0 && upcoming < length) return upcoming;
@@ -146,6 +156,7 @@
     queueGroup,
     upcomingIndex,
     nextIndex,
+    fromIndex,
     pendingQueued,
     insertPosition,
     removeAt,

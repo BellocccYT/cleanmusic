@@ -163,6 +163,25 @@ check('clearAdded drops queued and autoplay titles after the current one', () =>
   assert.equal(queue.clearAdded([], 0).removed, 0);
 });
 
+check('fromIndex starts at the clicked title and wraps the rest around (2.16.1)', () => {
+  const items = ['a', 'b', 'c', 'd', 'e'].map((id) => entry(id));
+  const ids = (list) => list.map((row) => row.id).join('');
+  assert.equal(ids(queue.fromIndex(items, 2)), 'cdeab');
+  assert.equal(ids(queue.fromIndex(items, 4)), 'eabcd');
+  assert.equal(ids(queue.fromIndex(items, 0)), 'abcde');
+  assert.equal(ids(queue.fromIndex(items, 9)), 'abcde');
+  assert.equal(ids(queue.fromIndex(items, -1)), 'abcde');
+  assert.equal(ids(queue.fromIndex(items, 'x')), 'abcde');
+  assert.equal(queue.fromIndex(null, 1).length, 0);
+  // A new array: the list itself stays as it is.
+  const copy = queue.fromIndex(items, 3);
+  copy.pop();
+  assert.equal(items.length, 5);
+  // "Back" on the first title wraps to the one before the clicked title.
+  assert.equal(queue.nextIndex(5, 0, -1, -1), 4);
+  assert.equal(queue.fromIndex(items, 2)[4].id, 'b');
+});
+
 check('seedIndex walks back to the last accepted title', () => {
   const items = [entry('radio', { kind: 'radio' }), entry('good'), entry('bad'), entry('current')];
   const accept = (row) => row.kind !== 'radio' && row.id !== 'bad' && row.id !== 'current';

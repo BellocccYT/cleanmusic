@@ -102,6 +102,15 @@
     return (Array.isArray(contexts) ? contexts : []).includes(key);
   }
 
+  // Your own lists (favourites, playlists, "Später hören", local music) play
+  // as a whole: started in the middle, the titles before the clicked one follow
+  // after the end instead of autoplay suggestions.
+  const WHOLE_LISTS = ['favorites', 'later', 'local'];
+  function wholeList(key) {
+    const name = String(key || '');
+    return WHOLE_LISTS.includes(name) || /^playlist:.+/.test(name);
+  }
+
   // A title can "play" without ever moving on: a stream that never delivers
   // data, a CDN that keeps the connection open, a stuck decoder. Radio and
   // local files are excluded (live gaps are normal, a broken file is reported
@@ -213,6 +222,7 @@
     blocksAutoplay,
     shuffleTitle,
     singleContext,
+    wholeList,
     STALL_MS,
     stallDecision,
     REDIRECT_HOPS,
