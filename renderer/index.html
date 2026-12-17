@@ -48,7 +48,7 @@
           autocomplete="off"
           spellcheck="false"
         />
-        <kbd title="Strg K fokussiert die Suche, Enter sucht">Strg K</kbd>
+        <button type="button" class="search-kbd" id="btn-command-palette" title="Befehlspalette öffnen (Strg K)" data-i18n-title="topbar.commandPalette">Strg K</button>
       </div>
 
       <div class="topbar-actions">
@@ -344,6 +344,7 @@
           <span class="time" id="t-cur">0:00</span>
           <input id="seek" type="range" min="0" max="0" value="0" step="0.1" />
           <span class="time" id="t-dur">0:00</span>
+          <span class="seek-tip" id="seek-tip" hidden></span>
         </div>
 
         <div id="live-indicator" class="live-indicator" hidden>
@@ -356,7 +357,7 @@
         <button class="icon-btn" id="btn-queue" title="Warteschlange" data-i18n-title="player.queue">
           <svg class="ic" viewBox="0 0 24 24"><path d="M4 6h12"></path><path d="M4 11h12"></path><path d="M4 16h7"></path><path d="M15 14.5v6l5-3z"></path></svg>
         </button>
-        <button class="icon-btn" id="btn-mini" title="Mini-Player öffnen" data-i18n-title="player.miniPlayer" aria-label="Mini-Player öffnen" data-i18n-aria-label="player.miniPlayer">▣</button>
+        <button class="icon-btn" id="btn-mini" title="Mini-Player öffnen" data-i18n-title="player.miniPlayer" aria-label="Mini-Player öffnen" data-i18n-aria-label="player.miniPlayer"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"></rect><rect x="12" y="12" width="6" height="4" rx="1"></rect></svg></button>
         <button class="pod-speed" id="btn-pod-speed" title="Tempo der Folge" data-i18n-title="podcasts.speed" hidden>1×</button>
         <details class="more-menu player-more" id="player-more">
           <summary class="icon-btn" title="Mehr" data-i18n-title="player.more" aria-label="Mehr" data-i18n-aria-label="player.more">
@@ -390,6 +391,7 @@
         </button>
         <input id="volume" type="range" min="0" max="1" step="0.01" value="1" title="Lautstärke – Mausrad, M = stumm, +/−" data-i18n-title="player.volume" />
         <span class="volume-pct" id="volume-pct">92 %</span>
+        <span class="seek-tip" id="volume-tip" hidden></span>
       </div>
 
       <audio id="audio"></audio>
@@ -461,6 +463,7 @@
           <span id="fs-cur">0:00</span>
           <input id="fs-seek" type="range" min="0" max="0" value="0" step="0.1" />
           <span id="fs-dur">0:00</span>
+          <span class="seek-tip" id="fs-seek-tip" hidden></span>
         </div>
         <div class="fs-live" id="fs-live" hidden><span class="live-dot"></span>LIVE</div>
 
@@ -499,13 +502,14 @@
             </button>
             <input id="fs-volume" type="range" min="0" max="1" step="0.01" value="1" title="Lautstärke – Mausrad, ↑/↓, M = stumm" data-i18n-title="fs.volume" />
             <span class="fs-volume-pct" id="fs-volume-pct"></span>
+            <span class="seek-tip" id="fs-volume-tip" hidden></span>
           </div>
         </div>
       </section>
     </main>
 
     <aside class="fs-next" id="fs-next" hidden></aside>
-    <div class="fs-hint" data-i18n="fs.hint">F · Leertaste · ← → · ↑ ↓ · N/P · Esc</div>
+    <button type="button" class="fs-hint" id="fs-hint" title="Alle Tastenkürzel anzeigen" data-i18n-title="fs.hintTitle"><span data-i18n="fs.hint">F · Leertaste · ← → · ↑ ↓ · N/P · Esc</span></button>
   </div>
 
   <div id="service-menu" class="service-menu" hidden></div>

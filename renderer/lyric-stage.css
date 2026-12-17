@@ -1265,7 +1265,8 @@ html[data-perf='saver'] .lv-silhouette {
   gap: 0.28em;
   flex-wrap: nowrap;
 }
-.ly-w {
+/* Only the motion stage: the plain lyric list uses .ly-w for its word spans too. */
+:where(.ly-rows) .ly-w {
   display: inline-block;
   background: linear-gradient(
     180deg,
@@ -2837,7 +2838,7 @@ html[data-perf='saver'] .ly-flare {
   display: none;
 }
 html[data-perf='saver'] .lg-w { animation-name: lg-in-flat; }
-html[data-perf='saver'] .ly-w { animation-name: ly-in-flat; filter: none; }
+html[data-perf='saver'] :where(.ly-rows) .ly-w { animation-name: ly-in-flat; filter: none; }
 html[data-perf='saver'] .ly-sun {
   box-shadow: none;
   -webkit-mask-image: none;

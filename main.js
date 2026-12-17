@@ -27,6 +27,8 @@ const fsp = require('node:fs/promises');
 const crypto = require('node:crypto');
 const http = require('node:http');
 const https = require('node:https');
+const netStream = require('node:net');
+const tls = require('node:tls');
 const dns = require('node:dns');
 const zlib = require('node:zlib');
 const os = require('node:os');
@@ -5134,6 +5136,16 @@ function createMainWindow() {
             engine.words === 2 &&
             engine.sung &&
             engine.now &&
+            engine.popVisible &&
+            engine.popUnsung &&
+            engine.popUnsung.visible &&
+            engine.popLineBackground &&
+            engine.karaoke &&
+            engine.karaoke.animation === 'none' &&
+            engine.karaoke.sung &&
+            engine.karaoke.now &&
+            Math.abs(engine.karaoke.nowWidth - 8.3) < 0.6 &&
+            Math.abs(engine.karaoke.fraction - 0.083) < 0.002 &&
             offsetOk &&
             engine.syncRows === 2 &&
             Math.abs(engine.syncTime - 1.6) < 0.01 &&
@@ -6110,18 +6122,21 @@ const radioMetaPending = new Map();
 const RADIO_META_CACHE_MS = 15000;
 const RADIO_META_MISS_MS = 45000;
 
+// Some streaming servers (QuantumCast/bigFM) end their status line with a bare
+// LF while headers use CRLF. Node's HTTP parser rejects that, so the ICY probe
+// speaks plain HTTP over a socket itself – tolerant of LF/CRLF and redirects.
 function readIcyTitle(rawUrl, redirects = 0, allowPrivate = false) {
   return new Promise((resolve) => {
     let done = false;
     let timer = null;
-    let request = null;
+    let socket = null;
 
     const finish = (value) => {
       if (done) return;
       done = true;
       if (timer) clearTimeout(timer);
       try {
-        if (request) request.destroy();
+        if (socket) socket.destroy();
       } catch {
         /* already gone */
       }
@@ -6142,102 +6157,222 @@ function readIcyTitle(rawUrl, redirects = 0, allowPrivate = false) {
       return;
     }
 
-    const lib = target.protocol === 'https:' ? https : http;
+    const secure = target.protocol === 'https:';
+    const port = Number(target.port) || (secure ? 443 : 80);
     try {
-      request = lib.get(
-        target,
-        {
-          headers: {
-            'Icy-MetaData': '1',
-            Accept: '*/*',
-            'User-Agent': 'CleanMusic/radio-metadata',
-          },
-        },
-        (response) => {
-          const status = Number(response.statusCode) || 0;
-
-          if (status >= 300 && status < 400 && response.headers.location && redirects < 3) {
-            done = true;
-            if (timer) clearTimeout(timer);
-            try {
-              request.destroy();
-            } catch {
-              /* already gone */
-            }
-            let next;
-            try {
-              next = new URL(response.headers.location, target).toString();
-            } catch {
-              resolve(null);
-              return;
-            }
-            resolve(readIcyTitle(next, redirects + 1, allowPrivate));
-            return;
-          }
-
-          if (status < 200 || status >= 300) {
-            response.resume();
-            finish(null);
-            return;
-          }
-
-          const interval = CMIcy.metaInterval(response.headers);
-          if (!interval) {
-            // No ICY support: the station name is all we can show.
-            response.resume();
-            finish(null);
-            return;
-          }
-
-          let pending = Buffer.alloc(0);
-          let skip = interval;
-
-          response.on('data', (chunk) => {
-            pending = pending.length ? Buffer.concat([pending, chunk]) : chunk;
-
-            while (pending.length) {
-              if (skip > 0) {
-                if (pending.length <= skip) {
-                  skip -= pending.length;
-                  pending = Buffer.alloc(0);
-                  break;
-                }
-                pending = pending.subarray(skip);
-                skip = 0;
-              }
-
-              if (!pending.length) break;
-              const length = pending[0] * 16;
-              if (!length) {
-                // Empty metadata block: the next one follows after interval bytes.
-                pending = pending.subarray(1);
-                skip = interval;
-                continue;
-              }
-              if (pending.length < 1 + length) break;
-
-              const block = pending.subarray(1, 1 + length).toString('utf8');
-              pending = pending.subarray(1 + length);
-              const song = CMIcy.parseStreamTitle(block);
-              if (song) {
-                finish(Object.assign({ ok: true }, CMIcy.splitTitle(song), { at: Date.now() }));
-                return;
-              }
-              skip = interval;
-            }
-
-            // A broken server must not grow this buffer forever.
-            if (pending.length > 512 * 1024) finish(null);
-          });
-          response.on('error', () => finish(null));
-          response.on('end', () => finish(null));
-        }
-      );
+      socket = secure
+        ? tls.connect(
+            {
+              host: target.hostname,
+              port,
+              servername: netStream.isIP(target.hostname) ? undefined : target.hostname,
+            },
+            onConnect
+          )
+        : netStream.connect({ host: target.hostname, port }, onConnect);
     } catch {
       finish(null);
       return;
     }
-    request.on('error', () => finish(null));
+
+    function onConnect() {
+      if (done) return;
+      try {
+        socket.write(
+          `GET ${target.pathname}${target.search} HTTP/1.1\r\n` +
+            `Host: ${target.host}\r\n` +
+            'Icy-MetaData: 1\r\n' +
+            'Accept: */*\r\n' +
+            'User-Agent: CleanMusic/radio-metadata\r\n' +
+            'Connection: close\r\n\r\n'
+        );
+      } catch {
+        finish(null);
+      }
+    }
+
+    let headerDone = false;
+    let chunked = false;
+    let pending = Buffer.alloc(0);
+    let icyBuf = Buffer.alloc(0);
+    let interval = 0;
+    let skip = 0;
+    let stationName = '';
+    let chunkRemaining = 0;
+    let chunkSizePending = false;
+    let chunkFinished = false;
+
+    const feedIcy = (bytes) => {
+      if (!bytes.length || done) return;
+      icyBuf = icyBuf.length ? Buffer.concat([icyBuf, bytes]) : Buffer.from(bytes);
+      while (icyBuf.length && !done) {
+        if (skip > 0) {
+          if (icyBuf.length <= skip) {
+            skip -= icyBuf.length;
+            icyBuf = Buffer.alloc(0);
+            break;
+          }
+          icyBuf = icyBuf.subarray(skip);
+          skip = 0;
+        }
+        if (!icyBuf.length) break;
+        const length = icyBuf[0] * 16;
+        if (!length) {
+          // Empty metadata block: the next one follows after interval bytes.
+          icyBuf = icyBuf.subarray(1);
+          skip = interval;
+          continue;
+        }
+        if (icyBuf.length < 1 + length) break;
+        const block = icyBuf.subarray(1, 1 + length).toString('utf8');
+        icyBuf = icyBuf.subarray(1 + length);
+        const song = CMIcy.parseStreamTitle(block);
+        skip = interval;
+        // bigFM sends its own station name in the first block before the song.
+        if (!song || (stationName && song.toLowerCase() === stationName)) continue;
+        finish(Object.assign({ ok: true }, CMIcy.splitTitle(song), { at: Date.now() }));
+        return;
+      }
+      // A broken server must not grow this buffer forever.
+      if (icyBuf.length > 512 * 1024) finish(null);
+    };
+
+    const drainChunked = () => {
+      while (!done && !chunkFinished) {
+        if (chunkRemaining > 0) {
+          const take = Math.min(chunkRemaining, pending.length);
+          if (take > 0) {
+            feedIcy(pending.subarray(0, take));
+            if (done) return;
+            pending = pending.subarray(take);
+            chunkRemaining -= take;
+          }
+          if (chunkRemaining > 0) return;
+          if (pending.length < 2) {
+            if (pending.length === 1 && pending[0] === 10) {
+              pending = Buffer.alloc(0);
+              chunkSizePending = true;
+              continue;
+            }
+            return;
+          }
+          if (pending[0] === 13 && pending[1] === 10) pending = pending.subarray(2);
+          else if (pending[0] === 10) pending = pending.subarray(1);
+          else {
+            finish(null);
+            return;
+          }
+          chunkSizePending = true;
+        }
+        if (chunkSizePending) {
+          const crlf = pending.indexOf('\r\n');
+          const lf = pending.indexOf('\n');
+          let end = crlf;
+          let sep = 2;
+          if (lf >= 0 && (crlf < 0 || lf < crlf)) {
+            end = lf;
+            sep = 1;
+          }
+          if (end < 0) {
+            if (pending.length > 1024) finish(null);
+            return;
+          }
+          const line = pending.subarray(0, end).toString('latin1').trim();
+          pending = pending.subarray(end + sep);
+          const size = parseInt(line.split(';')[0].trim(), 16);
+          if (!Number.isFinite(size) || size < 0) {
+            finish(null);
+            return;
+          }
+          if (size === 0) {
+            chunkFinished = true;
+            finish(null);
+            return;
+          }
+          chunkRemaining = size;
+          chunkSizePending = false;
+        }
+      }
+    };
+
+    socket.on('data', (chunk) => {
+      if (done) return;
+      pending = pending.length ? Buffer.concat([pending, chunk]) : chunk;
+
+      if (!headerDone) {
+        const crlf = pending.indexOf('\r\n\r\n');
+        const lf = pending.indexOf('\n\n');
+        let end = crlf;
+        let sep = 4;
+        if (lf >= 0 && (crlf < 0 || lf < crlf)) {
+          end = lf;
+          sep = 2;
+        }
+        if (end < 0) {
+          if (pending.length > 64 * 1024) finish(null);
+          return;
+        }
+        const head = pending.subarray(0, end).toString('latin1');
+        pending = pending.subarray(end + sep);
+        headerDone = true;
+
+        const lines = head.split(/\r?\n/);
+        const first = lines.shift() || '';
+        const status = Number((first.match(/^(?:HTTP\/\d(?:\.\d)?|ICY)\s+(\d{3})/i) || first.match(/\s(\d{3})(?:\s|$)/) || [])[1]) || 0;
+        const headers = {};
+        lines.forEach((line) => {
+          const match = line.match(/^([^:]+):\s*(.*)$/);
+          if (match) headers[match[1].trim().toLowerCase()] = match[2].trim();
+        });
+
+        if (status >= 300 && status < 400 && headers.location && redirects < 3) {
+          let next;
+          try {
+            next = new URL(headers.location, target).toString();
+          } catch {
+            finish(null);
+            return;
+          }
+          done = true;
+          if (timer) clearTimeout(timer);
+          try {
+            socket.destroy();
+          } catch {
+            /* already gone */
+          }
+          readIcyTitle(next, redirects + 1, allowPrivate).then(resolve);
+          return;
+        }
+
+        if (status < 200 || status >= 300) {
+          finish(null);
+          return;
+        }
+
+        interval = CMIcy.metaInterval(headers);
+        if (!interval) {
+          // No ICY support: the station name is all we can show.
+          finish(null);
+          return;
+        }
+        skip = interval;
+        stationName = CMIcy.cleanTitle(headers['icy-name'] || headers['icy-description'] || '').toLowerCase();
+        chunked = /chunked/i.test(headers['transfer-encoding'] || '');
+        chunkSizePending = chunked;
+      }
+
+      if (done) return;
+      if (chunked) {
+        drainChunked();
+      } else {
+        const body = pending;
+        pending = Buffer.alloc(0);
+        feedIcy(body);
+      }
+    });
+    socket.on('error', () => finish(null));
+    socket.on('end', () => finish(null));
+    socket.on('close', () => finish(null));
   });
 }
 

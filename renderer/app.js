@@ -12190,6 +12190,10 @@
       $('#t-cur').textContent = fmtTime(value);
       if (state.showRemaining) updateDurationLabel(audio.duration);
     });
+    wireRangeTip($('#seek'), $('#seek-tip'), (value) => fmtTime(value));
+    wireRangeTip($('#fs-seek'), $('#fs-seek-tip'), (value) => fmtTime(value));
+    wireRangeTip($('#volume'), $('#volume-tip'), (value) => `${CMVolume.percent(value)} %`);
+    wireRangeTip($('#fs-volume'), $('#fs-volume-tip'), (value) => `${CMVolume.percent(value)} %`);
 
     const durationLabel = $('#t-dur');
     if (durationLabel) {
@@ -12243,6 +12247,10 @@
     }
     [volume, $('#btn-mute'), $('#volume-pct')].forEach((el) => {
       if (el) el.addEventListener('wheel', onVolumeWheel, { passive: false });
+    });
+    ['#volume-pct', '#fs-volume-pct'].forEach((selector) => {
+      const label = $(selector);
+      if (label) label.addEventListener('click', () => setMuted(!vol.muted));
     });
   }
 
@@ -13803,6 +13811,7 @@
   }
 
   let lyricsHold = false; // smoke test only: keep injected lines
+  let lyricsFollowPaused = false; // manual scrolling pauses auto-follow until resumed
 
   function lyricsOn() {
     return Boolean(state.settings.lyrics);
@@ -13811,9 +13820,17 @@
   async function ensureLyrics(refresh = false) {
     if (lyricsHold) return;
     const item = currentItem();
-    // Radio, local "no lyrics" or switched off: drop the previous title's
-    // lyrics instead of leaving them (and the remote's lyric) on screen.
-    if (!lyricsOn() || !item || item.kind === 'radio' || !bridge.lyricsGet) {
+    const radio = Boolean(item && item.kind === 'radio');
+    const radioMeta = radio ? radioMetaFor(item) : null;
+    const song = radio
+      ? radioMeta && radioMeta.title
+        ? { title: radioMeta.title, artist: radioMeta.artist || '', album: '', duration: 0 }
+        : null
+      : item;
+    // Radio (until the station names the song), local "no lyrics" or switched
+    // off: drop the previous title's lyrics instead of leaving them (and the
+    // remote's lyric) on screen.
+    if (!lyricsOn() || !item || !song || !bridge.lyricsGet) {
       if (lyricsState.key) {
         Object.assign(lyricsState, {
           key: '',
@@ -13837,15 +13854,17 @@
       }
       return;
     }
-    const key = matchKey(item);
+    const key = radio ? `radio:${matchKey(song)}` : matchKey(item);
     if (!key || (!refresh && key === lyricsState.key)) return;
     if (lyricsState.sync.active) {
       lyricsState.sync.active = false;
       lyricsState.sync.undo = [];
       lyricsState.sync.dirty = false;
     }
-    const cached = refresh ? null : lyricsCacheShow(key);
-    const sentDuration = Math.round((item.duration || (Number.isFinite(audio.duration) ? audio.duration : 0)) || 0);
+    const cached = radio || refresh ? null : lyricsCacheShow(key);
+    const sentDuration = radio
+      ? 0
+      : Math.round((item.duration || (Number.isFinite(audio.duration) ? audio.duration : 0)) || 0);
     Object.assign(lyricsState, {
       key,
       lines: cached && Array.isArray(cached.lines) ? cached.lines : [],
@@ -13867,9 +13886,9 @@
     let result;
     try {
       result = await bridge.lyricsGet({
-        title: item.title || '',
-        artist: item.artist || '',
-        album: item.album || '',
+        title: song.title || '',
+        artist: song.artist || '',
+        album: song.album || '',
         duration: sentDuration,
         refresh,
       });
@@ -13879,6 +13898,33 @@
     if (lyricsState.key !== key) return;
     const lines = Array.isArray(result.lines) ? result.lines : [];
     const plain = result.plain || '';
+    if (radio) {
+      // A stream has no song position: show the radio lyrics as plain text
+      // without line timing instead of syncing against stream seconds.
+      const fromLines = lines
+        .map((line) => String((line && line.text) || '').trim())
+        .filter(Boolean)
+        .join('\n');
+      const text = String(plain || '').trim() || fromLines;
+      Object.assign(lyricsState, {
+        lines: [],
+        plain: text,
+        source: text ? result.source || 'lrclib' : '',
+        loading: false,
+        error: text ? null : result.error || t('lyrics.none'),
+        index: -1,
+        alternatives: [],
+        selectedId: 0,
+        fromCache: false,
+        cacheAt: 0,
+        wordTimes: [],
+        weak: result.weak === true,
+        durationRetry: false,
+      });
+      renderLyrics();
+      pushPlayerState();
+      return;
+    }
     const usable = Boolean(lines.length || plain);
     // C7: offline or unreachable – keep the cached text instead of an error.
     const unreachable = Boolean(
@@ -14028,7 +14074,11 @@
   }
 
   function renderLyrics() {
+    lyricsFollowPaused = false;
     lyricsState.shownSynced = lyricsSynced();
+    const radioItem = currentItem();
+    const radioMeta = radioItem && radioItem.kind === 'radio' ? radioMetaFor(radioItem) : null;
+    const radioWaiting = Boolean(radioItem && radioItem.kind === 'radio' && !radioMeta);
     const host = $('#fs-lyrics');
     const button = $('#fs-lyrics-btn');
     if (button) button.classList.toggle('active', lyricsOn());
@@ -14077,7 +14127,16 @@
       return;
     }
     if (lyricsState.plain) {
+      const radioNote = radioMeta
+        ? `<p class="lyrics-note">${esc(
+            t('lyrics.radioLabel', {
+              title: radioMeta.title,
+              artist: radioMeta.artist || radioItem.title || '',
+            })
+          )}</p>`
+        : '';
       host.innerHTML =
+        radioNote +
         lyricsState.plain
           .split('\n')
           .map((line) => `<p>${esc(line) || '&nbsp;'}</p>`)
@@ -14085,6 +14144,10 @@
         `<p class="lyrics-note">${t('lyrics.sourceNote', {
           source: lyricsState.source === 'ovh' ? 'lyrics.ovh' : 'LRCLIB',
         })}${lyricsState.fromCache ? ` · ${t('lyrics.fromCache')}` : ''}</p>`;
+      return;
+    }
+    if (radioWaiting && !lyricsState.loading) {
+      host.innerHTML = `<p class="lyrics-note">${esc(t('lyrics.radioWait'))}</p>`;
       return;
     }
     host.innerHTML = `<p class="lyrics-note">${esc(lyricsState.error || t('lyrics.none'))}</p>`;
@@ -14199,6 +14262,7 @@
       span.classList.toggle('sung', at < stateNow.sung);
       span.classList.toggle('now', at === stateNow.index);
       if (at === stateNow.index) span.style.setProperty('--kw', stateNow.fraction.toFixed(3));
+      else span.style.removeProperty('--kw');
     });
   }
 
@@ -14222,7 +14286,8 @@
         });
       });
       const line = host.querySelector(`[data-ly="${index}"]`);
-      if (line && state.settings.lyricsScroll !== false) {
+      const following = force || !lyricsFollowPaused;
+      if (line && state.settings.lyricsScroll !== false && following) {
         // Measured inside the box (not via offsetTop, which counts from the whole player).
         const box = host.getBoundingClientRect();
         const rect = line.getBoundingClientRect();
@@ -15065,8 +15130,17 @@
       <button data-ly-tool="align" title="${t('lyrics.align')}">${
         state.settings.lyricsAlign === 'center' ? t('lyrics.center') : t('lyrics.left')
       }</button>
+      ${
+        lyricsFollowPaused && lyricsSynced() && lyricsState.lines.length && !BIG_EFFECTS.includes(lyricsEffect())
+          ? `<button type="button" data-ly-tool="follow" class="on" title="${t('lyrics.followTitle')}">${t(
+              'lyrics.follow'
+            )}</button>`
+          : ''
+      }
       <button data-ly-tool="earlier" title="${t('lyrics.earlierTitle')}">${t('lyrics.earlier')}</button>
-      <span class="ly-offset" title="${t('lyrics.offsetTitle')}">${offsetLabel()}</span>
+      <button type="button" class="ly-offset${lyricsOffset() ? ' has-offset' : ''}" data-ly-tool="offset-reset" title="${t(
+        'lyrics.offsetReset'
+      )}">${offsetLabel()}</button>
       <button data-ly-tool="later" title="${t('lyrics.laterTitle')}">${t('lyrics.later')}</button>
       <button data-ly-tool="effect" title="${t('lyrics.effectTitle')}">${t('lyrics.effect', {
         name: lyricEffectLabel(lyricsEffect()),
@@ -15096,7 +15170,7 @@
           : ''
       }
       ${
-        lyricsSynced()
+        lyricsSynced() && !(currentItem() && currentItem().kind === 'radio')
           ? `<button data-ly-tool="versions" title="${t('lyrics.versionsTitle')}">${t('lyrics.versions')}</button>`
           : ''
       }
@@ -15122,11 +15196,19 @@
       case 'align':
         setLyricsOption({ lyricsAlign: state.settings.lyricsAlign === 'center' ? 'left' : 'center' });
         return;
+      case 'follow':
+        lyricsFollowPaused = false;
+        renderLyricsTools();
+        showLyricLine(lyricsState.index, true);
+        return;
       case 'earlier':
         setLyricsOffsetValue(lyricsOffset() + 0.5);
         return;
       case 'later':
         setLyricsOffsetValue(lyricsOffset() - 0.5);
+        return;
+      case 'offset-reset':
+        setLyricsOffsetValue(0);
         return;
       case 'sync':
         toggleLyricsSync();
@@ -15352,6 +15434,16 @@
       if (selection && String(selection).trim()) return; // selecting text, not seeking
       seekToLyric(Number(line.dataset.ly));
     });
+    if (host) {
+      const pauseFollow = () => {
+        if (lyricsFollowPaused) return;
+        if (!host.hidden && lyricsState.lines.length && lyricsSynced() && !BIG_EFFECTS.includes(lyricsEffect()) && !lyricsState.sync.active) {
+          lyricsFollowPaused = true;
+          renderLyricsTools();
+        }
+      };
+      ['wheel', 'touchstart'].forEach((name) => host.addEventListener(name, pauseFollow, { passive: true }));
+    }
 
     // C5: versions panel lives outside the fullscreen player.
     document.addEventListener('click', (event) => {
@@ -15400,6 +15492,10 @@
     if (item && item.kind === 'radio') return false;
     const target = CMPlayback.lyricSeekTime(line.time, lyricsOffset(), audio.duration);
     if (target === null) return false;
+    if (lyricsFollowPaused) {
+      lyricsFollowPaused = false;
+      renderLyricsTools();
+    }
     audio.currentTime = target;
     if (audio.paused) $('#btn-play').click();
     updateLyricLine(true);
@@ -23070,7 +23166,10 @@
 
     let body = '';
     if (!current) {
-      body = `<p class="queue-empty">${t('queue.empty')}</p>`;
+      body = `<div class="queue-empty-state">
+        <p class="queue-empty">${t('queue.empty')}</p>
+        <button type="button" class="btn ghost small" data-q-action="open-search">${t('queue.openSearch')}</button>
+      </div>`;
     } else {
       const nowDur = Number.isFinite(audio.duration) ? audio.duration : 0;
       const nowPos = Number(audio.currentTime) || 0;
@@ -23096,7 +23195,7 @@
             </button>
           </span>
         </div>
-        <div class="queue-now-bar" id="queue-now-progress"><i style="width:${nowPercent}%"></i></div>
+        <div class="queue-now-bar" id="queue-now-progress" title="${t('queue.seekHint')}" role="presentation"><i style="width:${nowPercent}%"></i></div>
         <div class="queue-now-times">
           <span id="queue-now-cur">${fmtTime(nowPos)}</span>
           <span id="queue-now-dur">${nowDur ? fmtTime(nowDur) : state.nowMode === 'radio' ? 'LIVE' : '0:00'}</span>
@@ -23250,6 +23349,12 @@
         toggleQueuePanel(false);
         return;
       }
+      if (action && action.dataset.qAction === 'open-search') {
+        toggleQueuePanel(false);
+        showView('search');
+        focusSearch();
+        return;
+      }
       if (action && action.dataset.qAction === 'toggle') {
         $('#btn-play').click();
         return;
@@ -23289,6 +23394,19 @@
           return;
         }
         promptNewPlaylist(rest.slice());
+        return;
+      }
+      const progress = event.target.closest('#queue-now-progress');
+      if (progress) {
+        const item = state.queue.items[state.queue.index];
+        if (item && item.kind !== 'radio' && Number.isFinite(audio.duration) && audio.duration > 0) {
+          const rect = progress.getBoundingClientRect();
+          if (rect.width > 0) {
+            const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+            audio.currentTime = ratio * audio.duration;
+            updateQueueNowProgress();
+          }
+        }
         return;
       }
       const row = event.target.closest('.queue-row[data-qi]');
@@ -24525,6 +24643,7 @@
       if (!label) return;
       label.textContent = vol.muted ? 'stumm' : `${pct} %`;
       label.classList.toggle('over', over);
+      label.title = vol.muted ? t('player.unmute') : t('player.mute');
     });
     const stage = volumeStage();
     ['#btn-mute', '#fs-mute'].forEach((selector) => {
@@ -25690,6 +25809,68 @@
     if (!seek) return;
     const percent = duration > 0 ? Math.max(0, Math.min(100, (current / duration) * 100)) : 0;
     seek.style.setProperty('--fill', `${percent.toFixed(2)}%`);
+  }
+
+  // Hover/drag preview above range sliders (seek and volume): shows the value
+  // where a click would jump.
+  function wireRangeTip(input, tip, format) {
+    if (!input || !tip) return;
+    const parent = input.parentElement;
+    let dragging = false;
+    const hide = () => {
+      tip.hidden = true;
+    };
+    const ceiling = () => {
+      const max = Number(input.max);
+      return Number.isFinite(max) && max > 0 ? max : 0;
+    };
+    if (!parent) return;
+    const place = (value, ratio) => {
+      const total = ceiling();
+      if (!total || input.disabled || input.closest('[hidden]')) {
+        hide();
+        return;
+      }
+      const rect = input.getBoundingClientRect();
+      const box = parent.getBoundingClientRect();
+      const safe = Math.max(0, Math.min(1, ratio));
+      tip.textContent = format(Math.max(0, Math.min(total, value)));
+      tip.style.left = `${rect.left - box.left + safe * rect.width}px`;
+      tip.hidden = false;
+    };
+    const fromPointer = (event) => {
+      const total = ceiling();
+      if (!total || input.disabled) return;
+      const rect = input.getBoundingClientRect();
+      const ratio = rect.width ? Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)) : 0;
+      place(ratio * total, ratio);
+    };
+    input.addEventListener('pointermove', (event) => {
+      if (!dragging) fromPointer(event);
+    });
+    input.addEventListener('pointerdown', (event) => {
+      dragging = true;
+      fromPointer(event);
+    });
+    input.addEventListener('pointerleave', () => {
+      if (!dragging) hide();
+    });
+    input.addEventListener('input', () => {
+      const total = ceiling();
+      if (!total || input.disabled) return;
+      if (dragging || !tip.hidden) {
+        const value = Number(input.value) || 0;
+        place(value, value / total);
+      }
+    });
+    const release = () => {
+      if (!dragging) return;
+      dragging = false;
+      hide();
+    };
+    window.addEventListener('pointerup', release);
+    window.addEventListener('pointercancel', release);
+    input.addEventListener('blur', release);
   }
 
   function updateFsProgress() {
@@ -29692,6 +29873,11 @@ ${updatePanel()}
   function wireCommandPalette() {
     const palette = $('#command-palette');
     const input = $('#cmd-query');
+    const hint = $('#btn-command-palette');
+    if (hint) hint.addEventListener('click', (event) => {
+      event.stopPropagation();
+      toggleCommandPalette();
+    });
     if (!palette || !input) return;
     palette.addEventListener('click', (event) => {
       if (event.target === palette) {
@@ -32078,6 +32264,11 @@ ${updatePanel()}
     });
     fullscreen.addEventListener('click', (event) => {
       fsActivity();
+
+      if (event.target.closest('#fs-hint')) {
+        showShortcuts();
+        return;
+      }
 
       const queued = event.target.closest('[data-fs-queue]');
       if (queued) {
@@ -35555,9 +35746,59 @@ ${updatePanel()}
         renderLyrics();
         const first = host.querySelector('p[data-ly="0"]');
         out.words = first ? first.querySelectorAll('.ly-w').length : 0;
+        if (first) first.classList.add('on');
+        // 2.17.x: in Pop unsung words stay readable too (they are not hidden or
+        // too faint) and the active line gets a readable highlight band.
+        paintKaraoke(0, 0.1);
+        const popWords = first ? first.querySelectorAll('.ly-w') : [];
+        const unsung = popWords[1] || null;
+        const unsungStyle = unsung ? getComputedStyle(unsung) : null;
+        out.popUnsung = {
+          opacity: unsungStyle ? Number(unsungStyle.opacity) : 0,
+          color: unsungStyle ? unsungStyle.color : '',
+          visible: Boolean(
+            unsungStyle &&
+              Number(unsungStyle.opacity) >= 0.85 &&
+              unsungStyle.color !== 'rgba(0, 0, 0, 0)' &&
+              unsungStyle.color !== 'transparent'
+          ),
+        };
+        out.popLineBackground = Boolean(first && getComputedStyle(first).backgroundImage !== 'none');
         paintKaraoke(0, 0.9);
         out.sung = Boolean(host.querySelector('p[data-ly="0"] .ly-w.sung'));
         out.now = Boolean(host.querySelector('p[data-ly="0"] .ly-w.now'));
+        // 2.17.x: the synthwave word rule is scoped to the motion stage, so pop
+        // words stay visible and keep their own style.
+        const popWord = first ? first.querySelector('.ly-w') : null;
+        const popStyle = popWord ? getComputedStyle(popWord) : null;
+        const popVisible = Boolean(
+          popStyle &&
+            popStyle.color !== 'rgba(0, 0, 0, 0)' &&
+            popStyle.color !== 'transparent' &&
+            popStyle.animationName !== 'ly-in'
+        );
+        out.popVisible = popVisible;
+        out.popStyle = popStyle ? { color: popStyle.color, animation: popStyle.animationName } : null;
+        // Karaoke fills each word from the word times instead of the whole line.
+        state.settings.lyricsEffect = 'karaoke';
+        renderLyrics();
+        const kLine = host.querySelector('p[data-ly="0"]');
+        const kWords = kLine ? Array.from(kLine.querySelectorAll('.ly-w')) : [];
+        // In the closed fullscreen the current line has no .on class yet.
+        if (kLine) kLine.classList.add('on');
+        kWords.forEach((w) => { w.style.transition = 'none'; });
+        paintKaraoke(0, 0.9);
+        const kSung = kWords[0] ? parseFloat((getComputedStyle(kWords[0]).backgroundSize || '').split(',')[0]) : NaN;
+        const kNow = kWords[1] ? parseFloat((getComputedStyle(kWords[1]).backgroundSize || '').split(',')[0]) : NaN;
+        out.karaoke = {
+          animation: kLine ? getComputedStyle(kLine).animationName : '',
+          sung: Boolean(kWords[0] && kWords[0].classList.contains('sung') && kSung >= 99),
+          now: Boolean(kWords[1] && kWords[1].classList.contains('now')),
+          nowWidth: Number.isFinite(kNow) ? Math.round(kNow * 10) / 10 : -1,
+          fraction: kWords[1] ? Number(kWords[1].style.getPropertyValue('--kw')) : -1,
+        };
+        state.settings.lyricsEffect = 'pop';
+        renderLyrics();
 
         // C3: per-title offset adds to the global one.
         state.settings.lyricsOffset = 0.5;
