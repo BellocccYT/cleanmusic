@@ -55,6 +55,17 @@ Optional für schwierige Quellen (ab CleanMusic 1.17):
   verworfen werden.
 - `format`: kurze Beschreibung für Diagnose/Anzeige, z. B. `"m4a · aac · 128 kbps"`.
 
+Optional für die Qualitätsanzeige (ab CleanMusic 2.17):
+
+- `codec` (z. B. `"opus"`, `"mp4a"`/`"aac"`, `"flac"`), `bitrate` (kbps), `sampleRate` (Hz),
+  `bitDepth` (bit) und `lossless` (true/false) der gelieferten URL. CleanMusic misst beim Abspielen
+  zusätzlich selbst (Größe ÷ Länge); die Angaben des Plugins dienen als Ausgangswert.
+- `variants`: bis zu acht Fassungen **desselben** Titels, je
+  `{ url, id, codec, bitrate, sampleRate, bitDepth, lossless }` (z. B. 50/70/160 kbps). Die
+  gelieferte `url` sollte darunter sein. Der Nutzer wählt im Player oder über den Standard unter
+  Einstellungen → Wiedergabe; `headers` gelten auch für diese URLs. Ohne `variants` (oder mit nur
+  einer Fassung) gibt es keine Auswahl – alles andere läuft unverändert.
+
 Scheitert ein voller Titel trotz Alternates und Neuauflösung, spielt CleanMusic
 automatisch die passende 30-Sekunden-Vorschau aus dem Katalog, statt die
 Warteschlange anzuhalten.
