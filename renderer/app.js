@@ -12263,6 +12263,11 @@
    * ---------------------------------------------------------------- */
 
   const WHATS_NEW = {
+    '2.17.1': [
+      'Songtext-Effekte Pop und Karaoke repariert: Die Wörter waren in der Songtext-Liste durchsichtig oder flogen bei jeder Zeile neu herein, weil eine Regel eines Motion-Stils auch dort galt. Pop ist wieder gut lesbar und hebt die aktuelle Zeile mit einem Farbband hervor, Karaoke füllt jetzt Wort für Wort im Takt des Gesangs statt die ganze Zeile gleichmäßig.',
+      'Songtexte im Radio: Meldet ein Sender den laufenden Titel, zeigt CleanMusic den passenden Songtext – ohne Zeitmarken, weil ein Livestream keine Songposition kennt. bigFM und andere Sender, deren Server eine ungewöhnliche Antwort schicken, melden „Jetzt läuft“ jetzt ebenfalls.',
+      'Kleinigkeiten im Player: Beim Überfahren von Fortschritt und Lautstärke steht die Zeit bzw. der Wert, an den du springst; ein Klick auf die Prozentzahl schaltet stumm. Scrollst du im Songtext selbst, bleibt die Liste stehen, bis du „Zur Zeile“ drückst; ein Klick auf den Zeitversatz setzt ihn zurück. In der Warteschlange springst du per Klick auf den Fortschritt, „Strg K“ oben öffnet die Befehlspalette und der Kürzel-Hinweis im Vollbild zeigt alle Tastenkürzel.',
+    ],
     '2.17.0': [
       'Klangqualität an jedem Titel: Neben der Quelle steht jetzt die Stufe – Niedrig, Mittel, Hoch, Sehr hoch, Lossless oder Hi-Res – mit der Bitrate in kbps bzw. Mbps. Gemessen wird beim Abspielen, lokale Dateien liest CleanMusic direkt (FLAC, WAV, ALAC, MP3 …, auch 24 bit/96 kHz). Vorschauen zeigen ihre feste Qualität (Deezer 128 kbps, Apple 256 kbps), Sender ihre angegebene Bitrate; „≈“ heißt geschätzt.',
       'Qualität auswählen: Ein Klick auf die Qualität im Player zeigt Details und – wenn die Quelle einen Titel in mehreren Fassungen anbietet – alle Fassungen zum Umschalten, an derselben Stelle. Den Standard für volle Titel stellst du dort oder unter Einstellungen → Wiedergabe ein (Automatisch, Niedrig zum Daten sparen, Mittel, Hoch, Maximal). Vorschauen, Radio und lokale Dateien gibt es nur in einer Qualität.',
@@ -12673,6 +12678,11 @@
   // part of the app (2.0.0). Older entries fall back to German – they describe
   // versions that only ever existed in German.
   const WHATS_NEW_EN = {
+    '2.17.1': [
+      'Pop and Karaoke lyric effects fixed: in the lyric list the words were see-through or flew in again on every line, because a rule of one motion style applied there too. Pop is easy to read again and marks the current line with a colour band, and Karaoke now fills word by word with the singing instead of the whole line evenly.',
+      'Lyrics on the radio: when a station announces the current song, CleanMusic shows its lyrics – without timing, since a live stream has no song position. bigFM and other stations whose servers send an unusual reply now show “Now playing” as well.',
+      'Small things in the player: hovering the progress and volume bars shows the time or value you would jump to, and a click on the percentage mutes. Scroll the lyrics yourself and the list stays put until you press “Current line”; a click on the timing offset resets it. In the queue, click the progress bar to jump, “Ctrl K” at the top opens the command palette, and the shortcut hint in fullscreen shows every shortcut.',
+    ],
     '2.17.0': [
       'Sound quality on every track: next to the source you now see the tier – Low, Medium, High, Very high, Lossless or Hi-Res – with the bit rate in kbps or Mbps. It is measured while playing, and CleanMusic reads local files directly (FLAC, WAV, ALAC, MP3 …, including 24 bit/96 kHz). Previews show their fixed quality (Deezer 128 kbps, Apple 256 kbps), stations their announced bit rate; “≈” means estimated.',
       'Pick the quality: click the quality in the player for details and – when the source offers a track in several versions – every version to switch to, at the same spot. Set the default for full tracks there or in Settings → Playback (Automatic, Low to save data, Medium, High, Maximum). Previews, radio and local files come in one quality only.',
@@ -33430,6 +33440,13 @@ ${updatePanel()}
         host.className = 'smoke-quality';
         host.innerHTML = `<span class="song-badges">${qualityBadge(hires)}</span>`;
         $('#content').prepend(host);
+        // The hidden smoke window sometimes gets no frames, so the visibility
+        // observer never fires: then queue the read as if the row had appeared.
+        out.rowObserved = await until(() => host.querySelector('.q-badge .q-rate'), 3000);
+        if (!out.rowObserved && !probeTried.has(hires.id)) {
+          probeWaiting.set(hires.id, hires);
+          pumpProbes();
+        }
         await until(() => host.querySelector('.q-badge .q-rate'));
         const row = host.querySelector('.q-badge');
         out.rowTier = row ? row.dataset.tier : '';
