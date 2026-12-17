@@ -420,6 +420,7 @@ Aufbau). Tests: `test/queue.test.js` (`fromIndex`), `test/playback.test.js` (`wh
 - `renderer/core/perf.js` – Leistungsstufen und eigene Werte (2.15, `window.CMPerf`): Presets, `custom`, `resolve`/`setCustom`/`attributes` → `html[data-perf|-anim|-loops|-bg|-fps]`; Test `test/perf.test.js`.
 - `renderer/core/contrast.js` – lesbare Farben (2.15, `window.CMContrast`: `parse`/`hex`/`luminance`/`ratio`/`mix`/`worst`/`extreme`/`readable`); `applyTheme`/`applyAccent` in app.js leiten daraus je Theme `--muted`, `--subtle`, `--accent-text`, `--accent-2-text`, `--ok-text`, `--warn-text`, `--danger-text` (≥ 4,5:1 auf bg/panel/panel-2) und `--accent-fill`/`--accent-2-fill` (Fläche hinter `--on-accent`) ab; Test `test/contrast.test.js` prüft alle Themes.
 - `renderer/core/match.js` – volle Titel für Vorschauen (Suchvarianten, Bewertung mit Längen-Toleranz, nächster Schritt eines Abgleichs, Fehlschläge mit Ablauf, Toast-/Diagnose-Regeln), geladen als `window.CMMatch` nach `core/similar.js`; Test `test/match.test.js`, Smoke `SMOKE_FULLMATCH`.
+- `renderer/core/quality.js` – Klangqualität (2.17, `window.CMQuality`, nach `core/match.js`, von `main.js` per `require`, auch in `mobile/scripts/build-web.js`): Stufen/Codecs/Formatierung, Header → Bitrate, Datei-Kopf lesen (`probe`), Plugin-Fassungen (`variantsOf`/`pickVariant`), Cache `cleanmusic.quality.v1`; Test `test/quality.test.js`, Smoke `SMOKE_QUALITY`.
 - `renderer/core/lyrics-match.js` – Songtext-Abgleich (2.13): welche LRCLIB-Fassung zum laufenden Titel gehört (Titel-/Artist-Reinigung, Versionswörter wie live/karaoke, Dauer-Abstand, höchstens zwei Anfragen), geladen als `window.CMLyricsMatch` vor `core/lyrics.js`, genutzt von `main.js`, `web/bridge.js` und `mobile/src/native.js`; Test `test/lyrics-match.test.js`, Smoke `SMOKE_LYRICS_MATCH`.
 - `renderer/core/albums.js` – Alben & Soundtracks in der Suche (OST-Erkennung, eine Album-Form für Apple/Deezer, Ranking, Anfrageplan für alle Bridges, lange Plugin-Videos → Titelliste), geladen als `window.CMAlbums`, von `main.js` per `require`; Test `test/albums.test.js`.
 - `renderer/core/podcasts.js` – Podcasts (2.9, reine Logik, `window.CMPodcasts`, von `main.js` per `require`, auch in `mobile/scripts/build-web.js`; Test `test/podcasts.test.js`, Smoke `SMOKE_PODCASTS`): toleranter XML-Reader ohne DTD/Entity-Expansion (`parseXml`), RSS 2.0/RDF/Atom → Podcast + Folgen mit Audio-`enclosure` (`parseFeed`), `htmlToText`, `parseDuration`/`parseDate`, iTunes-Suche (`searchUrl`/`fromItunes`), Folgen als Einträge `kind: 'podcast'` (`episodeEntry`), Abos/Postfach/`checkDue`/`applyCheck`, Fortschritt (`remember`/`resumePoint`/`isPlayed`/`reachedEnd`/`nextEpisode`), Tempo 0,75–2×, Backup-`merge`, Hosts (`feedUrlOk`/`isPrivateHost`, nur http(s), keine privaten Ziele).
@@ -982,3 +983,35 @@ Android-Browser. Neue Texte `car*` in beiden Sprachen der Seite. Smoke `SMOKE_RE
 `page.car` (Knopf, Raster, Blätter, Zurück) und `miniBridge`. Geprüft: `test:unit`, `npm run smoke`
 (keine `_FAIL`), `build:web`, `mobile build:web`; Screenshots der neuen Oberflächen über temporäre
 Electron-Previews (Mini 380 × 196, Auto 1920 × 1054).
+
+Klangqualität an jedem Titel (für 2.17.0, `WHATS_NEW['2.17.0']`/`_EN`; `package.json` bleibt 2.16.1): Jede
+Titelzeile und der Player zeigen Stufe + Bitrate (Niedrig < 96, Mittel < 160, Hoch < 256, Sehr hoch ≥ 256 kbps,
+Lossless = FLAC/ALAC/PCM/AIFF/APE/WavPack, Hi-Res = verlustfrei mit > 16 bit oder > 48 kHz; ≥ 1000 kbps als „1,4 Mbps“).
+**Nie geraten:** Reine Logik in `renderer/core/quality.js` (`window.CMQuality`, nach `core/match.js`, von `main.js`
+per `require`, in `mobile/scripts/build-web.js`; Test `test/quality.test.js`, 18 Prüfungen): `codecId`/`codecName`/
+`codecFromType`/`codecFromUrl`, `tier`/`rank`/`formatBitrate`/`detail`/`describe`, `fromHeaders` (Content-Type,
+Länge/Content-Range, `icy-br`/`icy-sr`/`ice-audio-info`), `fromSize`, `fromStream`, `merge` (Container ersetzt nie einen
+Codec), `nominalFor` (Deezer-Vorschau MP3 128, Apple AAC 256 – gemessen; Sender aus `meta`; Plugin = unbekannt),
+`variantsOf`/`pickVariant` (bestes innerhalb der Obergrenze `PREF_CAP`, sonst das kleinste; `auto` = Wahl der Quelle),
+Cache `remember`/`recall`/`rememberTypical`/`typicalFor` (≈-Schätzung je Plugin und Einstellung), `probe(read, size)`
+(Dateikopf: FLAC auch hinter ID3, WAV/Extensible/Float, AIFF, MP3 CBR/Xing/VBRI, MP4 esds/stsz/ALAC, Ogg, WebM, ADTS,
+WMA) + `finishProbe`. `main.js`: `webRequest.onResponseStarted` merkt sich je Medien-URL die Antwort-Header
+(`mediaHeaders`, 80, folgt Weiterleitungen über `mediaHops`), IPC `media-quality` und `audio-probe` (nur Hauptfenster,
+`AUDIO_EXTENSIONS`, liest höchstens 4 MB, Cache Pfad|Größe|mtime); `cleanStream` reicht `codec`/`bitrate`/`sampleRate`/
+`bitDepth`/`lossless` und `variants` (max. 8, Header gelten auch für sie) eines Plugins durch. `preload.js`
+`mediaQuality`/`audioProbe`. `renderer/app.js` Abschnitt „Sound quality (2.17)“: `qualityFor` (Messung dieses Titels →
+gemerkter Wert derselben Art → ≈ typischer Wert des Plugins → `nominalFor`), `qualityBadge` (immer ein `.q-slot` in
+`songRow` und als Spalte „Qualität“ in „Lokale Musik“; lokale Dateien werden erst gelesen, wenn die Zeile sichtbar
+wird, 2 parallel), `chooseStreamVersion` in `playFromQueue` (Fassung nach `settings.streamQuality`, die eigene Wahl der
+Quelle bleibt erste Rückfallebene), `measureQuality` (bei `loadedmetadata`, Radio nach 1,5 s), `updateQualityUi`
+(`#np-quality`/`#fs-quality`, ⌄ wenn es Fassungen gibt), `openQualityMenu` (Details, „Dieser Titel“ mit allen
+Fassungen → `switchStreamVersion` an derselben Stelle, „Standard für volle Titel“ → `setStreamQuality`),
+`qualitySettingsHtml` in Einstellungen → Wiedergabe (Auswahl, Schalter `showQuality` → `html[data-quality]`, Legende);
+außerdem eine Zeile in „Titel-Info“ und „Warum läuft das?“. Einstellungen `streamQuality` (`auto|low|medium|high|max`)
+und `showQuality` in `SETTINGS_DEFAULTS` und `BACKUP_SETTINGS`; Persist `cleanmusic.quality.v1` (+ `SHAPES`/`LABELS`,
+nicht im Backup). Web-App/Android ohne Hauptprozess zeigen nur feste und gemeldete Werte. yt-dlp-Plugin 1.6.0 (eigenes
+Repo) liefert `variants` (nur direkte HTTPS-Audioformate in der Sprache der gewählten Fassung, ohne DRC) und
+`codec`/`bitrate`/`sampleRate`. Smoke `SMOKE_QUALITY` (`smokeQuality` + `qualityDemo`: 24/96-WAV in der Zeile =
+„Hi-Res 4,6 Mbps“, 16/44,1-Datei im Player = „Lossless 1,4 Mbps“ aus der Datei, WAV über http gemessen, Sender 128 kbps,
+zwei Fassungen: Wahl nach Einstellung, Menü mit 2 Fassungen/5 Standards, Umschalten an derselben Stelle, Einstellung
+zieht mit, „Automatisch“ zurück zur Wahl der Quelle). Keine Änderung an Audio-Kette, Lautstärke oder Downloads.

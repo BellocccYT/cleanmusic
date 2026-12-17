@@ -60,6 +60,7 @@
     alarm: 'cleanmusic.alarm.v1', // { enabled, time, days, target, snooze, fade, keepAwake, nextAt … } – see core/alarm.js
     ambient: 'cleanmusic.ambient.v1', // { on, master, levels } – background sounds, see core/ambient.js
     sync: 'cleanmusic.sync.v1', // { enabled, device, account, seq, known, lastSyncAt, peerStats } – device sync bookkeeping
+    quality: 'cleanmusic.quality.v1', // { items: { id: { t, k, c, r, b, s, m, p, at } }, typical } – measured sound quality, see core/quality.js
   };
 
   window.CMPersist = {

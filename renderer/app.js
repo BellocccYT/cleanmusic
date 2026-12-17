@@ -2188,6 +2188,7 @@
           ${sourceBadge}
           ${licenseBadge(entry)}
           ${aiBadge(entry)}
+          ${qualityBadge(entry)}
           ${
             options.tracklist
               ? `<button class="long-badge" data-act="tracklist" title="${esc(t('albums.longTitle'))}">${ICONS.list} ${t(
@@ -3533,6 +3534,7 @@
       [t('details.album'), entry.album],
       [t('details.length'), entry.duration ? fmtTime(entry.duration) : ''],
       [t('details.source'), entry.sourceLabel || entry.kind],
+      [t('quality.col'), qualityTitle(qualityFor(entry))],
       [t('details.license'), license],
       [t('details.streamSafe'), streamSafe(entry) ? t('details.yes') : t('details.no')],
       [t('details.file'), entry.path],
@@ -10097,7 +10099,7 @@
         if (localSort === 'folder' && entry.dir !== lastDir) {
           lastDir = entry.dir;
           const count = entries.filter((item) => item.dir === entry.dir).length;
-          group = `<tr class="local-group"><td colspan="5"><span class="local-group-name">📁 ${esc(
+          group = `<tr class="local-group"><td colspan="6"><span class="local-group-name">📁 ${esc(
             entry.dir || t('local.folder')
           )}</span><span class="muted small">${t('home.trackCount', { count })}</span>${moodSelect(entry.dir || '')}<button class="link-btn local-group-playlist" data-local-folder-playlist="${esc(
             entry.dir || ''
@@ -10113,6 +10115,7 @@
               <span class="t-title">${esc(entry.title)}</span>
               ${entry.artist ? `<span class="t-artist">${esc(entry.artist)}</span>` : ''}
             </td>
+            <td class="col-q">${qualityBadge(entry)}</td>
             <td class="col-dir">${esc(entry.dir)}</td>
             <td class="col-size">${fmtSize(tracks[index] ? tracks[index].size : 0)}</td>
             <td class="col-act">
@@ -10131,7 +10134,7 @@
       ? `<div class="table-wrap">
            <table class="track-table">
              <thead>
-               <tr><th class="col-idx">#</th><th class="col-title">${t('local.colTitle')}</th><th class="col-dir">${t(
+               <tr><th class="col-idx">#</th><th class="col-title">${t('local.colTitle')}</th><th class="col-q">${t('quality.col')}</th><th class="col-dir">${t(
                  'local.colFolder'
                )}</th><th class="col-size">${t('local.colSize')}</th><th class="col-act"></th></tr>
              </thead>
@@ -10698,6 +10701,7 @@
     state.fallbackUrls = [];
     if (!options.retry) state.retry = { id: item.id, count: 0 };
     const token = ++playToken;
+    resetQuality(item, token);
 
     stopRadioMeta();
     const live = item.kind === 'radio';
@@ -10755,6 +10759,8 @@
     if (source.stream && !item.duration && source.stream.duration) {
       item.duration = source.stream.duration;
     }
+    // 2.17: a source with several versions plays the one the setting asks for.
+    chooseStreamVersion(source, token);
 
     audio.src = source.url;
     // Only local files can continue where they stopped (core/resume.js).
@@ -10786,6 +10792,456 @@
     });
   }
 
+  /* ---------------------------------------------------------------- *
+   * Sound quality (2.17)
+   *
+   * Every row and the player show a tier (Niedrig … Hi-Res) and the bit
+   * rate in kbps/Mbps; pure rules in core/quality.js. What is shown, most
+   * trusted first: a measurement of this very title (remembered in
+   * cleanmusic.quality.v1), the fixed quality of catalogue previews, a
+   * station's announced bit rate or a local file's header – and for plugin
+   * titles nobody played yet the typical value of that plugin at the chosen
+   * setting, marked "≈" (an estimate). `settings.streamQuality` picks one of
+   * several versions a plugin offers (`variants`); the player chip opens a
+   * menu that also switches the running title at the same position.
+   * ---------------------------------------------------------------- */
+
+  const CMQ = window.CMQuality || null;
+  let qualityCache = CMQ ? CMQ.normalizeCache(readJSON(STORAGE.quality, null)) : { items: {}, typical: {} };
+  let qualityPersistTimer = null;
+  let qualityMeasureTimer = null;
+  // The running title: its versions, what the source reported, what was measured.
+  let qualityRt = { token: 0, id: '', info: null, mode: '', stream: null, variants: [], menu: [], override: false };
+  // Entries behind the badges on screen (to redraw them) and local files whose
+  // header is still to be read – only when their row becomes visible.
+  const qualityEntries = new Map();
+  const probeWaiting = new Map();
+  const probeTried = new Set();
+  let probeRunning = 0;
+  let probeObserver = null;
+  let probeScanTimer = null;
+
+  function qualityPref() {
+    return CMQ ? CMQ.normalizePref(state.settings.streamQuality) : 'auto';
+  }
+
+  function qualityLocale() {
+    return window.CMI18n && CMI18n.locale ? CMI18n.locale() : 'de';
+  }
+
+  function persistQualityCache() {
+    clearTimeout(qualityPersistTimer);
+    qualityPersistTimer = setTimeout(() => writeJSON(STORAGE.quality, qualityCache), 1500);
+  }
+
+  // plugin and matched titles come from the same kind of stream ('stream' is
+  // the free music of the cutter, a different thing).
+  function qualityFamily(mode) {
+    return mode === 'plugin' || mode === 'matched' ? 'plugin' : mode || '';
+  }
+
+  // What would play for this entry right now.
+  function expectedQualityMode(entry) {
+    if (entry.kind === 'preview') return fullMode() && !previewOnlyEntry(entry) ? 'plugin' : 'preview';
+    if (entry.kind === 'plugin') return roomPreviewOnly() ? 'preview' : 'plugin';
+    return entry.kind;
+  }
+
+  function qualityPluginKey(entry) {
+    if (entry && entry.kind === 'plugin') return entry.pluginId || '';
+    const plugin = entry && entry.kind === 'preview' ? matchPlugin() : null;
+    return plugin ? plugin.id : '';
+  }
+
+  function qualityFor(entry) {
+    if (!CMQ || !entry) return null;
+    if (qualityRt.info && qualityRt.id === entry.id) return qualityRt.info;
+    const mode = expectedQualityMode(entry);
+    const cached = CMQ.recall(qualityCache, entry.id);
+    if (cached && qualityFamily(cached.mode) === mode) {
+      // A stream measured at another setting says nothing about this one.
+      if (mode !== 'plugin' || (cached.pref || 'auto') === qualityPref()) return cached;
+    }
+    if (mode === 'plugin') {
+      const key = qualityPluginKey(entry);
+      return key ? CMQ.typicalFor(qualityCache, `${key}|${qualityPref()}`) : null;
+    }
+    if (entry.kind === 'plugin') return null; // room preview: unknown catalogue
+    return CMQ.nominalFor(entry);
+  }
+
+  function qualityLabel(id) {
+    return id ? t(`quality.tier.${id}`) : '';
+  }
+
+  function qualityTitle(info) {
+    if (!CMQ || !info) return '';
+    const shown = CMQ.describe(info, qualityLocale());
+    const text = [qualityLabel(shown.tier), shown.bitrate, shown.detail].filter(Boolean).join(' · ');
+    const basis = info.estimate ? t('quality.basis.estimate') : shown.basis ? t(`quality.basis.${shown.basis}`) : '';
+    return basis ? `${text} (${basis})` : text;
+  }
+
+  // Inner HTML of a badge: tier in bold, bit rate after it.
+  function qualityChipHtml(info) {
+    if (!CMQ || !info) return '';
+    const shown = CMQ.describe(info, qualityLocale());
+    if (!shown.tier) return '';
+    return `${info.estimate ? '<span class="q-est">≈</span>' : ''}<b>${esc(qualityLabel(shown.tier))}</b>${
+      shown.bitrate ? `<span class="q-rate">${esc(shown.bitrate)}</span>` : ''
+    }`;
+  }
+
+  function qualitySlotInner(entry) {
+    const info = qualityFor(entry);
+    const inner = qualityChipHtml(info);
+    return inner
+      ? `<span class="q-badge${info.estimate ? ' est' : ''}" data-tier="${esc(CMQ.tier(info))}" title="${esc(qualityTitle(info))}">${inner}</span>`
+      : '';
+  }
+
+  // The badge in a track row. Always a slot, so a later measurement can fill it.
+  function qualityBadge(entry) {
+    if (!CMQ || !entry) return '';
+    if (qualityEntries.size > 6000) qualityEntries.clear();
+    qualityEntries.set(entry.id, entry);
+    // Hidden badges (setting off, html[data-quality="off"]) read no file headers.
+    const probe =
+      state.settings.showQuality !== false &&
+      entry.kind === 'local' &&
+      entry.path &&
+      bridge.audioProbe &&
+      !probeTried.has(entry.id) &&
+      !CMQ.recall(qualityCache, entry.id);
+    if (probe) scheduleProbeScan();
+    return `<span class="q-slot" data-q-id="${esc(entry.id)}"${probe ? ' data-q-probe="1"' : ''}>${qualitySlotInner(entry)}</span>`;
+  }
+
+  function refreshQualityBadges(id) {
+    $$('.q-slot[data-q-id]').forEach((slot) => {
+      if (id && slot.dataset.qId !== id) return;
+      const entry = qualityEntries.get(slot.dataset.qId);
+      if (entry) slot.innerHTML = qualitySlotInner(entry);
+    });
+  }
+
+  /* Local files: the header is read when the row scrolls into view. */
+
+  function scheduleProbeScan() {
+    if (probeScanTimer) return;
+    probeScanTimer = setTimeout(() => {
+      probeScanTimer = null;
+      if (!probeObserver && 'IntersectionObserver' in window) {
+        probeObserver = new IntersectionObserver(
+          (records) => {
+            records.forEach((record) => {
+              if (!record.isIntersecting) return;
+              probeObserver.unobserve(record.target);
+              const entry = qualityEntries.get(record.target.dataset.qId);
+              if (entry && !probeTried.has(entry.id)) probeWaiting.set(entry.id, entry);
+            });
+            pumpProbes();
+          },
+          { rootMargin: '300px 0px' }
+        );
+      }
+      $$('.q-slot[data-q-probe="1"]').forEach((slot) => {
+        slot.dataset.qProbe = '2';
+        if (probeObserver) probeObserver.observe(slot);
+      });
+    }, 120);
+  }
+
+  function pumpProbes() {
+    while (probeRunning < 2 && probeWaiting.size) {
+      const [id, entry] = probeWaiting.entries().next().value;
+      probeWaiting.delete(id);
+      if (probeTried.has(id)) continue;
+      probeTried.add(id);
+      probeRunning += 1;
+      Promise.resolve(bridge.audioProbe(entry.path))
+        .then((result) => {
+          const info = CMQ.finishProbe(result, 0);
+          if (!info) return;
+          qualityCache = CMQ.remember(qualityCache, id, info, { mode: 'local' }, Date.now());
+          persistQualityCache();
+          refreshQualityBadges(id);
+        })
+        .catch(() => {})
+        .finally(() => {
+          probeRunning -= 1;
+          pumpProbes();
+        });
+    }
+  }
+
+  /* The running title */
+
+  function resetQuality(item, token) {
+    clearTimeout(qualityMeasureTimer);
+    qualityRt = { token, id: item ? item.id : '', info: null, mode: '', stream: null, variants: [], menu: [], override: false };
+  }
+
+  // Called once the source is resolved: remember its versions and – when
+  // the setting asks for one – play that version instead of the default.
+  function chooseStreamVersion(source, token) {
+    if (!CMQ || !source || qualityRt.token !== token) return;
+    const streamed = source.mode === 'plugin' || source.mode === 'matched';
+    qualityRt.stream = streamed ? source.stream || null : null;
+    qualityRt.variants = streamed ? CMQ.variantsOf(source.stream) : [];
+    const pick = CMQ.pickVariant(qualityRt.variants, qualityPref());
+    if (pick && pick.url !== source.url) {
+      // The source's own choice stays the first way back if this one fails.
+      state.fallbackUrls = [source.url, ...state.fallbackUrls.filter((url) => url !== pick.url)].slice(0, 4);
+      source.url = pick.url;
+    }
+  }
+
+  function reportedQuality(src) {
+    if (!CMQ || !qualityRt.stream) return null;
+    const variant = qualityRt.variants.find((item) => item.url === src);
+    if (variant) return variant;
+    return src === qualityRt.stream.url ? CMQ.fromStream(qualityRt.stream) : null;
+  }
+
+  function scheduleQualityMeasure(delay) {
+    clearTimeout(qualityMeasureTimer);
+    qualityMeasureTimer = setTimeout(() => {
+      measureQuality().catch(() => {});
+    }, delay);
+  }
+
+  async function measureQuality() {
+    if (!CMQ) return;
+    const item = currentItem();
+    const token = playToken;
+    const mode = state.nowMode || (item && item.kind) || '';
+    if (!item || qualityRt.token !== token || mode === 'loading' || mode === 'error') return;
+    const live = item.kind === 'radio';
+    const duration = !live && Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
+    const src = audio.getAttribute('src') || audio.currentSrc || '';
+    const family = qualityFamily(mode);
+    const parts = [];
+    if (family === 'preview' && item.kind === 'preview') parts.push(CMQ.nominalFor(item));
+    else if (family !== 'plugin' && family !== 'preview') parts.push(CMQ.nominalFor(item));
+    if (family === 'plugin') parts.push(reportedQuality(src));
+    if (item.kind === 'local' && item.path && bridge.audioProbe) {
+      const probe = await Promise.resolve(bridge.audioProbe(item.path)).catch(() => null);
+      if (probe) parts.push(CMQ.finishProbe(probe, duration));
+    } else if (bridge.mediaQuality && /^https?:/i.test(src)) {
+      const raw = await Promise.resolve(bridge.mediaQuality(src)).catch(() => null);
+      if (raw) {
+        const head = CMQ.fromHeaders(raw);
+        if (head.size && duration) {
+          head.bitrate = CMQ.fromSize(head.size, duration);
+          head.basis = 'measured';
+        }
+        parts.push(head);
+      }
+    }
+    if (token !== playToken || qualityRt.token !== token) return;
+    const info = CMQ.merge(...parts);
+    if (!CMQ.tier(info) && !info.codec) return;
+    qualityRt.info = info;
+    qualityRt.mode = family;
+    const pref = family === 'plugin' ? qualityPref() : '';
+    qualityCache = CMQ.remember(qualityCache, item.id, info, { mode: family, pref }, Date.now());
+    // The typical value of a plugin – but not from a version picked by hand.
+    const key = family === 'plugin' ? qualityPluginKey(item) : '';
+    if (key && !qualityRt.override) qualityCache = CMQ.rememberTypical(qualityCache, `${key}|${pref}`, info, Date.now());
+    persistQualityCache();
+    updateQualityUi();
+    refreshQualityBadges(item.id);
+  }
+
+  function currentQuality() {
+    const item = currentItem();
+    if (!item || state.nowMode === 'loading' || state.nowMode === 'error') return null;
+    return qualityFor(item);
+  }
+
+  function updateQualityUi() {
+    if (!CMQ) return;
+    const info = currentQuality();
+    const inner = qualityChipHtml(info);
+    const choice = qualityRt.variants.length > 1 && qualityFamily(state.nowMode) === 'plugin';
+    ['#np-quality', '#fs-quality'].forEach((selector) => {
+      const chip = $(selector);
+      if (!chip) return;
+      chip.hidden = !inner;
+      if (!inner) return;
+      chip.dataset.tier = CMQ.tier(info);
+      chip.classList.toggle('est', Boolean(info.estimate));
+      chip.classList.toggle('choice', choice);
+      chip.innerHTML = `${inner}${choice ? `<span class="q-more">${ICONS.chevron}</span>` : ''}`;
+      chip.title = `${qualityTitle(info)} – ${t(choice ? 'quality.chipChoice' : 'quality.chipInfo')}`;
+    });
+  }
+
+  function versionLabel(version) {
+    const shown = CMQ.describe(version, qualityLocale());
+    return [qualityLabel(shown.tier), shown.bitrate, CMQ.codecName(version.codec)].filter(Boolean).join(' · ');
+  }
+
+  function openQualityMenu(anchor) {
+    if (!CMQ) return;
+    hideMenus();
+    const menu = $('#ctx-menu');
+    const item = currentItem();
+    const info = currentQuality();
+    const pref = qualityPref();
+    const src = audio.getAttribute('src') || '';
+    const streamed = qualityFamily(state.nowMode) === 'plugin';
+    const versions = streamed
+      ? qualityRt.variants
+          .filter((version) => version.tier)
+          .slice()
+          .sort((a, b) => CMQ.rank(b.tier) - CMQ.rank(a.tier) || (Number(b.bitrate) || 0) - (Number(a.bitrate) || 0))
+      : [];
+    qualityRt.menu = versions;
+    const check = `<span class="menu-count">${ICONS.check}</span>`;
+    const single =
+      item && item.kind === 'radio'
+        ? 'quality.oneRadio'
+        : item && item.kind === 'local'
+          ? 'quality.oneLocal'
+          : streamed
+            ? 'quality.oneStream'
+            : 'quality.onePreview';
+    menu.innerHTML = `
+      <div class="service-menu-label">${t('quality.menuTitle')}</div>
+      ${info ? `<p class="menu-note q-now">${esc(qualityTitle(info))}</p>` : `<p class="menu-note">${t('quality.unknown')}</p>`}
+      ${
+        versions.length > 1
+          ? `<div class="service-menu-label">${t('quality.thisTitle')}</div>${versions
+              .map(
+                (version, index) => `<button class="service-menu-item" data-q-version="${index}">
+                  <span class="q-dot" data-tier="${esc(version.tier)}"></span>
+                  <span class="menu-text">${esc(versionLabel(version))}</span>
+                  ${version.url === src ? check : ''}
+                </button>`
+              )
+              .join('')}`
+          : `<p class="menu-note">${t(single)}</p>`
+      }
+      <div class="menu-sep"></div>
+      <div class="service-menu-label">${t('quality.defaultTitle')}</div>
+      ${CMQ.PREFS.map(
+        (id) => `<button class="service-menu-item" data-q-pref="${id}">
+          <span class="menu-text">${t(`quality.pref.${id}`)}</span>
+          ${id === pref ? check : ''}
+        </button>`
+      ).join('')}
+      <p class="menu-note">${t('quality.prefHelp')}</p>`;
+    positionMenu(menu, anchor);
+  }
+
+  // Plays another version of the running title from the same position.
+  function playStreamVersion(version, manual) {
+    const item = currentItem();
+    const from = audio.getAttribute('src') || '';
+    if (!version || !item || version.url === from) return false;
+    const token = playToken;
+    const at = Number(audio.currentTime) || 0;
+    const resume = !audio.paused;
+    qualityRt.override = Boolean(manual);
+    qualityRt.info = null;
+    state.fallbackUrls = [from, ...state.fallbackUrls.filter((url) => url !== version.url && url !== from)].slice(0, 4);
+    audio.src = version.url;
+    if (at > 0.5) {
+      audio.addEventListener(
+        'loadedmetadata',
+        () => {
+          if (token !== playToken) return;
+          try {
+            audio.currentTime = at;
+          } catch {
+            /* keep the start */
+          }
+        },
+        { once: true }
+      );
+    }
+    if (resume) audio.play().catch(() => {});
+    updateQualityUi();
+    return true;
+  }
+
+  function switchStreamVersion(index) {
+    const version = qualityRt.menu[index];
+    if (playStreamVersion(version, true)) toast(t('quality.switched', { version: versionLabel(version) }));
+  }
+
+  function setStreamQuality(value) {
+    if (!CMQ) return;
+    const pref = CMQ.normalizePref(value);
+    state.settings.streamQuality = pref;
+    saveSettings();
+    // The running title follows when it has versions; "auto" goes back to
+    // the version the source chose itself.
+    if (qualityFamily(state.nowMode) === 'plugin' && qualityRt.variants.length > 1) {
+      const own = qualityRt.stream ? qualityRt.variants.find((version) => version.url === qualityRt.stream.url) : null;
+      playStreamVersion(pref === 'auto' ? own : CMQ.pickVariant(qualityRt.variants, pref), false);
+    }
+    refreshQualityBadges();
+    updateQualityUi();
+    if (state.view === 'settings') renderSettings();
+    toast(t('quality.prefSet', { pref: t(`quality.pref.${pref}`) }));
+  }
+
+  function applyQualityVisibility() {
+    document.documentElement.dataset.quality = state.settings.showQuality === false ? 'off' : 'on';
+  }
+  applyQualityVisibility();
+
+  function setShowQuality(on) {
+    state.settings.showQuality = Boolean(on);
+    saveSettings();
+    applyQualityVisibility();
+    if (on) refreshQualityBadges();
+  }
+
+  // Smoke only: puts back what qualityDemo changed.
+  function restoreQualityDemo(saved) {
+    hideMenus();
+    audio.pause();
+    state.settings.streamQuality = saved.pref;
+    saveSettings();
+    state.queue = saved.queue;
+    audio.muted = saved.muted;
+    resetQuality(null, ++playToken);
+    setNowPlaying(currentItem() || null);
+  }
+
+  function qualitySettingsHtml() {
+    if (!CMQ) return '';
+    const pref = qualityPref();
+    return `<label class="toggle-row">
+            <span>
+              <strong>${t('quality.setting')}</strong>
+              <small>${t('quality.settingHelp')}</small>
+            </span>
+            <select id="opt-stream-quality" class="select-input">
+              ${CMQ.PREFS.map(
+                (id) => `<option value="${id}" ${id === pref ? 'selected' : ''}>${t(`quality.pref.${id}`)}</option>`
+              ).join('')}
+            </select>
+          </label>
+          <label class="toggle-row">
+            <span>
+              <strong>${t('quality.show')}</strong>
+              <small>${t('quality.showHelp')}</small>
+            </span>
+            <input type="checkbox" id="opt-show-quality" ${state.settings.showQuality !== false ? 'checked' : ''} />
+          </label>
+          <div class="quality-legend" aria-label="${esc(t('quality.legend'))}">
+            ${CMQ.TIERS.map(
+              (id) => `<span class="q-badge" data-tier="${id}" title="${esc(t(`quality.tierHelp.${id}`))}"><b>${esc(
+                qualityLabel(id)
+              )}</b><span class="q-rate">${esc(t(`quality.tierRange.${id}`))}</span></span>`
+            ).join('')}
+          </div>`;
+  }
   /* Shuffle works on the real queue order: the running title stays, everything
    * after it is mixed once. Titles the user queued or requested stay in front;
    * no title repeats before the whole list has played. Turning shuffle off
@@ -11021,6 +11477,7 @@
     badge.textContent = text;
     badge.dataset.tone = tone;
     badge.hidden = !text;
+    updateQualityUi();
     updateNowPlayingActions();
     applyArtworkColors(item ? item.artwork : '');
     renderHomeContinue();
@@ -11141,6 +11598,8 @@
         mood: moodOf(item) || '',
       })]);
     }
+    const quality = qualityTitle(currentQuality());
+    if (quality) rows.push([t('quality.col'), quality]);
     if (item.duration) rows.push([t('why.length'), fmtLong(item.duration)]);
     if (item.path) rows.push([t('why.file'), item.path]);
 
@@ -11626,6 +12085,8 @@
     audio.addEventListener('loadedmetadata', () => {
       pushPresence();
       const item = currentItem();
+      // 2.17: measure what really plays (size ÷ duration, header, station).
+      scheduleQualityMeasure(item && item.kind === 'radio' ? 1500 : 400);
       // 2.13: the first lyrics request may have run without the real length.
       if (item && item.kind !== 'radio' && Number.isFinite(audio.duration)) retryLyricsWithDuration(audio.duration);
       // Podcasts: resume where the episode was stopped and enable episode controls.
@@ -11765,6 +12226,14 @@
         openRateMenu(rateButton);
       });
     }
+    ['#np-quality', '#fs-quality'].forEach((selector) => {
+      const chip = $(selector);
+      if (!chip) return;
+      chip.addEventListener('click', (event) => {
+        event.stopPropagation();
+        openQualityMenu(chip);
+      });
+    });
     const focusChip = $('#focus-chip');
     if (focusChip) {
       focusChip.addEventListener('click', (event) => {
@@ -11786,6 +12255,10 @@
    * ---------------------------------------------------------------- */
 
   const WHATS_NEW = {
+    '2.17.0': [
+      'Klangqualität an jedem Titel: Neben der Quelle steht jetzt die Stufe – Niedrig, Mittel, Hoch, Sehr hoch, Lossless oder Hi-Res – mit der Bitrate in kbps bzw. Mbps. Gemessen wird beim Abspielen, lokale Dateien liest CleanMusic direkt (FLAC, WAV, ALAC, MP3 …, auch 24 bit/96 kHz). Vorschauen zeigen ihre feste Qualität (Deezer 128 kbps, Apple 256 kbps), Sender ihre angegebene Bitrate; „≈“ heißt geschätzt.',
+      'Qualität auswählen: Ein Klick auf die Qualität im Player zeigt Details und – wenn die Quelle einen Titel in mehreren Fassungen anbietet – alle Fassungen zum Umschalten, an derselben Stelle. Den Standard für volle Titel stellst du dort oder unter Einstellungen → Wiedergabe ein (Automatisch, Niedrig zum Daten sparen, Mittel, Hoch, Maximal). Vorschauen, Radio und lokale Dateien gibt es nur in einer Qualität.',
+    ],
     '2.16.1': [
       'Playlists laufen jetzt ganz durch: Startest du Favoriten, eine Playlist, „Später hören“ oder lokale Musik bei einem Titel in der Mitte, kommen nach dem letzten Titel die vom Anfang dran – erst danach übernimmt Autoplay. Vorher landeten nur die Titel nach dem angeklickten in der Warteschlange, und am Ende kamen fremde Vorschläge. Mit Shuffle wird jetzt die ganze Liste gemischt.',
       '„Weiterhören“ merkt sich die richtige Stelle: Bei langen Playlists ging es bisher nach einem Neustart beim 60. Titel weiter und kurz danach mit Autoplay. Jetzt bleibt der laufende Titel samt den folgenden erhalten.',
@@ -12192,6 +12665,10 @@
   // part of the app (2.0.0). Older entries fall back to German – they describe
   // versions that only ever existed in German.
   const WHATS_NEW_EN = {
+    '2.17.0': [
+      'Sound quality on every track: next to the source you now see the tier – Low, Medium, High, Very high, Lossless or Hi-Res – with the bit rate in kbps or Mbps. It is measured while playing, and CleanMusic reads local files directly (FLAC, WAV, ALAC, MP3 …, including 24 bit/96 kHz). Previews show their fixed quality (Deezer 128 kbps, Apple 256 kbps), stations their announced bit rate; “≈” means estimated.',
+      'Pick the quality: click the quality in the player for details and – when the source offers a track in several versions – every version to switch to, at the same spot. Set the default for full tracks there or in Settings → Playback (Automatic, Low to save data, Medium, High, Maximum). Previews, radio and local files come in one quality only.',
+    ],
     '2.16.1': [
       'Playlists now play all the way through: start your favorites, a playlist, “Listen later” or local music at a track in the middle, and the tracks from the beginning follow after the last one – only then does autoplay take over. Before, only the tracks after the one you clicked went into the queue, followed by suggestions you never picked. With shuffle, the whole list is mixed now.',
       '“Continue listening” remembers the right spot: with long playlists it used to resume at track 60 after a restart and switch to autoplay soon after. Now the running track and the ones after it are kept.',
@@ -26273,6 +26750,8 @@
     'followNotify',
     'musicRate',
     'musicRatePitch',
+    'streamQuality',
+    'showQuality',
     'focusWork',
     'focusBreak',
     'focusLong',
@@ -28533,6 +29012,7 @@
             </span>
             <input type="checkbox" id="opt-music-pitch" ${state.settings.musicRatePitch !== false ? 'checked' : ''} />
           </label>
+          ${qualitySettingsHtml()}
           <div class="focus-settings">
             <div class="tone-head">
               <strong>${t('focus.settingsTitle')}</strong>
@@ -29704,6 +30184,20 @@ ${updatePanel()}
       if (rateItem) {
         hideMenus();
         setMusicRate(rateItem.dataset.rate);
+        return;
+      }
+
+      const qualityVersion = event.target.closest('[data-q-version]');
+      if (qualityVersion) {
+        hideMenus();
+        switchStreamVersion(Number(qualityVersion.dataset.qVersion));
+        return;
+      }
+
+      const qualityPrefItem = event.target.closest('[data-q-pref]');
+      if (qualityPrefItem) {
+        hideMenus();
+        setStreamQuality(qualityPrefItem.dataset.qPref);
         return;
       }
 
@@ -31061,6 +31555,16 @@ ${updatePanel()}
 
       if (event.target.id === 'opt-music-pitch') {
         setMusicRatePitch(event.target.checked);
+        return;
+      }
+
+      if (event.target.id === 'opt-stream-quality') {
+        setStreamQuality(event.target.value);
+        return;
+      }
+
+      if (event.target.id === 'opt-show-quality') {
+        setShowQuality(event.target.checked);
         return;
       }
 
@@ -32702,6 +33206,126 @@ ${updatePanel()}
     },
     // Smoke only: fill "Continue listening" with two long local files, check
     // the cards/progress and restore the real list.
+    // Smoke only (2.17): quality badges and the version menu. A local file's
+    // row badge reads its header once visible, a playing local file fills the
+    // player chip, a WAV over http is measured from its size, a station shows
+    // its announced bit rate, and a stand-in plugin source with two versions
+    // follows the setting and switches from the menu at the same spot.
+    // Queue, settings and the muted state are restored afterwards.
+    qualityDemo: async (opts = {}) => {
+      if (!CMQ) return { error: 'CMQuality fehlt' };
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const until = async (test, ms = 8000) => {
+        for (let waited = 0; waited < ms; waited += 100) {
+          if (test()) return true;
+          await wait(100);
+        }
+        return Boolean(test());
+      };
+      const textOf = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');
+      const chip = () => $('#np-quality');
+      const saved = {
+        queue: state.queue,
+        pref: state.settings.streamQuality,
+        muted: audio.muted,
+      };
+      const host = document.createElement('div');
+      const out = {};
+      let held = false;
+      audio.muted = true;
+      try {
+        // 1. Row badge of a local file: header read lazily.
+        const hires = localEntry({ path: opts.hires.path, url: opts.hires.url, title: 'Hi-Res Smoke' });
+        host.className = 'smoke-quality';
+        host.innerHTML = `<span class="song-badges">${qualityBadge(hires)}</span>`;
+        $('#content').prepend(host);
+        await until(() => host.querySelector('.q-badge .q-rate'));
+        const row = host.querySelector('.q-badge');
+        out.rowTier = row ? row.dataset.tier : '';
+        out.rowText = textOf(row);
+
+        // 2. Playing a CD-quality local file.
+        const play = async (entry) => {
+          state.queue = queueSlice.replace([entry], 0, 'smoke-quality', { shuffleBase: null });
+          playFromQueue(0);
+          await until(() => qualityRt.info && qualityRt.id === entry.id);
+          return {
+            text: textOf(chip()),
+            tier: chip() && !chip().hidden ? chip().dataset.tier : '',
+            basis: qualityRt.info ? qualityRt.info.basis : '',
+          };
+        };
+        out.cd = await play(localEntry({ path: opts.cd.path, url: opts.cd.url, title: 'CD Smoke' }));
+
+        // 3. Over http: size × 8 ÷ length.
+        out.web = await play({
+          id: 'stream:smoke-quality',
+          kind: 'stream',
+          source: 'openverse',
+          sourceLabel: 'Smoke',
+          title: 'Web Smoke',
+          artist: 'Smoke',
+          url: opts.web,
+        });
+
+        // 4. A station: the announced bit rate, before anything is measured.
+        const station = { id: 'radio:smoke-q', kind: 'radio', title: 'Smoke FM', meta: 'DE · MP3 · 128 kbps' };
+        const stationInfo = qualityFor(station);
+        out.radio = { text: CMQ.describe(stationInfo).bitrate, tier: CMQ.tier(stationInfo), basis: stationInfo && stationInfo.basis };
+
+        // 5. Two versions of one title (stand-in for a plugin with `variants`).
+        const versions = [
+          { url: opts.low, codec: 'opus', bitrate: 50 },
+          { url: opts.high, codec: 'aac', bitrate: 256 },
+        ];
+        const stream = { url: opts.low, codec: 'opus', bitrate: 50, variants: versions };
+        const item = { id: 'plugin:smoke:q', kind: 'plugin', pluginId: 'smoke', title: 'Versionen', artist: 'Smoke' };
+        state.settings.streamQuality = 'high';
+        state.queue = queueSlice.replace([item], 0, 'smoke-quality', { shuffleBase: null });
+        const token = ++playToken;
+        resetQuality(item, token);
+        state.nowMode = 'plugin';
+        const source = { url: stream.url, mode: 'plugin', stream };
+        state.fallbackUrls = [];
+        chooseStreamVersion(source, token);
+        out.picked = source.url === opts.high;
+        out.fallbackFirst = state.fallbackUrls[0] === opts.low;
+        audio.src = source.url;
+        setNowPlaying(item);
+        await audio.play().catch(() => {});
+        await until(() => qualityRt.info);
+        out.choice = Boolean(chip() && chip().classList.contains('choice'));
+        out.highText = textOf(chip());
+        await until(() => audio.currentTime > 1.2, 5000);
+        openQualityMenu(chip());
+        const items = $$('#ctx-menu [data-q-version]');
+        out.menuVersions = items.length;
+        out.menuPrefs = $$('#ctx-menu [data-q-pref]').length;
+        // Screenshots only: leave the menu open, restore nothing.
+        if (opts.hold) {
+          held = true;
+          return out;
+        }
+        const low = items.find((button) => /Niedrig|Low/.test(button.textContent));
+        const before = audio.currentTime;
+        if (low) low.click();
+        await until(() => audio.getAttribute('src') === opts.low && audio.readyState >= 1 && audio.currentTime > 0.5, 6000);
+        out.switched = audio.getAttribute('src') === opts.low;
+        out.keptSpot = Math.abs(audio.currentTime - before) < 1.5;
+        out.override = qualityRt.override;
+        // Changing the default moves the running title along …
+        setStreamQuality('high');
+        out.prefFollows = audio.getAttribute('src') === opts.high;
+        // … and "Automatisch" goes back to the version the source chose itself.
+        setStreamQuality('auto');
+        out.autoBack = audio.getAttribute('src') === opts.low;
+        out.saved = readJSON(STORAGE.quality, null) !== null || Object.keys(qualityCache.items).length > 0;
+        return out;
+      } finally {
+        host.remove();
+        if (!held) restoreQualityDemo(saved);
+      }
+    },
     resumeDemo: () => {
       if (!window.CMResume) return { error: 'CMResume fehlt' };
       const keep = state.resume;

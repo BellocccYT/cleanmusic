@@ -159,6 +159,7 @@ const mustExist = [
   'core/contrast.js',
   'core/perf.js',
   'core/match.js',
+  'core/quality.js',
   'core/albums.js',
   'core/freeaudio.js',
   'core/podcasts.js',

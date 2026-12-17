@@ -34,6 +34,8 @@
     radioLog: true, // remember what the radio played ("Gerade im Radio gelaufen", 2.12)
     musicRate: 1, // slowed / sped up: 0.8 | 0.9 | 1 | 1.1 | 1.25 (2.12)
     musicRatePitch: true, // true = pitch follows the speed (slowed/nightcore), false = pitch stays
+    streamQuality: 'auto', // auto | low | medium | high | max – which version a source with several plays (2.17)
+    showQuality: true, // quality badge (tier + kbps/Mbps) in the track lists
     focusWork: 25, // focus timer lengths in minutes (5–90), 2.12
     focusBreak: 5,
     focusLong: 15,

@@ -52,6 +52,8 @@ const CMPodcasts = require('./renderer/core/podcasts');
 const CMParty = require('./renderer/core/party');
 // Songtext-Abgleich (2.13): which LRCLIB record belongs to the playing title.
 const CMLyricsMatch = require('./renderer/core/lyrics-match');
+// Sound quality (2.17): tiers, header values and the file header reader.
+const CMQuality = require('./renderer/core/quality');
 // Guest names go through the same check as the social names (2.12).
 const CMNames = require('./lib/social-names');
 const mt = mainI18n.t;
@@ -1697,6 +1699,12 @@ function createMainWindow() {
             console.log('SMOKE_RADIO_META:', JSON.stringify(await smokeRadioMeta()));
           } catch (error) {
             console.error('SMOKE_RADIO_META_FAIL:', error.message);
+          }
+
+          try {
+            console.log('SMOKE_QUALITY:', JSON.stringify(await smokeQuality()));
+          } catch (error) {
+            console.error('SMOKE_QUALITY_FAIL:', error.message);
           }
 
           await mainWindow.webContents.executeJavaScript(
@@ -9737,6 +9745,110 @@ function smokeToneWav(seconds = 12, rate = 22050) {
   return wav;
 }
 
+// PCM WAV with any rate/bit depth/channels (quiet sine), for the quality smoke.
+function smokePcmWav(seconds, rate, bits, channels) {
+  const width = bits / 8;
+  const frames = Math.max(1, Math.floor(seconds * rate));
+  const bytes = frames * channels * width;
+  const wav = Buffer.alloc(44 + bytes);
+  wav.write('RIFF', 0);
+  wav.writeUInt32LE(36 + bytes, 4);
+  wav.write('WAVE', 8);
+  wav.write('fmt ', 12);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(channels, 22);
+  wav.writeUInt32LE(rate, 24);
+  wav.writeUInt32LE(rate * channels * width, 28);
+  wav.writeUInt16LE(channels * width, 32);
+  wav.writeUInt16LE(bits, 34);
+  wav.write('data', 36);
+  wav.writeUInt32LE(bytes, 40);
+  const peak = 2 ** (bits - 1) - 1;
+  for (let frame = 0; frame < frames; frame += 1) {
+    const value = Math.round(Math.sin((2 * Math.PI * 440 * frame) / rate) * 0.2 * peak);
+    for (let channel = 0; channel < channels; channel += 1) {
+      wav.writeIntLE(value, 44 + (frame * channels + channel) * width, width);
+    }
+  }
+  return wav;
+}
+
+// 2.17: sound quality – the row badge of a 24/96 file (header), a playing
+// 16/44.1 file, a WAV over http (measured from its size), a station's
+// announced bit rate and two versions of one title that follow the setting
+// and switch from the menu at the same spot.
+async function smokeQuality() {
+  if (!isSmoke) throw new Error('Qualitäts-Smoke ist nur im Smoke-Profil erlaubt.');
+  const dir = path.join(app.getPath('userData'), 'smoke-quality');
+  fs.mkdirSync(dir, { recursive: true });
+  const hiresFile = path.join(dir, 'hires-24-96.wav');
+  const cdFile = path.join(dir, 'cd-16-44.wav');
+  fs.writeFileSync(hiresFile, smokePcmWav(1, 96000, 24, 2));
+  fs.writeFileSync(cdFile, smokePcmWav(3, 44100, 16, 2));
+  const files = {
+    '/web.wav': smokePcmWav(4, 44100, 16, 2),
+    '/low.wav': smokeToneWav(12, 22050),
+    '/high.wav': smokeToneWav(12, 22050),
+  };
+  const server = http.createServer((request, response) => {
+    const body = files[String(request.url || '').split('?')[0]];
+    if (!body) {
+      response.writeHead(404);
+      response.end();
+      return;
+    }
+    const range = /bytes=(\d+)-(\d*)/.exec(request.headers.range || '');
+    if (range) {
+      const start = Math.min(Number(range[1]), body.length - 1);
+      const end = range[2] ? Math.min(Number(range[2]), body.length - 1) : body.length - 1;
+      response.writeHead(206, {
+        'content-type': 'audio/wav',
+        'content-length': end - start + 1,
+        'content-range': `bytes ${start}-${end}/${body.length}`,
+        'accept-ranges': 'bytes',
+      });
+      response.end(body.subarray(start, end + 1));
+      return;
+    }
+    response.writeHead(200, { 'content-type': 'audio/wav', 'content-length': body.length, 'accept-ranges': 'bytes' });
+    response.end(body);
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const opts = {
+      hires: { path: hiresFile, url: pathToFileURL(hiresFile).href },
+      cd: { path: cdFile, url: pathToFileURL(cdFile).href },
+      web: `${base}/web.wav`,
+      low: `${base}/low.wav`,
+      high: `${base}/high.wav`,
+    };
+    const out = await mainWindow.webContents.executeJavaScript(
+      `window.CleanMusic.qualityDemo(${JSON.stringify(opts)})`
+    );
+    const ok =
+      out &&
+      out.rowTier === 'hires' &&
+      /4,6 Mbps|4\.6 Mbps/.test(out.rowText) &&
+      out.cd && out.cd.tier === 'lossless' && /1,4 Mbps|1\.4 Mbps/.test(out.cd.text) &&
+      out.web && out.web.tier === 'lossless' && out.web.basis === 'measured' && /1,4 Mbps|1\.4 Mbps/.test(out.web.text) &&
+      out.radio && out.radio.tier === 'medium' && out.radio.text === '128 kbps' && out.radio.basis === 'station' &&
+      out.picked && out.fallbackFirst && out.choice &&
+      out.menuVersions === 2 && out.menuPrefs === 5 &&
+      out.switched && out.keptSpot && out.override &&
+      out.prefFollows && out.autoBack;
+    if (!ok) throw new Error(JSON.stringify(out));
+    return out;
+  } finally {
+    server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 // 2.3.1: tapping a synced lyric line seeks there (silent 20-s file over http,
 // with Range support so the element can seek).
 async function smokeLyricSeek() {
@@ -11583,6 +11695,8 @@ function onMediaRedirect(details) {
   // The plugin asked for these headers on its URL – the next hop is the same file.
   const headers = pluginStreamHeaders.get(from);
   if (headers && !pluginStreamHeaders.has(to)) pluginStreamHeaders.set(to, headers);
+  // Quality: the size the renderer asks for under the old URL arrives here.
+  rememberMediaHop(from, to);
   const before = mediaOriginOf(from);
   const after = mediaOriginOf(to);
   if (!before || !after || before === after) return;
@@ -11625,6 +11739,110 @@ function redirectTargetOf(url) {
 ipcMain.handle('media-redirect-target', (event, url) => {
   if (!mainWindow || event.sender !== mainWindow.webContents) return '';
   return redirectTargetOf(url);
+});
+
+/* ------------------------------------------------------------------ *
+ * Sound quality (2.17)
+ *
+ * The renderer shows what a title really plays. For remote media the
+ * response headers of the <audio> request already say enough: the total
+ * size (Content-Range / Content-Length), the type and – for radio – the
+ * announced bit rate. They are kept here (in memory, last 80 URLs, no
+ * extra request); the renderer divides size by duration. Local files get
+ * their header read (CMQuality.probe): codec, bit depth, sample rate.
+ * ------------------------------------------------------------------ */
+
+const mediaHeaders = new Map(); // url → { status, type, length, range, icyBr, icySr, iceInfo, at }
+const mediaHops = new Map(); // redirect from → to (any origin)
+
+function headerValue(headers, name) {
+  if (!headers) return '';
+  const wanted = name.toLowerCase();
+  for (const key of Object.keys(headers)) {
+    if (key.toLowerCase() !== wanted) continue;
+    const value = headers[key];
+    return cleanText(Array.isArray(value) ? value[0] : value, 160);
+  }
+  return '';
+}
+
+function recordMediaHeaders(details) {
+  if (!details || details.resourceType !== 'media' || !/^https?:/i.test(String(details.url || ''))) return;
+  const headers = details.responseHeaders || {};
+  mediaHeaders.delete(details.url);
+  mediaHeaders.set(details.url, {
+    status: Number(details.statusCode) || 0,
+    type: headerValue(headers, 'content-type'),
+    length: headerValue(headers, 'content-length'),
+    range: headerValue(headers, 'content-range'),
+    icyBr: headerValue(headers, 'icy-br'),
+    icySr: headerValue(headers, 'icy-sr'),
+    iceInfo: headerValue(headers, 'ice-audio-info'),
+    at: Date.now(),
+  });
+  while (mediaHeaders.size > 80) mediaHeaders.delete(mediaHeaders.keys().next().value);
+}
+
+function rememberMediaHop(from, to) {
+  if (!from || !to || from === to) return;
+  mediaHops.delete(from);
+  mediaHops.set(from, to);
+  while (mediaHops.size > 100) mediaHops.delete(mediaHops.keys().next().value);
+}
+
+function mediaHeadersFor(url) {
+  let current = String(url || '');
+  for (let hop = 0; hop < 4 && current; hop += 1) {
+    if (mediaHeaders.has(current)) return mediaHeaders.get(current);
+    current = mediaHops.get(current) || '';
+  }
+  return null;
+}
+
+ipcMain.handle('media-quality', (event, url) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return null;
+  const found = mediaHeadersFor(url);
+  if (!found) return null;
+  const { at: _at, ...values } = found;
+  return values;
+});
+
+const probeCache = new Map(); // path|size|mtime → probe result
+
+function readHead(fd, offset, length) {
+  const size = Math.max(0, Math.min(Number(length) || 0, 4 * 1024 * 1024));
+  const buffer = Buffer.alloc(size);
+  const read = fs.readSync(fd, buffer, 0, size, Math.max(0, Number(offset) || 0));
+  return buffer.subarray(0, read);
+}
+
+ipcMain.handle('audio-probe', async (event, filePath) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return null;
+  const file = typeof filePath === 'string' && filePath.length < 1024 ? path.resolve(filePath) : '';
+  if (!file || !AUDIO_EXTENSIONS.has(path.extname(file).toLowerCase())) return null;
+  let fd = null;
+  try {
+    const stat = await fsp.stat(file);
+    if (!stat.isFile()) return null;
+    const key = `${file}|${stat.size}|${stat.mtimeMs}`;
+    if (probeCache.has(key)) return probeCache.get(key);
+    fd = fs.openSync(file, 'r');
+    const info = CMQuality.probe((offset, length) => readHead(fd, offset, length), stat.size);
+    const result = info ? JSON.parse(JSON.stringify(info)) : null;
+    probeCache.set(key, result);
+    while (probeCache.size > 300) probeCache.delete(probeCache.keys().next().value);
+    return result;
+  } catch {
+    return null;
+  } finally {
+    if (fd !== null) {
+      try {
+        fs.closeSync(fd);
+      } catch {
+        /* already closed */
+      }
+    }
+  }
 });
 
 function recordMediaRequestError(what, url) {
@@ -11868,6 +12086,25 @@ function installPluginStreamHeaders() {
   );
 }
 
+// Codec, bit rate, sample rate and bit depth a plugin reports – numbers only.
+function streamQuality(item) {
+  const out = {};
+  const number = (value, max) => {
+    const n = Number(value);
+    return n > 0 && n <= max ? Math.round(n * 10) / 10 : 0;
+  };
+  const codec = cleanText((item && (item.codec || item.acodec)) || '', 24);
+  if (codec) out.codec = codec;
+  const bitrate = number(item && (item.bitrate || item.abr), 20000);
+  if (bitrate) out.bitrate = bitrate;
+  const sampleRate = number(item && (item.sampleRate || item.asr), 768000);
+  if (sampleRate) out.sampleRate = Math.round(sampleRate);
+  const bitDepth = number(item && item.bitDepth, 64);
+  if (bitDepth) out.bitDepth = Math.round(bitDepth);
+  if (item && typeof item.lossless === 'boolean') out.lossless = item.lossless;
+  return out;
+}
+
 function cleanStream(stream) {
   const url = cleanUrl(stream && stream.url);
   if (!url) throw new Error('Plugin hat keine abspielbare URL geliefert');
@@ -11877,8 +12114,20 @@ function cleanStream(stream) {
     .filter((item) => item && item !== url)
     .slice(0, 3);
   const expires = Number(stream && stream.expires) || 0;
-  rememberStreamHeaders([url, ...alternates], headers, expires);
+  // Sound quality (2.17): the plugin may name codec and bit rate and offer
+  // several versions of the same title (`variants`, e.g. 50/70/160 kbps).
+  const variants = (Array.isArray(stream && stream.variants) ? stream.variants : [])
+    .map((item) =>
+      item && typeof item === 'object'
+        ? { url: cleanUrl(item.url), id: cleanText(item.id || '', 40), ...streamQuality(item) }
+        : null
+    )
+    .filter((item) => item && item.url)
+    .slice(0, 8);
+  rememberStreamHeaders([url, ...alternates, ...variants.map((item) => item.url)], headers, expires);
   return {
+    ...streamQuality(stream),
+    variants: variants.length ? variants : undefined,
     refId: cleanText(stream.refId || stream.id || '', 200),
     url,
     duration: Number(stream.duration) || 0,
@@ -14181,6 +14430,7 @@ app.whenReady().then(async () => {
     recordMediaRequestError(error, details.url);
   });
   session.defaultSession.webRequest.onBeforeRedirect(mediaFilter, onMediaRedirect);
+  session.defaultSession.webRequest.onResponseStarted(mediaFilter, recordMediaHeaders);
   pluginBoot = loadEnabledPlugins().catch((error) => console.error('Plugins:', error.message));
   updateLoginItem();
   try {

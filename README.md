@@ -199,6 +199,24 @@ heruntergeladen**; es gibt bewusst keinen Download-Knopf).
   Weiterleitungen, keine lokalen/privaten Ziele. Im Browser (Web-App) verbieten manche Feeds den
   Abruf (CORS) – CleanMusic sagt das ehrlich; die Desktop-App und Android sind davon nicht betroffen.
 
+### Klangqualität (ab 2.17)
+
+Jeder Titel zeigt seine **Qualitätsstufe** – Niedrig (unter 96 kbps), Mittel, Hoch, Sehr hoch
+(ab 256 kbps), **Lossless** (FLAC, ALAC, WAV, AIFF in CD-Qualität) oder **Hi-Res** (über 16 bit
+oder über 48 kHz) – mit der Bitrate in kbps bzw. Mbps.
+
+- **Ehrlich gemessen:** Beim Abspielen rechnet CleanMusic aus Dateigröße und Länge die echte
+  Bitrate aus; lokale Dateien liest es direkt aus dem Dateikopf (auch beim Anzeigen der Liste).
+  Vorschauen haben eine feste Qualität (Deezer MP3 128 kbps, Apple AAC 256 kbps), Sender nennen
+  ihre Bitrate selbst. Was noch nicht gemessen ist, steht mit „≈“ als Schätzung da.
+- **Auswählen:** Klick auf die Qualität im Player – dort stehen die Details und, wenn eine Quelle
+  einen Titel in mehreren Fassungen anbietet (Quellen-Plugins), alle Fassungen zum Umschalten an
+  derselben Stelle. Der Standard für volle Titel (*Einstellungen → Wiedergabe*): Automatisch,
+  Niedrig (Daten sparen), Mittel, Hoch, Maximal. Besser als die Quelle wird es nie; Vorschauen,
+  Radio und lokale Dateien gibt es nur in einer Qualität.
+- Hi-Res beschreibt die Datei. Ausgegeben wird mit der Abtastrate deines Ausgabegeräts.
+- Abschaltbar: *Einstellungen → Wiedergabe → Qualität in Listen zeigen*.
+
 ### Übergänge zwischen Titeln
 
 *Einstellungen → Wiedergabe → Übergang*: **Crossfade** (2–12 Sekunden, ein zweiter

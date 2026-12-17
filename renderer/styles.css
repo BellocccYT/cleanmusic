@@ -4269,6 +4269,189 @@ code {
   box-shadow: inset 0 0 0 1px rgba(0, 212, 255, 0.32);
 }
 
+/* 2.17: sound quality – tier + kbps/Mbps on every title ----------- */
+
+.q-slot {
+  display: inline-flex;
+  min-width: 0;
+}
+
+.q-slot:empty,
+html[data-quality='off'] .q-slot {
+  display: none;
+}
+
+.q-badge {
+  --q-rgb: var(--tint);
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  line-height: 1.3;
+  white-space: nowrap;
+  color: var(--muted);
+  background: rgba(var(--q-rgb), 0.08);
+  box-shadow: inset 0 0 0 1px rgba(var(--q-rgb), 0.22);
+  font-variant-numeric: tabular-nums;
+}
+
+.q-badge b {
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.q-badge .q-rate {
+  font-weight: 500;
+  opacity: 0.86;
+}
+
+.q-badge.est {
+  opacity: 0.72;
+  box-shadow: inset 0 0 0 1px rgba(var(--q-rgb), 0.18);
+  background: transparent;
+}
+
+.q-badge .q-est {
+  font-weight: 600;
+}
+
+.q-badge[data-tier='low'] {
+  --q-rgb: var(--warn-rgb);
+  color: var(--warn-text);
+}
+
+.q-badge[data-tier='high'] {
+  --q-rgb: var(--accent-2-rgb);
+  color: var(--accent-2-text);
+}
+
+.q-badge[data-tier='veryhigh'] {
+  --q-rgb: var(--ok-rgb);
+  color: var(--ok-text);
+}
+
+.q-badge[data-tier='lossless'] {
+  --q-rgb: var(--accent-rgb);
+  color: var(--accent-text);
+}
+
+.q-badge[data-tier='hires'] {
+  --q-rgb: var(--accent-rgb);
+  color: var(--accent-text);
+  background: linear-gradient(90deg, rgba(var(--accent-rgb), 0.16), rgba(var(--accent-2-rgb), 0.16));
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.38);
+}
+
+/* Player bar: same badge, clickable (menu with versions and default). */
+button.np-quality {
+  margin: 3px 0 0 4px;
+  padding: 0 7px;
+  height: 15px;
+  border: 0;
+  font: inherit;
+  font-size: 9.5px;
+  cursor: pointer;
+  vertical-align: top;
+}
+
+button.np-quality:hover {
+  filter: brightness(1.12);
+}
+
+.np-quality[hidden],
+.fs-quality[hidden] {
+  display: none;
+}
+
+.q-badge .q-more {
+  display: inline-flex;
+  align-self: center;
+  margin-left: -1px;
+}
+
+.q-badge .q-more .ic {
+  width: 10px;
+  height: 10px;
+}
+
+/* Fullscreen: always dark, like the tempo pill next to it. */
+button.fs-quality {
+  align-self: flex-start;
+  height: 24px;
+  align-items: center;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.1);
+  box-shadow: none;
+  color: rgba(255, 255, 255, 0.92);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+button.fs-quality[data-tier='lossless'],
+button.fs-quality[data-tier='hires'] {
+  border-color: rgba(255, 255, 255, 0.5);
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.q-dot {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--subtle);
+}
+
+.q-dot[data-tier='low'] {
+  background: var(--warn);
+}
+
+.q-dot[data-tier='high'] {
+  background: var(--accent-2);
+}
+
+.q-dot[data-tier='veryhigh'] {
+  background: var(--ok);
+}
+
+.q-dot[data-tier='lossless'],
+.q-dot[data-tier='hires'] {
+  background: var(--accent);
+}
+
+/* Short help text inside a menu (tempo, quality). */
+.menu-note {
+  max-width: 290px;
+  margin: 0;
+  padding: 4px 8px 6px;
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: normal;
+  color: var(--subtle);
+}
+
+.menu-note.q-now {
+  padding-bottom: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.quality-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 0 12px;
+}
+
+.track-table .col-q {
+  width: 150px;
+  white-space: nowrap;
+}
+
 .song-source[data-source="incompetech"],
 .song-source[data-source="jamendo"],
 .song-source[data-source="freesound"] {

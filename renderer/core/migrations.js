@@ -81,6 +81,7 @@
     alarm: 'object',
     ambient: 'object',
     sync: 'object',
+    quality: 'object',
   };
 
   // Human-readable names for messages in the UI.
@@ -110,6 +111,7 @@
     alarm: 'Musik-Wecker',
     ambient: 'Hintergrund-Geräusche',
     sync: 'Geräte & Abgleich',
+    quality: 'Klangqualität',
   };
 
   /**

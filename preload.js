@@ -147,6 +147,9 @@ contextBridge.exposeInMainWorld('cm', {
     ipcRenderer.on('stage-scene', (_event, scene) => listener(scene || null));
   },
   mediaRedirectTarget: (url) => ipcRenderer.invoke('media-redirect-target', String(url || '')),
+  // Sound quality (2.17): response headers of a media URL, header of a local file.
+  mediaQuality: (url) => ipcRenderer.invoke('media-quality', String(url || '')),
+  audioProbe: (filePath) => ipcRenderer.invoke('audio-probe', String(filePath || '')),
   // A media request was redirected to another origin (see main.js onMediaRedirect).
   onMediaRedirect: (listener) => {
     ipcRenderer.on('media-redirect', (_event, info) =>
