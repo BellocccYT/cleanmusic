@@ -9368,6 +9368,7 @@
         state.searchArtist = { query: term, name: '', loading: false, data: null, error: null };
         renderSearchArtist();
       }
+      prefetchFirstHit(requestId);
     } catch (error) {
       if (requestId !== searchRequestId) return;
 
@@ -11302,8 +11303,23 @@
   let hoverRunning = 0;
   const hoverPrefetched = new Set();
 
+  // Every guess (hover, touch, first hit) costs the source real requests, and
+  // too many in a row make it refuse for a while. After a failed guess they
+  // all pause; with Data Saver on there are none.
+  const PREFETCH_COOLDOWN_MS = 30000;
+  let prefetchCoolUntil = 0;
+
+  function prefetchAllowed() {
+    const connection = navigator.connection;
+    return Date.now() >= prefetchCoolUntil && !(connection && connection.saveData);
+  }
+
+  function prefetchFailed() {
+    prefetchCoolUntil = Date.now() + PREFETCH_COOLDOWN_MS;
+  }
+
   function prefetchEntry(entry) {
-    if (!entry || hoverPrefetched.has(entry.id) || hoverRunning >= 2) return;
+    if (!entry || hoverPrefetched.has(entry.id) || hoverRunning >= 2 || !prefetchAllowed()) return;
 
     const task = prefetchPluginEntry(entry, { quick: true });
     if (!task) return;
@@ -11311,10 +11327,74 @@
     hoverPrefetched.add(entry.id);
     hoverRunning += 1;
     task
-      .catch(() => hoverPrefetched.delete(entry.id))
+      .catch(() => {
+        hoverPrefetched.delete(entry.id);
+        prefetchFailed();
+      })
       .finally(() => {
         hoverRunning -= 1;
       });
+  }
+
+  // Catalogue search: the first hit is the likely tap. Only that one title,
+  // only once the results have stayed for a moment (no guess per keystroke),
+  // never two of these at once.
+  const FIRST_HIT_SETTLE_MS = 700;
+  let firstHitTimer = null;
+  let firstHitRunning = false;
+
+  function prefetchFirstHit(requestId) {
+    clearTimeout(firstHitTimer);
+    if (!fullMode()) return;
+    firstHitTimer = setTimeout(() => {
+      if (requestId !== searchRequestId || firstHitRunning || !prefetchAllowed()) return;
+      const entry = state.search.tracks[0];
+      if (!entry || hoverPrefetched.has(entry.id)) return;
+      const task = prefetchPluginEntry(entry, { quick: true });
+      if (!task) return;
+      firstHitRunning = true;
+      hoverPrefetched.add(entry.id);
+      task
+        .catch(() => {
+          hoverPrefetched.delete(entry.id);
+          prefetchFailed();
+        })
+        .finally(() => {
+          firstHitRunning = false;
+        });
+    }, FIRST_HIT_SETTLE_MS);
+  }
+
+  // Touch has no hover. A scroll also starts with a finger on a row, so the
+  // guess waits a moment and is dropped when the finger moves or the browser
+  // takes the gesture over (pointercancel); a quick tap needs none – its
+  // click starts the real thing.
+  const TOUCH_PREFETCH_MS = 60;
+  let touchPrefetch = null;
+
+  function cancelTouchPrefetch() {
+    if (!touchPrefetch) return;
+    clearTimeout(touchPrefetch.timer);
+    touchPrefetch = null;
+  }
+
+  function onRowTouchStart(event) {
+    if (event.pointerType !== 'touch' || !anyPluginReady()) return;
+    const row = event.target.closest && event.target.closest('[data-list][data-index]');
+    cancelTouchPrefetch();
+    if (!row) return;
+    const touch = { id: event.pointerId, x: event.clientX, y: event.clientY, timer: null };
+    touch.timer = setTimeout(() => {
+      if (touchPrefetch !== touch) return;
+      touchPrefetch = null;
+      prefetchEntry(entryAt(row.dataset.list, Number(row.dataset.index)));
+    }, TOUCH_PREFETCH_MS);
+    touchPrefetch = touch;
+  }
+
+  function onRowTouchMove(event) {
+    if (!touchPrefetch || event.pointerId !== touchPrefetch.id) return;
+    if (Math.hypot(event.clientX - touchPrefetch.x, event.clientY - touchPrefetch.y) > 8) cancelTouchPrefetch();
   }
 
   function onRowHover(event) {
@@ -30260,6 +30340,10 @@ ${updatePanel()}
     });
 
     content.addEventListener('mouseover', onRowHover);
+    content.addEventListener('pointerdown', onRowTouchStart, { passive: true });
+    content.addEventListener('pointermove', onRowTouchMove, { passive: true });
+    content.addEventListener('pointerup', cancelTouchPrefetch, { passive: true });
+    content.addEventListener('pointercancel', cancelTouchPrefetch, { passive: true });
     content.addEventListener('scroll', hideMenus, true);
     window.addEventListener('resize', hideMenus);
 
@@ -33587,6 +33671,14 @@ ${updatePanel()}
       };
       const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       const out = {};
+      // Really on screen – `el.hidden` alone said nothing while `.icon-btn`
+      // overrode the attribute with `display: grid`.
+      const podButtons = ['#btn-pod-back', '#btn-pod-fwd', '#btn-pod-speed'];
+      const shown = (sel) => {
+        const el = document.querySelector(sel);
+        return Boolean(el) && getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0;
+      };
+      out.hiddenBefore = !podButtons.some(shown);
       try {
         // The view must be open so the results render into #podcast-body.
         if (state.view !== 'podcasts') showView('podcasts');
@@ -33650,10 +33742,11 @@ ${updatePanel()}
           playing: !audio.paused,
           time: Number((audio.currentTime || 0).toFixed(2)),
           podcastMode: document.documentElement.classList.contains('podcast-mode'),
-          controls: ['#btn-pod-back', '#btn-pod-fwd', '#btn-pod-speed'].every((sel) => {
+          controls: podButtons.every((sel) => {
             const el = document.querySelector(sel);
             return el && !el.hidden;
           }),
+          controlsVisible: podButtons.every(shown),
           noDownload: !document.querySelector('#content .pod-actions [data-act="download"]'),
         };
 
@@ -33711,10 +33804,11 @@ ${updatePanel()}
           /* ignore */
         }
         document.documentElement.classList.remove('podcast-mode');
-        ['#btn-pod-back', '#btn-pod-fwd', '#btn-pod-speed'].forEach((sel) => {
+        podButtons.forEach((sel) => {
           const el = document.querySelector(sel);
           if (el) el.hidden = true;
         });
+        out.hiddenAfter = !podButtons.some(shown);
         state.podcasts = saved.podcasts;
         state.podcastUi = saved.podcastUi;
         state.queue = saved.queue;

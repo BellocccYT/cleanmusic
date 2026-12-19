@@ -5109,6 +5109,9 @@ function createMainWindow() {
             pod.play.playing &&
             pod.play.podcastMode &&
             pod.play.controls &&
+            pod.play.controlsVisible &&
+            pod.hiddenBefore &&
+            pod.hiddenAfter &&
             pod.play.noDownload &&
             pod.speed &&
             pod.speed.changed &&

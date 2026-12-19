@@ -2685,6 +2685,12 @@ html[data-player='float']:not([data-mobile]) #playerbar {
   transition: color 0.12s ease, background 0.12s ease, transform 0.1s ease;
 }
 
+/* `display: grid` above beats the browser's own `[hidden]` rule – the podcast
+   ±15/30 s buttons stayed visible next to every song without this. */
+.icon-btn[hidden] {
+  display: none;
+}
+
 .icon-btn svg {
   width: 17px;
   height: 17px;
@@ -6955,6 +6961,9 @@ html.bg-hidden .fs-glow { animation-play-state: paused !important; }
   font-weight: 700;
   padding: 1px 7px;
   border-radius: 999px;
+}
+.stream-badge[hidden] {
+  display: none;
 }
 .stream-badge[data-safe='yes'] {
   color: var(--ok-text);
