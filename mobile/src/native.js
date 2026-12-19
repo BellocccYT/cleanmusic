@@ -186,6 +186,11 @@
     return false;
   }
 
+  function isRailwayHost(hostname) {
+    const host = String(hostname || '').toLowerCase();
+    return host.endsWith('.up.railway.app') && host.length > '.up.railway.app'.length;
+  }
+
   function helperUrlAllowed(value) {
     let url;
     try {
@@ -195,8 +200,10 @@
     }
     if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
     if (url.username || url.password) return false;
-    if (!isPrivateHost(url.hostname)) return false;
-    return HELPER_PATHS.some((pattern) => pattern.test(url.pathname));
+    if (!HELPER_PATHS.some((pattern) => pattern.test(url.pathname))) return false;
+    if (isPrivateHost(url.hostname)) return true;
+    // Railway-Helfer: nur https, nur *.up.railway.app, nur Standardport.
+    return url.protocol === 'https:' && isRailwayHost(url.hostname) && (!url.port || url.port === '443');
   }
 
   async function helperGet(url, token) {
