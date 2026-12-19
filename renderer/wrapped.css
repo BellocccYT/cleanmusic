@@ -1201,10 +1201,6 @@ html[data-mobile] .wr-home-card {
   padding: 18px;
 }
 
-html[data-mobile] .wr-home-year {
-  font-size: 58px;
-}
-
 html[data-mobile] .wr-home-actions {
   flex-direction: row;
   align-items: center;

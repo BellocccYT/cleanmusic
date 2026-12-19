@@ -103,6 +103,7 @@ html[data-mobile] #topbar {
 html[data-mobile] .brand-name,
 html[data-mobile] .brand-sub,
 html[data-mobile] .search-wrap kbd,
+html[data-mobile] .search-wrap .search-kbd,
 html[data-mobile] #topbar .topbar-actions {
   display: none;
 }
@@ -1018,6 +1019,7 @@ html[data-mobile] #view-home .hero {
 html[data-mobile] #view-home .hero::before,
 html[data-mobile] #view-home .hero::after,
 html[data-mobile] #view-home .hero .eyebrow,
+html[data-mobile] #view-home .hero .hero-badge,
 html[data-mobile] #view-home .hero .quick-actions,
 html[data-mobile] #view-home .hero-art {
   display: none !important;

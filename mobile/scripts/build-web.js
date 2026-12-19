@@ -47,8 +47,8 @@ function copyRenderer(from, to) {
 function injectApp(html) {
   const viewport =
     '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />';
-  const mobileCss = '<link rel="stylesheet" href="mobile.css" />';
-  const nativeScript = '<script src="native.js"></script>';
+  const mobileCss = '<link rel="stylesheet" href="core/source-helper.css" />\n  <link rel="stylesheet" href="mobile.css" />';
+  const nativeScript = '<script src="core/source-helper.js"></script>\n  <script src="native.js"></script>';
 
   if (!html.includes('</head>')) throw new Error('renderer/index.html: </head> fehlt');
   if (!html.includes('<script src="app.js"></script>')) {
@@ -162,6 +162,8 @@ const mustExist = [
   'core/group.js',
   'core/share.js',
   'core/similar.js',
+  'core/source-helper.js',
+  'core/source-helper.css',
   'core/localmatch.js',
   'core/contrast.js',
   'core/perf.js',

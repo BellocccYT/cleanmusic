@@ -287,19 +287,22 @@ async function main() {
 
   // Verbinden-Eintrag: der Eintrag in der Seitenleiste ist immer sichtbar,
   // sonst käme ein Gerät ohne bekannten Helfer nie an den Dialog; beim Start
-  // wird eine schon bekannte Adresse sofort geprüft.
-  assert.ok(bridge.includes('row.hidden = false'), 'bridge.js zeigt den Verbinden-Eintrag immer');
+  // wird eine schon bekannte Adresse sofort geprüft. Die Logik liegt im
+  // gemeinsamen Client (renderer/core/source-helper.js), der Einstieg in
+  // web/bridge.js.
+  const helperClient = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'core', 'source-helper.js'), 'utf8');
+  assert.ok(helperClient.includes('row.hidden = false'), 'Helfer-Client zeigt den Verbinden-Eintrag immer');
   const startHandler = bridge.slice(bridge.indexOf("if (installedAlready()) root.dataset.standalone = '1';"));
   assert.ok(
-    startHandler.slice(0, 900).includes('probeHelper()'),
+    startHandler.slice(0, 900).includes('helperClient.probeHelper()'),
     'bridge.js prüft beim Start einen schon bekannten Helfer'
   );
-  const css = fs.readFileSync(path.join(__dirname, '..', 'web', 'web.css'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'renderer', 'core', 'source-helper.css'), 'utf8');
   const rowRule = css.slice(css.indexOf('.cm-connect-row {'), css.indexOf('.cm-connect-main {'));
-  assert.ok(rowRule.includes('display: flex'), 'web.css zeigt den Verbinden-Eintrag auch am Desktop');
+  assert.ok(rowRule.includes('display: flex'), 'source-helper.css zeigt den Verbinden-Eintrag auch am Desktop');
   assert.ok(
     css.includes('.cm-connect-row[hidden]'),
-    'web.css kann den Eintrag trotzdem ausblenden'
+    'source-helper.css kann den Eintrag trotzdem ausblenden'
   );
 
   const build = fs.readFileSync(path.join(__dirname, '..', 'web', 'scripts', 'build.js'), 'utf8');

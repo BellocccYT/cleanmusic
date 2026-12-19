@@ -164,6 +164,78 @@
   }
 
   /* ------------------------------------------------------------------ *
+   * Quellen-Helfer (optional): Nur private IPv4/Loopback, nur http(s),
+   * nur die Helfer-Pfade. Der Client selbst liegt gemeinsam in
+   * core/source-helper.js – hier nur Allowlist + CapacitorHttp-Transport.
+   * ------------------------------------------------------------------ */
+
+  const HELPER_PATHS = [/^\/helper\.json$/, /^\/auth$/, /^\/search$/, /^\/resolve$/, /^\/stream\//];
+
+  function isPrivateHost(hostname) {
+    const host = String(hostname || '').toLowerCase();
+    if (host === 'localhost' || host === '::1') return true;
+    const v4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (!v4) return false;
+    const parts = v4.slice(1).map(Number);
+    if (parts.some((part) => part > 255)) return false;
+    const [a, b] = parts;
+    if (a === 10 || a === 127) return true; // RFC 1918 / Loopback
+    if (a === 192 && b === 168) return true; // RFC 1918
+    if (a === 172 && b >= 16 && b <= 31) return true; // RFC 1918
+    if (a === 169 && b === 254) return true; // Link-local
+    return false;
+  }
+
+  function helperUrlAllowed(value) {
+    let url;
+    try {
+      url = new URL(value);
+    } catch {
+      return false;
+    }
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
+    if (url.username || url.password) return false;
+    if (!isPrivateHost(url.hostname)) return false;
+    return HELPER_PATHS.some((pattern) => pattern.test(url.pathname));
+  }
+
+  async function helperGet(url, token) {
+    if (!helperUrlAllowed(url)) throw new Error('adresse');
+    const http = getCapacitorHttp();
+    if (http && typeof http.request === 'function') {
+      const response = await http.request({
+        url,
+        method: 'GET',
+        headers: Object.assign({ accept: 'application/json' }, token ? { 'X-CM-Token': token } : {}),
+        connectTimeout: 8000,
+        readTimeout: 8000,
+        responseType: 'json',
+      });
+      let data = response && response.data;
+      if (typeof data === 'string') {
+        try {
+          data = JSON.parse(data);
+        } catch {
+          data = {};
+        }
+      }
+      return { status: Number(response && response.status) || 0, data: data && typeof data === 'object' ? data : {} };
+    }
+    // Browser-Vorschau (kein Android): dieselbe Prüfung, fetch statt CapacitorHttp.
+    const response = await fetch(url, {
+      cache: 'no-store',
+      headers: token ? { 'X-CM-Token': token } : {},
+    });
+    let data = {};
+    try {
+      data = await response.json();
+    } catch {
+      /* keine JSON-Antwort */
+    }
+    return { status: response.status, data };
+  }
+
+  /* ------------------------------------------------------------------ *
    * Geräte & Abgleich (2.12): Token + Datenschlüssel liegen verschlüsselt
    * im Android-Keystore (SecureStore-Plugin), gesprochen wird nur die feste
    * /v1/sync/*-Liste des CleanMusic-Workers. Datensätze bleiben
@@ -888,6 +960,18 @@
 
   const notDesktop = async () => ({ error: 'Nur in der Desktop-App verfügbar.' });
 
+  // Quellen-Helfer: gemeinsamer Client (core/source-helper.js), hier mit dem
+  // CapacitorHttp-Transport. tv.html lädt das Modul nicht – dort bleibt
+  // helperClient null, und tv.js ruft diese Wege nie auf.
+  const helperClient =
+    typeof window.CMSourceHelper !== 'undefined'
+      ? window.CMSourceHelper.create({ get: helperGet, toast, reload: () => location.reload() })
+      : null;
+
+  // Smoke/Debug: Probe-Cache verwerfen bzw. die Allowlist direkt prüfen.
+  window.__cmHelperReset = () => helperClient && helperClient.reset();
+  window.__cmHelperAllowed = helperUrlAllowed;
+
   const bridge = {
     isElectron: false,
     isMobile: true,
@@ -1498,13 +1582,30 @@
     // Ohne Plugin-Laufzeit gibt es keine fremden Kataloge.
     recommendations: async () => ({ tracks: [], videos: [], seeds: [], errors: [] }),
 
-    pluginsList: async () => ({ dirs: [], plugins: [] }),
-    pluginSetEnabled: async () => ({ dirs: [], plugins: [] }),
+    pluginsList: async () => {
+      if (!helperClient) return { dirs: [], plugins: [] };
+      await helperClient.probeHelper();
+      helperClient.syncConnectButton();
+      return helperClient.helperList();
+    },
+    pluginSetEnabled: async () => {
+      if (!helperClient) return { dirs: [], plugins: [] };
+      await helperClient.probeHelper();
+      helperClient.syncConnectButton();
+      return helperClient.helperList();
+    },
     pluginAction: notDesktop,
     pluginOpenFolder: notDesktop,
-    pluginSearch: async () => ({ results: [], error: 'Plugins gibt es auf dem Handy nicht.' }),
-    pluginResolve: async () => ({ ok: false, error: 'Plugins gibt es auf dem Handy nicht.' }),
-    pluginMatch: async () => ({ ok: false, error: 'Plugins gibt es auf dem Handy nicht.' }),
+    pluginSearch: (id, query, options) =>
+      helperClient ? helperClient.pluginSearch(id, query, options) : { results: [], error: null },
+    pluginResolve: (id, refId) =>
+      helperClient ? helperClient.pluginResolve(id, refId) : { ok: false, error: 'Plugins gibt es auf dem Handy nicht.' },
+    pluginMatch: (id, query) =>
+      helperClient ? helperClient.pluginMatch(id, query) : { ok: false, error: 'Plugins gibt es auf dem Handy nicht.' },
+    pluginLookup: (id, url) =>
+      helperClient ? helperClient.pluginLookup(id, url) : { ok: false, error: 'Plugins gibt es auf dem Handy nicht.' },
+    pluginSettingsSet: async () => (helperClient ? helperClient.helperList() : { dirs: [], plugins: [] }),
+    pluginCharts: async () => ({ tracks: [] }),
     creatorPlaylist: notDesktop,
     creatorOpenverse: notDesktop,
     creatorFreeAudio: notDesktop,
@@ -2040,6 +2141,12 @@
     buildMobileShell();
     wireBackgroundAudio();
     startUpdateLoop();
+    // Quellen-Helfer: Eintrag „Volle Titel“ (Seitenleiste/Mehr-Blatt) und
+    // Verbinden-Knopf aufbauen und eine gemerkte Adresse sofort prüfen.
+    if (helperClient) {
+      helperClient.syncConnectButton();
+      helperClient.probeHelper();
+    }
     setTimeout(() => {
       const app = window.CleanMusic;
       const active = document.querySelector('.view.active');

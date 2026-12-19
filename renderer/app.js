@@ -4284,7 +4284,12 @@
         entry: sessionEntry,
         title: sessionEntry.title,
         artist: sessionEntry.artist || sessionEntry.album || '',
-        kicker: t('home.continueSession', { count: session.items.length }),
+        // Auf dem Handy bleibt nur das kurze Etikett – „Weiterhören · letzte
+        // Sitzung mit N Titeln“ wäre dort zu lang.
+        kicker:
+          document.documentElement.dataset.mobile === '1'
+            ? t('home.continue')
+            : t('home.continueSession', { count: session.items.length }),
       };
     }
     const last = listEntries('recent')[0];

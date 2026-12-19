@@ -61,7 +61,8 @@ const HEAD = `  <meta name="viewport" content="width=device-width, initial-scale
   <link rel="apple-touch-icon" href="icons/icon-180.png" />
   <link rel="apple-touch-startup-image" href="icons/icon-512.png" />
   <link rel="stylesheet" href="mobile.css" media="(max-width: 900px)" />
-  <link rel="stylesheet" href="web.css" />`;
+  <link rel="stylesheet" href="web.css" />
+  <link rel="stylesheet" href="core/source-helper.css" />`;
 
 function copyDir(from, to) {
   fs.mkdirSync(to, { recursive: true });
@@ -95,10 +96,12 @@ function transformIndex(html) {
   html = html.replace('<meta charset="utf-8" />', `<meta charset="utf-8" />\n${HEAD}`);
 
   // 3. Brücke statt preload.js. `lyrics-photos.js` muss vor der Brücke stehen:
-  //    sie füllt window.CMLyricsPhotos, die Brücke reicht nur weiter.
+  //    sie füllt window.CMLyricsPhotos, die Brücke reicht nur weiter. Der
+  //    gemeinsame Quellen-Helfer-Client kommt vor der Brücke, damit sie ihn
+  //    aufbauen kann.
   html = html.replace(
     '<script src="app.js"></script>',
-    '<script src="lyrics-photos.js"></script>\n  <script src="bridge.js"></script>\n  <script src="app.js"></script>'
+    '<script src="lyrics-photos.js"></script>\n  <script src="core/source-helper.js"></script>\n  <script src="bridge.js"></script>\n  <script src="app.js"></script>'
   );
 
   // 4. Englisch nur laden, wenn gewählt (wie in der Android-App) – spart beim

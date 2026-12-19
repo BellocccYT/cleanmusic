@@ -23,6 +23,7 @@ const smoke = {
   updater: [],
   external: [],
   photos: [],
+  helper: { calls: [] },
   remote: { state: null },
 };
 
@@ -409,6 +410,42 @@ const httpMock = {
           },
         ],
       };
+    }
+
+    // Quellen-Helfer: ein lokaler Stub auf einer privaten Adresse. Die
+    // JSON-Abfragen laufen über diesen Mock, der /stream-Ton über den
+    // Medien-Server (base) – die Adresse liegt also auf /stream/… .
+    if (parsed.hostname === '192.168.50.5') {
+      smoke.helper.calls.push(path);
+      if (parsed.pathname === '/helper.json') {
+        return { status: 200, data: { helper: true, version: '1.0.0', source: 'Smoke Helfer', token: 'smoke-secret', auth: 'token', ok: true } };
+      }
+      if (parsed.pathname === '/search') {
+        return {
+          status: 200,
+          data: {
+            items: [{ refId: 'helper-1', title: 'Helper Song', artist: 'CleanMusic', duration: 3, artwork: '', link: '' }],
+          },
+        };
+      }
+      if (parsed.pathname === '/resolve') {
+        return {
+          status: 200,
+          data: {
+            stream: `${base}/stream/helper-1?k=smoke-secret`,
+            duration: 3,
+            title: 'Helper Song',
+            artist: 'CleanMusic',
+            artwork: '',
+            expires: 0,
+            format: 'audio/wav',
+          },
+        };
+      }
+      if (parsed.pathname === '/auth') {
+        return { status: 200, data: { ok: true } };
+      }
+      return { status: 404, data: {} };
     }
 
     throw new Error(`Unerwartete Adresse im Smoke: ${target} (${path})`);

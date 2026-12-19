@@ -374,6 +374,79 @@ async function main() {
   ok('Update: Hinweis-Karte sichtbar', !card.hidden && /99\.0\.0/.test(card.text), card);
 
   // ---------------------------------------------------------------- //
+  // Quellen-Helfer: derselbe Client wie die Web-App, aber über
+  // CapacitorHttp und mit eigener Allowlist (nur privat/Loopback).
+  // ---------------------------------------------------------------- //
+  const helperWithout = await phone.webContents.executeJavaScript(`
+    (async () => ({ list: await window.cm.pluginsList() }))()
+  `);
+  ok(
+    'Helfer: ohne Adresse kein Plugin',
+    Array.isArray(helperWithout.list.plugins) && helperWithout.list.plugins.length === 0,
+    helperWithout
+  );
+
+  const helperAllow = await phone.webContents.executeJavaScript(`(() => ({
+    private: window.__cmHelperAllowed('http://192.168.50.5:4791/helper.json'),
+    stream: window.__cmHelperAllowed('http://192.168.50.5:4791/stream/1?k=x'),
+    search: window.__cmHelperAllowed('http://192.168.50.5:4791/search?q=x'),
+    resolve: window.__cmHelperAllowed('http://192.168.50.5:4791/resolve?ref=1'),
+    publicHost: window.__cmHelperAllowed('https://example.com/helper.json'),
+    dns: window.__cmHelperAllowed('http://8.8.8.8/helper.json'),
+    wrongPath: window.__cmHelperAllowed('http://192.168.50.5:4791/evil'),
+    ftp: window.__cmHelperAllowed('ftp://192.168.50.5/helper.json'),
+  }))()`);
+  ok(
+    'Helfer: Allowlist nur privat und nur Helfer-Pfade',
+    helperAllow.private && helperAllow.stream && helperAllow.search && helperAllow.resolve &&
+      !helperAllow.publicHost && !helperAllow.dns && !helperAllow.wrongPath && !helperAllow.ftp,
+    helperAllow
+  );
+
+  const helperFlow = await phone.webContents.executeJavaScript(`
+    (async () => {
+      localStorage.setItem('cleanmusic.helper.url', JSON.stringify('http://192.168.50.5:4791'));
+      if (window.__cmHelperReset) window.__cmHelperReset();
+      const list = await window.cm.pluginsList();
+      const plugin = list.plugins[0];
+      const search = await window.cm.pluginSearch(plugin.id, 'helper song');
+      const resolve = await window.cm.pluginResolve(plugin.id, 'helper-1');
+      const audio = document.getElementById('audio');
+      audio.src = resolve.stream.url;
+      try { await audio.play(); } catch { /* Smoke läuft stumm */ }
+      await new Promise((r) => setTimeout(r, 700));
+      return {
+        plugin: plugin && plugin.id,
+        ready: Boolean(plugin && plugin.status && plugin.status.ready),
+        searchCaps: Boolean(plugin && plugin.capabilities && plugin.capabilities.search),
+        resolveCaps: Boolean(plugin && plugin.capabilities && plugin.capabilities.resolve),
+        results: search.results.length,
+        firstId: search.results[0] && search.results[0].id,
+        streamUrl: resolve.stream.url,
+        overStream: resolve.stream.url.indexOf('/stream/') !== -1,
+        src: audio.currentSrc,
+        paused: audio.paused,
+        time: audio.currentTime,
+        calls: window.__SMOKE.helper.calls.join(','),
+      };
+    })()
+  `);
+  ok(
+    'Helfer: Plugin erscheint, Suche und /stream-Wiedergabe',
+    helperFlow.plugin === 'helper' && helperFlow.ready && helperFlow.searchCaps && helperFlow.resolveCaps &&
+      helperFlow.results === 1 && helperFlow.firstId === 'helper-1' && helperFlow.overStream &&
+      !helperFlow.paused && helperFlow.time > 0.2 && /helper\.json/.test(helperFlow.calls),
+    helperFlow
+  );
+
+  // Aufräumen: Helfer-Adresse entfernen, damit spätere Schritte wieder den
+  // Zustand „ohne Helfer“ sehen.
+  await phone.webContents.executeJavaScript(`
+    localStorage.removeItem('cleanmusic.helper.url');
+    if (window.__cmHelperReset) window.__cmHelperReset();
+  `);
+
+  // ---------------------------------------------------------------- //
   // Geräte & Abgleich (2.12, Phase 4): Android-Brücke
   // ---------------------------------------------------------------- //
   const syncBridge = await phone.webContents.executeJavaScript(`(() => ({
@@ -823,7 +896,11 @@ function startMediaServer(media) {
   return new Promise((resolve) => {
     const server = http.createServer((request, response) => {
       const url = new URL(request.url, 'http://127.0.0.1');
-      const body = url.pathname === '/radio.wav' ? media.radio : url.pathname === '/preview.wav' ? media.wav : null;
+      const body =
+        url.pathname === '/radio.wav' ? media.radio
+          : url.pathname === '/preview.wav' ? media.wav
+            : url.pathname.startsWith('/stream/') ? media.wav
+              : null;
       if (!body) {
         response.writeHead(404).end();
         return;
