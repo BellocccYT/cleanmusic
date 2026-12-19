@@ -116,4 +116,40 @@ check('greetingKey follows the time of day and wraps around', () => {
   assert.equal(text.greetingKey(-1), 'night');
 });
 
+check('thumbUrl shrinks known cover CDNs and leaves the rest alone', () => {
+  const deezer = 'https://cdn-images.dzcdn.net/images/cover/2e018122cb56986277102d2041a592c8/1000x1000-000000-80-0-0.jpg';
+  assert.equal(
+    text.thumbUrl(deezer),
+    'https://cdn-images.dzcdn.net/images/cover/2e018122cb56986277102d2041a592c8/250x250-000000-80-0-0.jpg'
+  );
+  const small = 'https://e-cdns-images.dzcdn.net/images/artist/abc/120x120-000000-80-0-0.jpg';
+  assert.equal(text.thumbUrl(small), small, 'never enlarges');
+  assert.equal(
+    text.thumbUrl('https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/aa/bb/cc/x.jpg/600x600bb.jpg'),
+    'https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/aa/bb/cc/x.jpg/200x200bb.jpg'
+  );
+  const apple100 = 'https://is1-ssl.mzstatic.com/image/thumb/Music/x.jpg/100x100bb.jpg';
+  assert.equal(text.thumbUrl(apple100), apple100);
+  assert.equal(
+    text.thumbUrl('https://i.ytimg.com/vi/FGBhQbmPwH8/hq720.jpg?sqp=-oaymwEcCNAF&rs=AOn4CLB'),
+    'https://i.ytimg.com/vi/FGBhQbmPwH8/mqdefault.jpg',
+    'drops the signed query with the file name'
+  );
+  assert.equal(
+    text.thumbUrl('https://i.ytimg.com/vi/FGBhQbmPwH8/hqdefault.jpg'),
+    'https://i.ytimg.com/vi/FGBhQbmPwH8/mqdefault.jpg'
+  );
+  for (const keep of [
+    '',
+    'assets/cover.png',
+    'file:///C:/Musik/cover.jpg',
+    'http://cdn-images.dzcdn.net/images/cover/x/1000x1000-000000-80-0-0.jpg',
+    'https://example.com/images/1000x1000-cover.jpg',
+    'https://lh3.googleusercontent.com/abc=w544-h544-l90-rj',
+  ]) {
+    assert.equal(text.thumbUrl(keep), keep, keep);
+  }
+  assert.equal(text.thumbUrl(null), '');
+});
+
 console.log(`\n${checks} passed, 0 failed`);

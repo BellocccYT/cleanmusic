@@ -481,6 +481,14 @@ html[data-mobile] .song-row.has-handle {
   padding: 8px;
 }
 
+/* Lange Listen (Favoriten, Playlists, Verlauf …): Zeilen außerhalb des
+   Bildschirms werden weder gelayoutet noch gemalt. 60 px = 44-px-Cover plus
+   2 × 8 px Abstand; `auto` merkt sich danach die echte Höhe jeder Zeile. */
+html[data-mobile] .song-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 60px;
+}
+
 html[data-mobile] .song-row .drag-handle,
 html[data-mobile] .song-row .song-badges,
 html[data-mobile] .song-row .song-preview {

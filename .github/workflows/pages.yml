@@ -12,6 +12,7 @@ on:
       - "renderer/**"
       - "web/**"
       - "mobile/src/mobile.css"
+      - "mobile/src/i18n-pick.js"
       - ".github/workflows/pages.yml"
 
 permissions:

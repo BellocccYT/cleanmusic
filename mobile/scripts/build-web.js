@@ -54,6 +54,9 @@ function injectApp(html) {
   if (!html.includes('<script src="app.js"></script>')) {
     throw new Error('renderer/index.html: app.js-Einbindung nicht gefunden');
   }
+  if (!html.includes('<script src="i18n/en.js"></script>')) {
+    throw new Error('renderer/index.html: i18n/en.js-Einbindung nicht gefunden');
+  }
 
   html = html.replace('<meta charset="utf-8" />', `<meta charset="utf-8" />\n  ${viewport}`);
   // Capacitor injiziert seine Laufzeit als Inline-Skript ins HTML. Ohne
@@ -64,6 +67,9 @@ function injectApp(html) {
   html = html.replace("connect-src 'self';", `connect-src 'self' ${NETWORK_HOSTS};`);
   html = html.replace('</head>', `  ${mobileCss}\n</head>`);
   html = html.replace('<script src="app.js"></script>', `${nativeScript}\n  <script src="app.js"></script>`);
+  // Englisch nur laden, wenn gewählt (mobile/src/i18n-pick.js) – spart beim
+  // Start ≈ 170 KB JavaScript.
+  html = html.replace('<script src="i18n/en.js"></script>', '<script src="i18n-pick.js"></script>');
   html = html.replace('<html lang="de" data-perf="balanced">', '<html lang="de" data-perf="balanced" data-mobile="1">');
   return html;
 }
@@ -113,7 +119,7 @@ if (!fs.existsSync(path.join(source, 'index.html'))) {
 fs.rmSync(target, { recursive: true, force: true });
 copyRenderer(source, target);
 
-for (const file of ['native.js', 'boot.js', 'mobile.css', 'tv.css', 'tv.js']) {
+for (const file of ['native.js', 'boot.js', 'mobile.css', 'tv.css', 'tv.js', 'i18n-pick.js']) {
   fs.copyFileSync(path.join(src, file), path.join(target, file));
 }
 
@@ -139,6 +145,7 @@ const mustExist = [
   'styles.css',
   'i18n/de.js',
   'i18n/en.js',
+  'i18n-pick.js',
   'core/i18n.js',
   'core/storage.js',
   'core/persist.js',

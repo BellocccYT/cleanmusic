@@ -84,6 +84,9 @@ function transformIndex(html) {
   if (!html.includes("Content-Security-Policy")) {
     throw new Error('renderer/index.html: CSP nicht gefunden');
   }
+  if (!html.includes('<script src="i18n/en.js"></script>')) {
+    throw new Error('renderer/index.html: i18n/en.js-Einbindung nicht gefunden');
+  }
 
   // 1. CSP für die Web-App
   html = html.replace(/content="default-src 'self';[^"]*"/, `content="${CSP}"`);
@@ -97,6 +100,10 @@ function transformIndex(html) {
     '<script src="app.js"></script>',
     '<script src="lyrics-photos.js"></script>\n  <script src="bridge.js"></script>\n  <script src="app.js"></script>'
   );
+
+  // 4. Englisch nur laden, wenn gewählt (wie in der Android-App) – spart beim
+  //    Start ≈ 170 KB JavaScript. en.js bleibt in der Hülle des Service Workers.
+  html = html.replace('<script src="i18n/en.js"></script>', '<script src="i18n-pick.js"></script>');
 
   return html;
 }
@@ -132,6 +139,7 @@ function build() {
 
   // Handy-Oberfläche (dieselbe wie in der Android-App)
   fs.copyFileSync(path.join(ROOT, 'mobile', 'src', 'mobile.css'), path.join(TARGET, 'mobile.css'));
+  fs.copyFileSync(path.join(ROOT, 'mobile', 'src', 'i18n-pick.js'), path.join(TARGET, 'i18n-pick.js'));
 
   // Web-Brücke, Manifest, Icons, Web-Stylesheet
   const version = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;

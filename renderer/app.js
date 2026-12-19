@@ -28,6 +28,7 @@
     greetingKey,
     stringSeed,
     seededShuffle,
+    thumbUrl,
   } = CMText;
 
   // Interface language (renderer/core/i18n.js + renderer/i18n/*.js).
@@ -2018,7 +2019,8 @@
 
   function songArt(entry) {
     if (entry.artwork) {
-      return `<img src="${esc(entry.artwork)}" alt="" loading="lazy" draggable="false" />`;
+      // Rows are 44–48 px: load the thumbnail size, decode off the main thread.
+      return `<img src="${esc(thumbUrl(entry.artwork))}" alt="" loading="lazy" decoding="async" draggable="false" />`;
     }
     if (entry.kind === 'radio') return `<span class="art-ic">${ICONS.radio}</span>`;
     if (entry.license === 'NCS') return `<span class="art-tile" data-tone="ncs">${ICONS.bolt}</span>`;

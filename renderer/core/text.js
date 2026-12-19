@@ -156,7 +156,29 @@
     return copy;
   }
 
+  /**
+   * Cover URL at thumbnail size for small images (track rows, 44–48 px).
+   * Catalogs often hand out 600–1000 px covers; decoding those costs memory
+   * and frames while scrolling on phones. Known CDNs only, and only
+   * ever smaller: Deezer (…/1000x1000-…jpg → 250x250), Apple
+   * (…/600x600bb.jpg → 200x200bb), YouTube (i.ytimg.com/vi/<id>/… →
+   * mqdefault.jpg: no letterbox bars, no signed query). Anything else is
+   * returned unchanged.
+   */
+  function thumbUrl(url) {
+    const value = String(url || '');
+    if (!/^https:\/\//i.test(value)) return value;
+    const deezer = /^(https:\/\/[a-z0-9.-]*dzcdn\.net\/images\/[^?#]*\/)(\d+)x(\d+)(-[^/?#]*)$/i.exec(value);
+    if (deezer) return Number(deezer[2]) > 250 ? `${deezer[1]}250x250${deezer[4]}` : value;
+    const apple = /^(https:\/\/[a-z0-9.-]*mzstatic\.com\/[^?#]*\/)(\d+)x(\d+)bb(\.(?:jpg|jpeg|png|webp))$/i.exec(value);
+    if (apple) return Number(apple[2]) > 200 ? `${apple[1]}200x200bb${apple[4]}` : value;
+    const youtube = /^https:\/\/i\d?\.ytimg\.com\/vi(?:_webp)?\/([A-Za-z0-9_-]{11})\/[a-z0-9_]+\.(?:jpg|webp)(?:\?.*)?$/i.exec(value);
+    if (youtube) return `https://i.ytimg.com/vi/${youtube[1]}/mqdefault.jpg`;
+    return value;
+  }
+
   window.CMText = {
+    thumbUrl,
     esc,
     fmtTime,
     fmtLong,
