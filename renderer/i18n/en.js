@@ -32,6 +32,7 @@
     'topbar.discordSetup': 'Enter your Discord application ID first.',
 
     'nav.groupStart': 'Start',
+    'nav.main': 'Main navigation',
     'nav.home': 'Home',
     'nav.search': 'Search',
     'nav.mixes': 'Mixes',

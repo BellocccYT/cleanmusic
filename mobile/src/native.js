@@ -1803,13 +1803,21 @@
     favorites: '<path d="M12 20.2s-7.2-4.4-9.2-8.9C1.5 8.1 3.4 4.6 6.9 4.6c2.2 0 3.9 1.3 5.1 3 1.2-1.7 2.9-3 5.1-3 3.5 0 5.4 3.5 4.1 6.7-2 4.5-9.2 8.9-9.2 8.9Z"></path>',
     more: '<circle cx="5" cy="12" r="1.4"></circle><circle cx="12" cy="12" r="1.4"></circle><circle cx="19" cy="12" r="1.4"></circle>',
   };
+  // [Ansicht, i18n-Schlüssel, deutscher Ersatz]. Die Sprache stellt app.js
+  // erst beim Start ein – deshalb tragen die Texte zusätzlich data-i18n und
+  // applyStatic() zieht sie nach, falls die Leiste vorher entsteht.
   const TABS = [
-    ['home', 'Home'],
-    ['search', 'Suche'],
-    ['radio', 'Radio'],
-    ['favorites', 'Favoriten'],
-    ['more', 'Mehr'],
+    ['home', 'nav.home', 'Home'],
+    ['search', 'nav.search', 'Suche'],
+    ['radio', 'nav.radio', 'Radio'],
+    ['favorites', 'nav.favorites', 'Favoriten'],
+    ['more', 'nav.more', 'Mehr'],
   ];
+
+  function shellText(key, fallback) {
+    const i18n = window.CMI18n;
+    return i18n && i18n.has(key) ? i18n.t(key) : fallback;
+  }
   const OPEN_SERVICES = [
     ['spotify', 'Spotify', 'SP'],
     ['ytmusic', 'YouTube Music', 'YT'],
@@ -1904,13 +1912,15 @@
 
     const bar = document.createElement('nav');
     bar.id = 'm-tabbar';
-    bar.setAttribute('aria-label', 'Hauptnavigation');
-    TABS.forEach(([view, label]) => {
+    bar.setAttribute('aria-label', shellText('nav.main', 'Hauptnavigation'));
+    bar.dataset.i18nAriaLabel = 'nav.main';
+    TABS.forEach(([view, key, fallback]) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = 'm-tab';
       button.dataset.mView = view;
-      button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + TAB_ICONS[view] + '</svg><span>' + label + '</span>';
+      button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + TAB_ICONS[view] + '</svg><span data-i18n="' + key + '"></span>';
+      button.querySelector('span').textContent = shellText(key, fallback);
       bar.append(button);
     });
     app.append(bar);
@@ -1942,7 +1952,9 @@
       const head = document.createElement('div');
       head.className = 'm-sheet-head';
       head.innerHTML =
-        '<strong>Mehr</strong><button type="button" class="m-sheet-close" aria-label="Mehr schließen">×</button>';
+        '<strong data-i18n="nav.more"></strong><button type="button" class="m-sheet-close" data-i18n-aria-label="common.close">×</button>';
+      head.querySelector('strong').textContent = shellText('nav.more', 'Mehr');
+      head.querySelector('.m-sheet-close').setAttribute('aria-label', shellText('common.close', 'Schließen'));
       sidebar.prepend(head);
       head.querySelector('.m-sheet-close').addEventListener('click', closeMore);
       sidebar.addEventListener('click', (event) => {

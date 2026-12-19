@@ -1177,20 +1177,6 @@ html[data-mobile] #view-home .hero-shortcuts {
   display: none !important;
 }
 
-html[data-mobile] #view-home .continue-card {
-  gap: 12px;
-  padding: 12px;
-}
-
-html[data-mobile] #view-home .continue-cover {
-  width: 64px;
-  height: 64px;
-}
-
-html[data-mobile] #view-home .continue-body strong {
-  font-size: 16px;
-}
-
 /* Seitenleiste (2.16): auf dem Handy bleiben die Erstellen-Kacheln sichtbar. */
 html[data-mobile] #btn-nav-new {
   display: none !important;
@@ -1201,4 +1187,434 @@ html[data-mobile] #sidebar .nav-new-menu .nav-actions {
   margin: 6px 0;
   padding: 0;
   border: 0;
+}
+
+/* ==================================================================
+   Ruhiger Look (Handy): neutrale Flächen, ein einziger Akzent, keine
+   Verläufe, keine Großbuchstaben-Labels. Gilt für die Android-App und
+   die Web-App in der Handy-Ansicht – der Desktop bleibt unverändert.
+   Die Theme-Farben setzt app.js als Inline-Variablen auf <html>, deshalb
+   brauchen die Überschreibungen !important.
+   ================================================================== */
+
+/* Ein Akzent statt zwei: Akzent 2 folgt Akzent 1. Damit werden alle
+   Zwei-Farben-Verläufe (Knöpfe, Chips, Pillen, Symbole) einfarbig. */
+html[data-mobile] {
+  --accent-2: var(--accent) !important;
+  --accent-2-rgb: var(--accent-rgb) !important;
+  --accent-2-text: var(--accent-text) !important;
+  --accent-2-fill: var(--accent-fill) !important;
+  /* Haupt-Aktionen (Play, „Alles klar“ …): schlicht Hell auf Dunkel. */
+  --cta-bg: #f2f2f4;
+  --cta-fg: #0b0b0d;
+}
+
+html[data-mobile][data-mode='light'] {
+  --cta-bg: #16161a;
+  --cta-fg: #ffffff;
+}
+
+/* Standard-Theme „Nacht“: neutrale Graustufen statt Blau-Schwarz
+   (Text ≥ 4,5:1 auf allen Flächen). Andere Themes behalten ihre Farben. */
+html[data-mobile][data-theme='nacht'] {
+  --bg: #0b0b0d !important;
+  --bg-2: #0e0e11 !important;
+  --panel: #141418 !important;
+  --panel-2: #1a1a1f !important;
+  --panel-3: #202026 !important;
+  --border: #26262d !important;
+  --border-soft: #1d1d22 !important;
+  --text: #ededf0 !important;
+  --muted: #a1a1aa !important;
+  --muted-2: #6e6e78 !important;
+  --subtle: #8a8a94 !important;
+  --bg-rgb: 11, 11, 13 !important;
+  --panel-rgb: 26, 26, 31 !important;
+  --border-rgb: 38, 38, 45 !important;
+  --muted-rgb: 161, 161, 170 !important;
+}
+
+/* Keine farbigen Schleier hinter der App (ein gewählter Hintergrund bleibt). */
+html[data-mobile] #app {
+  background-image: none;
+}
+
+/* Haupt-Knöpfe: einfarbig hell, ohne Leuchten. */
+html[data-mobile] :is(.btn.primary:not(.danger), .round-btn.primary, .icon-btn.play),
+html[data-mobile] :is(.btn.primary:not(.danger), .round-btn.primary, .icon-btn.play):not(:disabled):hover {
+  color: var(--cta-fg);
+  background: var(--cta-bg);
+  box-shadow: none;
+  filter: none;
+}
+
+/* Labels in normaler Schreibweise und gedämpft statt GROSS und farbig. */
+html[data-mobile] :is(
+  .eyebrow,
+  .hero-badge,
+  .continue-kicker,
+  .wr-home-kicker,
+  .un-badge,
+  .un-label,
+  .ach-pop-kicker,
+  .history-day,
+  .queue-label,
+  .cmd-group,
+  .fm-sec-title,
+  .follow-artists-head,
+  .nav-label,
+  .card-tag,
+  .album-tag,
+  .whatsnew-version,
+  .track-head
+) {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+html[data-mobile] :is(.eyebrow, .hero-badge, .continue-kicker, .wr-home-kicker, .un-badge) {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+/* Kleine Zähl-Pillen (z. B. „6 Schlüssel bereit“) ohne Farbfläche. */
+html[data-mobile] .ach-key-pill {
+  color: var(--text);
+  background: rgba(var(--tint), 0.08);
+  font-weight: 600;
+}
+
+/* --- Mini-Player: Cover, Titel, eine Zeile Untertitel, Play, Weiter.
+   Art, Klangqualität, Stream-sicher und Timer stehen im Vollbild. --- */
+
+html[data-mobile] #playerbar {
+  background: var(--panel);
+  border-top-color: var(--border-soft);
+}
+
+html[data-mobile] #playerbar :is(#np-badge, #np-quality, #stream-badge, #sleep-chip, #focus-chip) {
+  display: none !important;
+}
+
+html[data-mobile] #playerbar .np-art {
+  width: 42px;
+  height: 42px;
+  border-radius: 8px;
+}
+
+html[data-mobile] #playerbar .np-title {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+html[data-mobile] #playerbar .np-artist {
+  margin-top: 1px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+html[data-mobile] #playerbar .buttons .icon-btn.play {
+  width: 40px;
+  height: 40px;
+}
+
+/* --- Home: kompakte „Weiterhören“-Zeile. Läuft der Titel schon, steht er
+   im Mini-Player – die Karte wäre doppelt und entfällt dann. --- */
+
+html[data-mobile] .continue-host:has(.continue-card[data-mode='now']) {
+  display: none;
+}
+
+html[data-mobile] .continue-card {
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 10px 10px 10px 10px;
+  border-radius: 14px;
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--border-soft);
+}
+
+html[data-mobile] .continue-cover {
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+html[data-mobile] .continue-cover .ic {
+  width: 20px;
+  height: 20px;
+}
+
+html[data-mobile] .continue-body strong {
+  font-size: 15px;
+}
+
+html[data-mobile] .continue-body small {
+  font-size: 13px;
+}
+
+html[data-mobile] .continue-card .round-btn.primary {
+  width: 38px;
+  height: 38px;
+}
+
+html[data-mobile] .continue-card .round-btn.primary .ic {
+  width: 17px;
+  height: 17px;
+}
+
+/* --- „Dein Jahr“: ruhige dunkle Karte statt Neon-Fläche. --- */
+
+html[data-mobile] .wr-home-card {
+  gap: 10px;
+  padding: 16px;
+  border-radius: 16px;
+  color: var(--text);
+  background: var(--panel);
+  box-shadow: inset 0 0 0 1px var(--border-soft);
+}
+
+html[data-mobile] .wr-home-card::before,
+html[data-mobile] .wr-home-card::after {
+  display: none;
+}
+
+html[data-mobile] .wr-home-year {
+  font-size: 32px;
+  color: var(--accent-text);
+  text-shadow: none;
+}
+
+html[data-mobile] .wr-home-kicker {
+  margin-bottom: 4px;
+  font-family: inherit;
+  line-height: 1.3;
+}
+
+html[data-mobile] .wr-home-copy h2 {
+  margin-bottom: 4px;
+  font-family: inherit;
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+html[data-mobile] .wr-home-copy p {
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+html[data-mobile] .wr-home-actions {
+  gap: 14px;
+}
+
+html[data-mobile] .wr-home-open {
+  min-height: 38px;
+  padding: 8px 16px;
+  color: var(--cta-fg);
+  background: var(--cta-bg);
+  box-shadow: none;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+html[data-mobile] .wr-home-hide {
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+/* --- Erfolg: schlanke dunkle Karte mit Symbol und Text, ohne Strahlen,
+   Funken und Glanz. --- */
+
+html[data-mobile] .ach-pop {
+  top: calc(var(--safe-area-inset-top, env(safe-area-inset-top, 0px)) + 10px);
+  width: calc(100vw - 24px);
+  filter: none;
+}
+
+html[data-mobile] :is(.ach-pop-glow, .ach-pop-rays, .ach-pop-spark),
+html[data-mobile] .ach-pop-card::after,
+html[data-mobile] .ach-pop-body small {
+  display: none;
+}
+
+html[data-mobile] .ach-pop-card {
+  gap: 12px;
+  padding: 10px 56px 10px 10px;
+  border-radius: 16px;
+  color: var(--text);
+  background: var(--panel-2);
+  box-shadow:
+    inset 0 0 0 1px var(--border),
+    0 12px 32px rgba(0, 0, 0, 0.45);
+  animation: ach-pop-fade 0.25s ease both;
+}
+
+html[data-mobile] .ach-pop-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  color: var(--text);
+  background: var(--panel-3);
+  box-shadow: none;
+  font-size: 20px;
+  animation: none;
+}
+
+html[data-mobile] .ach-pop-kicker {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+html[data-mobile] .ach-pop-body strong {
+  font-size: 15px;
+  letter-spacing: 0;
+}
+
+html[data-mobile] .ach-pop-reward {
+  position: absolute;
+  top: 50%;
+  right: -44px;
+  margin: 0;
+  padding: 0;
+  transform: translateY(-50%);
+  color: var(--muted);
+  background: none;
+  box-shadow: none;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+/* Web-App oben rechts (Installieren, Mit PC verbinden): neutral statt
+   Akzent-Rahmen. */
+html[data-mobile] .cm-install,
+html[data-mobile] .cm-install:hover {
+  border-color: var(--border);
+  background: transparent;
+  color: var(--muted);
+}
+
+html[data-mobile] .cm-connect-row,
+html[data-mobile] .cm-connect-row.connected {
+  border-color: var(--border-soft);
+  background: var(--panel-2);
+}
+
+/* Normale Hinweise: dunkle, flache Karte. */
+html[data-mobile] .toast {
+  border-radius: 14px;
+  background: var(--panel-2);
+  box-shadow:
+    inset 0 0 0 1px var(--border),
+    0 10px 28px rgba(0, 0, 0, 0.4);
+}
+
+/* --- Update-Hinweis als Blatt von unten: luftig, ein Haupt-Knopf. Die
+   Wahl „Navigation seitlich/oben“ gibt es am Handy nicht (Tab-Leiste). --- */
+
+html[data-mobile] .update-notice {
+  place-items: end stretch;
+  padding: 0;
+  background: rgba(0, 0, 0, 0.55);
+  backdrop-filter: none;
+}
+
+html[data-mobile] .un-card {
+  width: 100%;
+  max-height: 88dvh;
+  padding: 26px 22px calc(18px + var(--safe-bottom, 0px));
+  border: 0;
+  border-top: 1px solid var(--border-soft);
+  border-radius: 20px 20px 0 0;
+  background: var(--panel);
+  box-shadow: 0 -12px 40px rgba(0, 0, 0, 0.45);
+}
+
+html[data-mobile] .un-nav {
+  display: none;
+}
+
+html[data-mobile] .un-card h2 {
+  margin: 6px 0 8px;
+  font-size: 22px;
+}
+
+html[data-mobile] .un-lead {
+  margin-bottom: 18px;
+  font-size: 14.5px;
+}
+
+html[data-mobile] .un-list {
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+html[data-mobile] .un-list li {
+  padding-left: 18px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+html[data-mobile] .un-list li::before {
+  content: '•';
+  color: var(--muted-2);
+}
+
+html[data-mobile] .un-kofi {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin-top: 20px;
+  padding: 18px 0 0;
+  border: 0;
+  border-top: 1px solid var(--border-soft);
+  border-radius: 0;
+  background: none;
+}
+
+html[data-mobile] .un-heart {
+  display: none;
+}
+
+html[data-mobile] .un-kofi .btn.primary,
+html[data-mobile] .un-kofi .btn.primary:not(:disabled):hover {
+  grid-column: 1;
+  justify-self: start;
+  color: var(--text);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+
+html[data-mobile] .un-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  margin-top: 22px;
+}
+
+html[data-mobile] .un-actions .btn {
+  width: 100%;
+  min-height: 46px;
+  justify-content: center;
+}
+
+html[data-mobile] .un-actions .btn.ghost,
+html[data-mobile] .un-actions .btn.ghost:not(:disabled):hover {
+  color: var(--muted);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
 }
