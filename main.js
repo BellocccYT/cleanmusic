@@ -63,6 +63,8 @@ const QRCode = require('qrcode');
 const { createSocial, createFakeServer } = require('./social-main');
 // Geräte koppeln & Abgleich (2.12): token/data key in the OS keystore (Phase 3).
 const { createSync } = require('./sync-main');
+// Spotify Web Playback SDK (Phase 1): PKCE login, tokens in safeStorage, test window.
+const { createSpotify } = require('./spotify-main');
 
 // A packaged app (or a background smoke run) may outlive the console/pipe it
 // writes to. console.log then throws EPIPE inside Node's stream write and the
@@ -931,6 +933,7 @@ function interleaveTracks(first, second) {
 
 let mainWindow = null;
 let musicKitWindow = null;
+let spotifyWindow = null;
 let miniWindow = null;
 
 // Last window size/position – only reused if it is still on a connected screen.
@@ -5573,6 +5576,73 @@ function createMainWindow() {
           console.error('SMOKE_RELOAD_FAIL:', error.message);
         }
 
+        // Spotify feasibility test (Phase 1): the hidden test window opens and
+        // the report builder drops token-like strings, client IDs and e-mails.
+        try {
+          openSpotifyWindow({ show: false });
+          await new Promise((resolve, reject) => {
+            if (!spotifyWindow) return reject(new Error('kein Spotify-Fenster'));
+            spotifyWindow.webContents.once('did-finish-load', resolve);
+            spotifyWindow.webContents.once('did-fail-load', (_event, code, description) =>
+              reject(new Error(`${code} ${description}`))
+            );
+          });
+          await new Promise((resolve) => setTimeout(resolve, 700));
+          const spotifySmoke = await spotifyWindow.webContents.executeJavaScript(`(() => {
+            const fakeToken = 'BQB_FakeTokenValue1234567890abcdef';
+            const fakeRefresh = 'AQA_fakeRefreshToken0987654321zyxw';
+            const fakeClient = '0123456789abcdef0123456789abcdef';
+            const fakeMail = 'tester@example.com';
+            const report = window.CMSpotifyReport.buildReport({
+              appVersion: '2.17.1',
+              widevine: { found: true, version: '4.10.2891.0' },
+              events: [
+                { at: '2026-12-20T12:00:00.000Z', type: 'ready', message: '' },
+                { at: '2026-12-20T12:00:01.000Z', type: 'authentication_error', message: 'Bearer ' + fakeToken + ' access_token=' + fakeRefresh + ' client_id=' + fakeClient + ' ' + fakeMail },
+              ],
+              connect: { status: 'timeout', ms: 15000 },
+              testPlay: { started: true, status: 204, device: true, sound: false, positionMs: 0, paused: true, error: 'device ' + fakeClient },
+            });
+            const controls = {
+              title: (document.querySelector('h1') || {}).textContent || '',
+              copyButton: Boolean(document.querySelector('#btn-copy-report')),
+              loginButton: Boolean(document.querySelector('#btn-login')),
+              widevine: (document.querySelector('#widevine-state') || {}).textContent || '',
+              version: (document.querySelector('#app-version') || {}).textContent || '',
+            };
+            const clean = !report.includes(fakeToken) && !report.includes(fakeRefresh) && !report.includes(fakeClient) && !report.includes(fakeMail);
+            return {
+              report,
+              clean,
+              controls,
+              hasVersion: report.includes('App-Version: 2.17.1'),
+              hasWidevine: report.includes('Widevine-CDM: gefunden (Version 4.10.2891.0)'),
+              hasEvents: report.includes('ready') && report.includes('authentication_error') && report.includes('Bearer [entfernt]'),
+              hasTimeout: report.includes('Timeout nach 15 s'),
+              hasTestPlay: report.includes('HTTP 204') && report.includes('Gerät erschienen: ja') && report.includes('Ton laut Player-State: nein'),
+            };
+          })()`);
+          const spotifyOk = Boolean(
+            spotifySmoke &&
+              spotifySmoke.clean &&
+              spotifySmoke.controls.copyButton &&
+              spotifySmoke.controls.loginButton &&
+              spotifySmoke.controls.version.includes('Version') &&
+              spotifySmoke.controls.widevine.includes('Widevine-CDM') &&
+              spotifySmoke.hasVersion &&
+              spotifySmoke.hasWidevine &&
+              spotifySmoke.hasEvents &&
+              spotifySmoke.hasTimeout &&
+              spotifySmoke.hasTestPlay
+          );
+          if (!spotifyOk) console.error('SMOKE_SPOTIFY_FAIL:', JSON.stringify(spotifySmoke));
+          else console.log('SMOKE_SPOTIFY:', JSON.stringify({ clean: true, controls: spotifySmoke.controls }));
+          if (spotifyWindow && !spotifyWindow.isDestroyed()) spotifyWindow.close();
+          spotifyWindow = null;
+        } catch (error) {
+          console.error('SMOKE_SPOTIFY_FAIL:', cleanText(error && error.message, 200));
+        }
+
         app.quit();
       }, 5000);
     });
@@ -5609,6 +5679,49 @@ function openMusicKitWindow() {
   musicKitWindow.loadFile(path.join(ROOT, 'renderer', 'musickit.html'));
   musicKitWindow.on('closed', () => {
     musicKitWindow = null;
+  });
+
+  return true;
+}
+
+function openSpotifyWindow(options = {}) {
+  if (spotifyWindow && !spotifyWindow.isDestroyed()) {
+    if (options.show !== false && !isSmoke) spotifyWindow.show();
+    spotifyWindow.focus();
+    return true;
+  }
+
+  spotifyWindow = new BrowserWindow({
+    width: 860,
+    height: 900,
+    minWidth: 640,
+    minHeight: 600,
+    show: !isSmoke && options.show !== false,
+    backgroundColor: '#080a0e',
+    autoHideMenuBar: true,
+    title: 'Spotify-Test · CleanMusic',
+    webPreferences: {
+      preload: path.join(ROOT, 'preload-spotify.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+
+  spotifyWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  spotifyWindow.webContents.on('will-navigate', (event, url) => {
+    event.preventDefault();
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+  });
+
+  const loadOptions = isSmoke ? { query: { smoke: '1' } } : undefined;
+  spotifyWindow.loadFile(path.join(ROOT, 'renderer', 'spotify.html'), loadOptions);
+  spotifyWindow.on('closed', () => {
+    spotifyWindow = null;
+    spotify.shutdown();
   });
 
   return true;
@@ -5988,6 +6101,7 @@ ipcMain.handle('clear-service-data', async (_event, id) => {
 });
 
 ipcMain.handle('open-musickit', () => openMusicKitWindow());
+ipcMain.handle('open-spotify', () => openSpotifyWindow());
 
 ipcMain.handle('spotify-playlist-link', async (_event, url) => {
   try {
@@ -13537,6 +13651,25 @@ const sync = createSync({
 });
 sync.register();
 
+const spotify = createSpotify({
+  app,
+  ipcMain,
+  safeStorage,
+  net,
+  shell,
+  clipboard,
+  readConfig,
+  writeConfig,
+  isSmoke,
+  getMainWindow: () => mainWindow,
+  getSpotifyWindow: () => spotifyWindow,
+  getInfo: () => ({
+    version: app.getVersion(),
+    widevine: widevine ? { found: true, version: widevine.version } : { found: false, version: '' },
+  }),
+});
+spotify.register();
+
 /* --- Share links (1.6) ------------------------------------------------ *
  * https://bellocccyt.github.io/cleanmusic/s/?src=…&id=…&t=…&a=… opens
  * cleanmusic://play?… – CleanMusic is registered for that scheme (installer:
@@ -14628,6 +14761,7 @@ app.on('window-all-closed', () => {
 app.on('before-quit', () => {
   quitting = true;
   presence.shutdown();
+  spotify.shutdown();
   closeLyricsImageWatchers();
   if (tray && !tray.isDestroyed()) tray.destroy();
   if (miniWindow && !miniWindow.isDestroyed()) miniWindow.close();

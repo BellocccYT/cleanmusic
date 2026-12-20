@@ -82,6 +82,8 @@ check('Hauptprozess lädt mehrere eigene Dateien', seen.size > entries.length, `
 check('alle require(\'./…\') lassen sich auflösen', unresolved.length === 0, unresolved.join('; '));
 check('alle geladenen Dateien stehen in build.files', missing.length === 0, `fehlt: ${missing.join(', ')}`);
 check('sync-main.js ist im Paket', included('sync-main.js'));
+check('spotify-main.js ist im Paket', included('spotify-main.js'));
+check('preload-spotify.js ist im Paket', included('preload-spotify.js'));
 
 // sync-main.js außerhalb des Smoke-Tests: ohne Test-Adresse muss „sync-status“
 // antworten (2.12.0 rief normalizeServer am falschen Modul auf und warf).

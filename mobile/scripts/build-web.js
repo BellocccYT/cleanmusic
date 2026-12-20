@@ -20,7 +20,7 @@ const source = path.join(repoRoot, 'renderer');
 const target = path.join(root, 'www');
 const src = path.join(root, 'src');
 
-const DESKTOP_ONLY = new Set(['mini.html', 'mini.js', 'musickit.html', 'musickit.js']);
+const DESKTOP_ONLY = new Set(['mini.html', 'mini.js', 'musickit.html', 'musickit.js', 'spotify.html', 'spotify.js']);
 const REMOTE = 'remote';
 
 const NETWORK_HOSTS = [

@@ -244,6 +244,7 @@
     getInfo: async () => ({ platform: 'browser', widevine: null }),
     clearServiceData: async () => false,
     openMusickit: async () => toast('MusicKit gibt es nur in der Desktop-App.'),
+    openSpotify: async () => toast('Spotify gibt es nur in der Desktop-App.'),
     spotifyPlaylistLink: async () => ({ error: t('mobile.desktopOnly') }),
     pluginPlaylist: async () => ({ name: '', items: [], error: t('mobile.desktopOnly') }),
     playlistImportFile: async () => ({ error: t('mobile.desktopOnly') }),
@@ -29455,6 +29456,17 @@
           </div>
           <p class="muted small" style="margin-top:10px">${t('settings.connections.musickitNote')}</p>
         </div>
+
+        ${bridge.isElectron ? `
+        <div class="panel" id="spotify-panel">
+          <h3>${t('settings.connections.spotifyTitle')}</h3>
+          <p>${t('settings.connections.spotifyText')}</p>
+          <div class="row">
+            <button class="btn primary" id="btn-spotify">${t('settings.connections.spotifyTest')}</button>
+            <a class="btn ghost" href="https://developer.spotify.com/dashboard" target="_blank" rel="noreferrer">${t('settings.connections.spotifyDocs')}</a>
+          </div>
+          <p class="muted small" style="margin-top:10px">${t('settings.connections.spotifyNote')}</p>
+        </div>` : ''}
         ` : ''}
 
         ${settingsTab === 'profil' ? profilePanelHtml() : ''}
@@ -31205,6 +31217,11 @@ ${updatePanel()}
 
       if (event.target.closest('#btn-musickit')) {
         bridge.openMusickit();
+        return;
+      }
+
+      if (event.target.closest('#btn-spotify')) {
+        bridge.openSpotify();
         return;
       }
 

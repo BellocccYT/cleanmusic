@@ -245,6 +245,13 @@
     'settings.connections.appleDocs': 'Apple docs',
     'settings.connections.musickitNote':
       'Note: MusicKit needs an Apple Music subscription and only works when Widevine is loaded.',
+    'settings.connections.spotifyTitle': 'Spotify (your own developer app)',
+    'settings.connections.spotifyText':
+      'Private test of the official Spotify Web Playback SDK on this PC. You need your own Spotify developer app (Client ID, no client secret) and a Spotify Premium account.',
+    'settings.connections.spotifyTest': 'Open Spotify test',
+    'settings.connections.spotifyDocs': 'Spotify dashboard',
+    'settings.connections.spotifyNote':
+      'Desktop only, private only: Spotify Premium required, Development/Personal mode max. 5 users, the app owner is allowed automatically. Tokens stay encrypted on this PC. Chrome or Edge must be installed for audio (Widevine CDM).',
 
     'settings.system.title': 'System & startup',
     'settings.system.onboarding': 'Show first steps again',

@@ -1305,6 +1305,25 @@ MusicKit-Developer-Token (ES256-JWT aus deinem Apple-Developer-Account) ein.
 Damit läuft echte In-App-Wiedergabe über Apples Player-SDK. Der Token bleibt
 lokal in `localStorage` des MusicKit-Fensters.
 
+### Spotify (Web Playback SDK, privater Test)
+
+`Einstellungen → Verbindungen → Spotify-Test öffnen`. Privater Machbarkeitstest
+des offiziellen Spotify Web Playback SDK – nur Desktop (Electron) und nur mit
+eigener Spotify-Entwickler-App. Der Besitzer der App braucht Spotify Premium und
+ist automatisch zugelassen; bis zu 5 weitere Nutzer können im Dashboard unter
+„User Management“ ergänzt werden. Im Dashboard die Redirect-URI
+`http://127.0.0.1:4793/callback` eintragen und „Web API“ sowie „Web Playback
+SDK“ auswählen. Die Client-ID (kein Client-Secret) wird im Testfenster
+gespeichert; der Login läuft per Authorization Code mit PKCE im Hauptprozess
+über einen kurzlebigen Loopback-Server nur auf `127.0.0.1`. Access- und
+Refresh-Token liegen mit `safeStorage` verschlüsselt in
+`<userData>/spotify.json` und werden nie in Logs, Diagnose, Backup, Sync oder
+`localStorage` geschrieben; „Abmelden“ löscht die Datei vollständig. Das
+Testfenster zeigt Widevine-Status, alle SDK-Ereignisse mit Zeit, `connect()` mit
+15-s-Timeout und einen festen Testtitel; „Bericht kopieren“ erzeugt einen
+Klartext-Bericht ohne Tokens, Client-ID, E-Mail, Benutzernamen, Konto-ID oder
+Gerätenamen. Schritt-für-Schritt-Anleitung: `docs/SPOTIFY-TEST.md`.
+
 ---
  
 ## Community

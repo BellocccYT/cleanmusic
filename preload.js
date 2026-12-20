@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('cm', {
   getInfo: () => ipcRenderer.invoke('get-info'),
   clearServiceData: (id) => ipcRenderer.invoke('clear-service-data', id),
   openMusickit: () => ipcRenderer.invoke('open-musickit'),
+  openSpotify: () => ipcRenderer.invoke('open-spotify'),
   spotifyPlaylistLink: (url) => ipcRenderer.invoke('spotify-playlist-link', url),
   playlistImportFile: () => ipcRenderer.invoke('playlist-import-file'),
   playlistMatch: (tracks) => ipcRenderer.invoke('playlist-match', tracks),

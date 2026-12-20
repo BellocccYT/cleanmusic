@@ -23,7 +23,7 @@ const WEB = path.join(ROOT, 'web');
 const TARGET = path.join(ROOT, 'site', 'app');
 
 // Desktop-only: Mini-Player, MusicKit und die Handy-Steuerseite brauchen wir hier nicht.
-const SKIP_FILES = new Set(['mini.html', 'mini.js', 'musickit.html', 'musickit.js']);
+const SKIP_FILES = new Set(['mini.html', 'mini.js', 'musickit.html', 'musickit.js', 'spotify.html', 'spotify.js']);
 const SKIP_DIRS = new Set(['remote']);
 
 // Netzwerkziele der Bridge (müssen in connect-src stehen).

@@ -140,6 +140,24 @@ Verhalten.
   (z. B. nur für verknüpfte Kanäle, neue Veröffentlichungen nur mit aktivem Abo).
   CleanMusic entfernt keine Wasserzeichen und lädt nichts ohne Abo.
 
+## Spotify Web Playback SDK (privater Machbarkeitstest)
+
+- Nur Desktop, nur privat und nur mit einer eigenen Spotify-Entwickler-App des
+  Nutzers (Client-ID, PKCE, kein Client-Secret). Der Besitzer der App braucht
+  Spotify Premium; der App-Besitzer ist automatisch zugelassen, bis zu 5 weitere
+  Nutzer können im Dashboard ergänzt werden.
+- Kein DRM-Bypass, kein Mitschnitt und keine Analyse des Spotify-Tons, keine
+  Downloads und keine inoffiziellen APIs. Das SDK wird offiziell von Spotify
+  geladen (`https://sdk.scdn.co/spotify-player.js`); es gelten die Spotify
+  Developer Terms und Design Guidelines.
+- Access- und Refresh-Token liegen ausschließlich verschlüsselt über
+  `safeStorage` in `<userData>/spotify.json` auf dem jeweiligen PC und werden
+  nicht in Logs, Diagnose, Backup, Sync oder `localStorage` geschrieben.
+  „Abmelden“ löscht die Datei; der Zugriff kann zusätzlich unter
+  `spotify.com/account/apps` widerrufen werden.
+- Ob Electron mit geliehenem Widevine-CDM vom SDK akzeptiert wird, ist nicht
+  garantiert; der Testbericht macht die Ursache sichtbar.
+
 ## Spotify-Playlist-Import
 
 - Beim Link-Import lädt CleanMusic ausschließlich die öffentliche Spotify-Einbett-Seite

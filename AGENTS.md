@@ -384,6 +384,26 @@ Aufbau). Tests: `test/queue.test.js` (`fromIndex`), `test/playback.test.js` (`wh
 
 2.17.1 – Songtexte repariert, Radio mit Songtext (`WHATS_NEW['2.17.1']`/`_EN`, Release-Notes `docs/releases/v2.17.1.md`): Die Wort-Regel `.ly-w` des Synthwave-Stils galt global und machte in der Songtext-Liste (Pop/Karaoke) die Wörter durchsichtig und ließ sie bei jeder Zeile neu einfliegen – in `renderer/lyric-stage.css` jetzt `:where(.ly-rows) .ly-w` (gleiche Spezifität, nur Motion-Bühne). **Die Songtext-Liste nutzt `.ly-w` für ihre Wort-Spans; neue Bühnen-Regeln nie global auf `.ly-w` setzen.** Pop: aktuelle Zeile mit Farbband (`.fs-lyrics p[data-ly].on`), ungesungene Wörter bleiben lesbar; Karaoke: Füllung je Wort über `--kw` (`paintKaraoke` entfernt `--kw` an nicht aktiven Wörtern), keine Zeilen-Animation mehr. Radio-Songtexte: `ensureLyrics` nimmt bei `kind: 'radio'` den ICY-Titel aus `radioMetaFor` (Schlüssel `radio:<matchKey>`, kein Cache, Dauer 0) und zeigt den Text ohne Zeitmarken (`lyrics.radioLabel`, bis zur Meldung `lyrics.radioWait`; kein „Versionen“-Knopf). `main.js` `readIcyTitle` spricht HTTP/1.1 selbst über `net`/`tls` (bigFM/QuantumCast beenden die Statuszeile mit LF, Nodes Parser lehnt das ab): LF/CRLF, Weiterleitungen (max. 3), Chunked, 8-s-Zeitlimit, 512-KB-Grenze, keine privaten Ziele; überspringt einen ersten Block, der nur den Sendernamen (`icy-name`) nennt. Songtext-Liste: eigenes Scrollen (wheel/touch) pausiert das Mitlaufen (`lyricsFollowPaused`, Knopf `data-ly-tool="follow"`), Klick auf den Versatz setzt ihn zurück (`offset-reset`). Player: `wireRangeTip` (Zeit-/Lautstärke-Vorschau über `#seek-tip`/`#fs-seek-tip`/`#volume-tip`/`#fs-volume-tip`), Klick auf die Prozentzahl = stumm, Mini-Player-Knopf als SVG; Warteschlange: Klick auf `#queue-now-progress` spult, leerer Zustand mit „Titel suchen“ (`data-q-action="open-search"`); `#btn-command-palette` (statt `kbd`) öffnet die Befehlspalette, `#fs-hint` zeigt die Kürzel. Smoke `SMOKE_LYRICS_ENGINE` prüft `popVisible`/`popUnsung`/`popLineBackground` und `karaoke` (keine Animation, Wort-Füllung 8,3 %). `qualityDemo` liest die Hi-Res-Zeile nach 3 s direkt, wenn der Sichtbarkeits-Beobachter im unsichtbaren Smoke-Fenster nicht feuert (`rowObserved`).
 
+Spotify Web Playback SDK – Phase 1 (privater Machbarkeitstest, 20.12.2026, nur Desktop):
+Eigenes Testfenster `renderer/spotify.html` + `renderer/spotify.js` + `preload-spotify.js`
+(öffnen über Einstellungen → Verbindungen → „Spotify-Test“, IPC `open-spotify`, CSP nur im
+Testfenster). Hauptprozess `spotify-main.js` (in `build.files`): Login per Authorization Code mit
+PKCE ohne Client-Secret, kurzlebiger Loopback-Server nur auf `127.0.0.1` (Standardport 4793,
+`/callback`; bei belegtem Port wählbar), State-Prüfung, 3-min-Timeout; Access-/Refresh-Token mit
+`safeStorage` verschlüsselt in `<userData>/spotify.json` (ohne safeStorage kein Spotify; „Abmelden“
+löscht die Datei); Token-Erneuerung im Hauptprozess (inkl. `invalid_grant` → reauth), Tokens nie in
+Logs/Diagnose/Backup/Sync/`localStorage`/Hauptfenster; nur das Testfenster bekommt das Access-Token
+für `getOAuthToken`. Reine Helfer `lib/spotify-auth.js` (PKCE, URLs, Token-Antworten; Test
+`test/spotify-auth.test.js`) und `renderer/core/spotify-report.js` (Bericht ohne Tokens, Client-ID,
+E-Mail, Benutzername, Konto-ID, Gerätenamen; Test `test/spotify-report.test.js`). Testseite lädt
+`https://sdk.scdn.co/spotify-player.js`, zeigt Widevine-CDM-Status, SDK-Ereignisse mit Zeit,
+`connect()` mit 15-s-Timeout, Testtitel per `PUT /v1/me/player/play?device_id=…` (feste URI) und
+„Bericht kopieren“. Client-ID/Port nur in `cleanmusic-config.json` (Phase 1); Smoke `SMOKE_SPOTIFY`
+prüft das versteckte Testfenster und den Bericht. Anleitung `docs/SPOTIFY-TEST.md`. Phase 2
+(volle Einbindung, Wiedergabe-Adapter, Einstellungen-Panel, Quellen-Abgleich, `SMOKE_SPOTIFY` mit
+Stub/Fake-Server) erst nach OK des Testberichts. Web-/Mobile-Builds überspringen
+`spotify.html`/`spotify.js` (`SKIP_FILES`/`DESKTOP_ONLY`).
+
 ## Aufbau
 
 - `packaging/winget/` – winget-Manifeste je Release (erzeugt von `tools/make-winget.js`); `build/store/appmanifest.xml` und `build/appx/*.png` sind die Vorlagen für den Microsoft-Store-Build (`npm run build:store`, Kacheln über `tools/make-store-assets.js`). Ablauf und alle Kanäle: `docs/PLAN-DISTRIBUTION.md`.
