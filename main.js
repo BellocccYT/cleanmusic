@@ -5295,6 +5295,7 @@ function createMainWindow() {
           const sc = await mainWindow.webContents.executeJavaScript('window.CleanMusic.streamCheckSmoke()');
           const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
           const scOk = Boolean(sc) && !sc.error && sc.parity === true && sc.menu === true &&
+            same(sc.spotify, { level: 'risky', reason: 'spotify', safe: false }) &&
             same(sc.lights, ['free', 'free', 'unclear', 'risky', 'free', 'unclear']) &&
             same(sc.reasons, ['ncs', 'ccby', 'local', 'catalog', 'pluginCc', 'pluginUnknown']) &&
             same(sc.counts, { free: 3, unclear: 2, risky: 1 }) && sc.credit === 3 &&

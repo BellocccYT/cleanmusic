@@ -16,7 +16,9 @@
  *             licence, CC licences with NC/ND/SA, anything that cannot be
  *             placed
  * - 'risky'   label catalogue music: Deezer/Apple previews, charts, full
- *             plugin titles of catalogue songs
+ *             plugin titles of catalogue songs; every Spotify title (Spotify
+ *             licenses playback for personal, non-commercial use only –
+ *             CMEntries.isSpotify, ready for the Phase 2 playback)
  * - 'na'      radio and podcasts (not checkable; they do not belong in
  *             playlists anyway)
  *
@@ -46,9 +48,14 @@
     return entries.licenseCategory(entry);
   }
 
+  function isSpotify(entry) {
+    const entries = root.CMEntries;
+    return Boolean(entries && typeof entries.isSpotify === 'function' && entries.isSpotify(entry));
+  }
+
   // The default free rule: the same as streamSafe() in app.js.
   function defaultFree(entry) {
-    return categoryOf(entry) !== 'other';
+    return categoryOf(entry) !== 'other' && !isSpotify(entry);
   }
 
   /** Strong signs in a plugin title that it is a label upload of a catalogue song. */
@@ -67,6 +74,9 @@
     if (!entry || typeof entry !== 'object') return { level: 'unclear', reason: 'unknown', license: 'other', credit: false };
     const kind = text(entry.kind);
     const license = categoryOf(entry);
+
+    // Spotify first: even a freely licensed song is not free through Spotify.
+    if (isSpotify(entry)) return { level: 'risky', reason: 'spotify', license, credit: false };
 
     if (kind === 'radio') return { level: 'na', reason: 'radio', license, credit: false };
     if (kind === 'podcast') return { level: 'na', reason: 'podcast', license, credit: false };

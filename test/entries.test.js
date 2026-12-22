@@ -141,6 +141,20 @@ check('licenseKey: CC BY-NC/-ND/-SA is no free CC BY', () => {
   assert.equal(E.licenseCategory({ license: 'CC BY-NC 4.0', ytLicense: 'cc-by' }), 'other');
 });
 
+check('isSpotify: kind, source or a Spotify URI – nothing else', () => {
+  assert.equal(E.isSpotify({ kind: 'spotify', id: 'a' }), true);
+  assert.equal(E.isSpotify({ kind: 'preview', source: 'Spotify', id: 'a' }), true);
+  assert.equal(E.isSpotify({ kind: 'stream', id: 'spotify:track:4uLU6hMCjMI75M1A2tKUQC' }), true);
+  assert.equal(E.isSpotify({ kind: 'plugin', id: 'p', refId: 'spotify:track:4uLU6hMCjMI75M1A2tKUQC' }), true);
+  assert.equal(E.isSpotify({ kind: 'x', id: 'e', uri: 'spotify:episode:4uLU6hMCjMI75M1A2tKUQC' }), true);
+  assert.equal(E.isSpotify(E.previewEntry({ id: 'd1', title: 'Spotify', artist: 'Spotify', preview: 'https://x' })), false);
+  assert.equal(E.isSpotify({ kind: 'preview', id: 'spotify:album:4uLU6hMCjMI75M1A2tKUQC' }), false);
+  assert.equal(E.isSpotify({ kind: 'preview', id: 'd', link: 'https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC' }), false);
+  assert.equal(E.isSpotify(null), false);
+  // The song's own licence stays what it is (recipe filter); stream-safe is decided elsewhere.
+  assert.equal(E.licenseCategory({ kind: 'spotify', id: 'n', license: 'NCS' }), 'ncs');
+});
+
 check('localEntry and radioEntry', () => {
   const local = plain(E.localEntry({ path: 'C:\\Musik\\a.mp3', title: 'A', artist: 'B', url: 'file:///a.mp3', dir: 'Musik' }));
   assert.equal(local.id, 'local:C:\\Musik\\a.mp3');

@@ -35,7 +35,7 @@ const plain = (value) => JSON.parse(JSON.stringify(value));
 // The same rule as streamSafe() in renderer/app.js.
 function appStreamSafe(entry) {
   if (!entry) return false;
-  return E.licenseCategory(entry) !== 'other';
+  return E.licenseCategory(entry) !== 'other' && !E.isSpotify(entry);
 }
 
 const plugin = { id: 'ytdlp', source: { id: 'youtube', label: 'YouTube' } };
@@ -121,6 +121,28 @@ check('Keine falschen Katalog-Treffer', () => {
   assert.equal(C.catalogSigns({ title: 'My video diary', artist: 'Someone' }), false);
   assert.equal(C.catalogSigns({ title: 'Song', artist: 'Artist - Topic' }), true);
   assert.equal(C.catalogSigns({ title: 'Song (Offizielles Musikvideo)', artist: 'X' }), true);
+});
+
+check('Spotify (Phase 2): immer riskant, auch mit freier Lizenz', () => {
+  const shapes = [
+    { id: 'spotify:track:4uLU6hMCjMI75M1A2tKUQC', kind: 'spotify', title: 'A', artist: 'B' },
+    { id: 'sp1', kind: 'preview', source: 'spotify', title: 'A', artist: 'B' },
+    { id: 'spotify:track:4uLU6hMCjMI75M1A2tKUQC', kind: 'stream', title: 'A', artist: 'B' },
+    { id: 'x', kind: 'plugin', refId: 'spotify:track:4uLU6hMCjMI75M1A2tKUQC', title: 'A', artist: 'B' },
+    { id: 'y', kind: 'spotify', uri: 'spotify:episode:4uLU6hMCjMI75M1A2tKUQC', title: 'Folge', artist: 'Show' },
+    // An NCS release played through Spotify is still no free title.
+    { id: 'z', kind: 'spotify', title: 'Fearless', artist: 'Lost Sky', license: 'NCS' },
+  ];
+  shapes.forEach((entry, i) => {
+    assert.deepEqual(plain(C.classify(entry)), { level: 'risky', reason: 'spotify', license: C.categoryOf(entry), credit: false }, `Form ${i}`);
+    assert.equal(appStreamSafe(entry), false, `Form ${i}`);
+    assert.equal(C.classify(entry, { streamSafe: appStreamSafe }).level, 'risky', `Form ${i}`);
+  });
+  // A Spotify playlist import makes Deezer previews: catalogue, not Spotify.
+  assert.equal(C.classify(deezer).reason, 'catalog');
+  assert.equal(C.classify({ id: 'q', kind: 'plugin', title: 'Spotify Wrapped Song', artist: 'Spotify Fan' }).reason, 'pluginUnknown');
+  assert.equal(C.summary(shapes).risky, shapes.length);
+  assert.equal(C.only(shapes, 'free').length, 0);
 });
 
 check('Radio und Podcasts: nicht prüfbar', () => {

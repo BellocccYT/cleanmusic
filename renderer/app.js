@@ -86,6 +86,7 @@
     openverseEntry,
     licenseKey,
     licenseCategory,
+    isSpotify,
     localEntry,
     radioEntry,
     storable,
@@ -13474,10 +13475,11 @@
 
   // Free licence known: NCS, CC0, CC BY, Public Domain, CC BY confirmed by the
   // source plugin – one rule with the recipe licence filter (licenseCategory);
-  // CC BY-NC/-ND/-SA is no free CC BY.
+  // CC BY-NC/-ND/-SA is no free CC BY. Titles played through Spotify never are
+  // (personal, non-commercial use only – CMEntries.isSpotify).
   function streamSafe(entry) {
     if (!entry) return false;
-    return licenseCategory(entry) !== 'other';
+    return licenseCategory(entry) !== 'other' && !isSpotify(entry);
   }
 
   function updateStreamBadge() {
@@ -35189,6 +35191,10 @@ ${updatePanel()}
         drop();
         const ctx = streamCheckContext();
         out.parity = samples.every((entry) => (window.CMStreamCheck.classify(entry, ctx).level === 'free') === streamSafe(entry));
+        // Phase 2 shape of a Spotify title: risky and never stream-safe, even as NCS.
+        const spotify = { id: 'spotify:track:4uLU6hMCjMI75M1A2tKUQC', kind: 'spotify', source: 'spotify', title: 'Smoke Spotify', artist: 'NCS Artist', license: 'NCS' };
+        const spotifyResult = window.CMStreamCheck.classify(spotify, ctx);
+        out.spotify = { level: spotifyResult.level, reason: spotifyResult.reason, safe: streamSafe(spotify) };
         const original = createPlaylist(name);
         addToPlaylist(original.id, samples.slice(), { quiet: true });
         const before = JSON.stringify(original.items);

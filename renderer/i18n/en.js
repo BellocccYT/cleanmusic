@@ -2115,6 +2115,7 @@
     'scheck.reason.unknown': 'Source cannot be placed for sure.',
     'scheck.reason.catalog': 'Label catalogue music (Deezer/Apple preview) – often detected.',
     'scheck.reason.pluginCatalog': 'Full track of a catalogue song – often detected.',
+    'scheck.reason.spotify': 'Played through Spotify – Spotify licenses playback for personal, non-commercial use only, even for freely licensed songs.',
     'scheck.reason.radio': 'Radio station – cannot be checked.',
     'scheck.reason.podcast': 'Podcast – cannot be checked.',
     'scheck.credit': 'Credit needed',

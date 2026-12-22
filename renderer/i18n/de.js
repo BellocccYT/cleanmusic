@@ -2133,6 +2133,7 @@
     'scheck.reason.unknown': 'Quelle nicht sicher zuzuordnen.',
     'scheck.reason.catalog': 'Katalogmusik von Labels (Vorschau aus Deezer/Apple) – wird oft erkannt.',
     'scheck.reason.pluginCatalog': 'Voller Titel eines Katalogsongs – wird oft erkannt.',
+    'scheck.reason.spotify': 'Über Spotify abgespielt – Spotify lizenziert die Wiedergabe nur für private, nicht-kommerzielle Nutzung, auch bei frei lizenzierten Songs.',
     'scheck.reason.radio': 'Radiosender – lässt sich nicht prüfen.',
     'scheck.reason.podcast': 'Podcast – lässt sich nicht prüfen.',
     'scheck.credit': 'Credit nötig',

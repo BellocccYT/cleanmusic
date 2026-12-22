@@ -145,6 +145,21 @@
     return 'other';
   }
 
+  // Spotify titles (Web Playback SDK, from Phase 2 on): Spotify licenses its
+  // service and content for personal, non-commercial use only, so a title
+  // played through Spotify is never free for a stream – whatever the song's
+  // own licence (an NCS release on Spotify included). Recognised by kind,
+  // source or a spotify:track:/spotify:episode: URI in id, refId or uri.
+  // A Spotify playlist import makes Deezer previews: those are no Spotify titles.
+  const SPOTIFY_URI = /^spotify:(?:track|episode):[A-Za-z0-9]{6,64}$/i;
+  function isSpotify(entry) {
+    if (!entry || typeof entry !== 'object') return false;
+    const kind = String(entry.kind || '').toLowerCase();
+    const source = String(entry.source || '').toLowerCase();
+    if (kind === 'spotify' || source === 'spotify') return true;
+    return [entry.id, entry.refId, entry.uri].some((value) => SPOTIFY_URI.test(String(value || '').trim()));
+  }
+
   // Licence filter category for a recipe. Plugin-confirmed CC counts as CC BY –
   // unless the stored licence itself names a restriction.
   function licenseCategory(entry) {
@@ -230,6 +245,7 @@
     openverseEntry,
     licenseKey,
     licenseRestricted,
+    isSpotify,
     licenseCategory,
     localEntry,
     radioEntry,
