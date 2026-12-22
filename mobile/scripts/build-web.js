@@ -159,6 +159,7 @@ const mustExist = [
   'core/taste.js',
   'core/mixes.js',
   'core/recipes.js',
+  'core/streamcheck.js',
   'core/group.js',
   'core/share.js',
   'core/similar.js',

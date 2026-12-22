@@ -158,6 +158,8 @@
       '<svg class="ic" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.3-4.9L4 8"></path><path d="M4 4v4h4"></path><path d="M4 13a8 8 0 0 0 14.3 4.9L20 16"></path><path d="M20 20v-4h-4"></path></svg>',
     check:
       '<svg class="ic" viewBox="0 0 24 24"><path d="M4 12.5 9.5 18 20 6.5"></path></svg>',
+    shield:
+      '<svg class="ic" viewBox="0 0 24 24"><path d="M12 3 5 6v5.5c0 4.3 2.9 7.9 7 9.5 4.1-1.6 7-5.2 7-9.5V6l-7-3Z"></path><path d="m9 12 2 2 4-4"></path></svg>',
     bell:
       '<svg class="ic" viewBox="0 0 24 24"><path d="M6 16V10a6 6 0 0 1 12 0v6"></path><path d="M4 16h16"></path><path d="M10 19a2 2 0 0 0 4 0"></path></svg>',
     scissors:
@@ -5873,6 +5875,7 @@
           }
           ${moreMenuHtml([
             list.length && exportAvailable() && { attrs: 'data-fav-action="export"', icon: ICONS.download, label: t('export.button') },
+            songs.length && streamCheckAvailable() && { attrs: 'data-fav-action="stream-check"', icon: ICONS.shield, label: t('scheck.menu'), title: t('scheck.menuTitle') },
             { attrs: 'data-fav-action="spotify-import"', icon: ICONS.list, label: t('nav.importPlaylist') },
           ])}
           ${
@@ -6201,6 +6204,7 @@
             smart && { attrs: 'data-pl-action="smart-rules"', icon: ICONS.edit, label: t('playlist.rules') },
             items.length && { attrs: 'data-pl-action="share"', icon: ICONS.copy, label: t('playlist.share'), title: t('playlist.shareTitle') },
             items.length && exportAvailable() && { attrs: 'data-pl-action="export"', icon: ICONS.download, label: t('export.button') },
+            items.length && streamCheckAvailable() && { attrs: 'data-pl-action="stream-check"', icon: ICONS.shield, label: t('scheck.menu'), title: t('scheck.menuTitle') },
             'sep',
             { attrs: 'data-pl-action="rename"', icon: ICONS.edit, label: t('playlist.rename') },
             { attrs: 'data-pl-action="folder"', icon: ICONS.folder, label: t('folder.button') },
@@ -12351,6 +12355,9 @@
    * ---------------------------------------------------------------- */
 
   const WHATS_NEW = {
+    '2.18.0': [
+      'Playlists auf Twitch prüfen: Im ⋯-Menü einer Playlist, bei den Favoriten und in der Warteschlange schätzt „Auf Twitch prüfen“ für jeden Titel, ob er im Stream voraussichtlich hörbar bleibt – grün für freie Lizenzen (NCS, CC0, CC BY, auf Wunsch mit Credit-Hinweis), gelb für Unklares wie lokale Dateien, rot für Katalogmusik von Labels. Mit Filter, „Nur freie Titel als neue Playlist“ (das Original bleibt) und „Riskante entfernen“ mit Rückfrage. Es ist eine Einschätzung über Lizenz und Quelle, keine Garantie: Twitch bietet keine öffentliche Prüfung an.',
+    ],
     '2.17.1': [
       'Songtext-Effekte Pop und Karaoke repariert: Die Wörter waren in der Songtext-Liste durchsichtig oder flogen bei jeder Zeile neu herein, weil eine Regel eines Motion-Stils auch dort galt. Pop ist wieder gut lesbar und hebt die aktuelle Zeile mit einem Farbband hervor, Karaoke füllt jetzt Wort für Wort im Takt des Gesangs statt die ganze Zeile gleichmäßig.',
       'Songtexte im Radio: Meldet ein Sender den laufenden Titel, zeigt CleanMusic den passenden Songtext – ohne Zeitmarken, weil ein Livestream keine Songposition kennt. bigFM und andere Sender, deren Server eine ungewöhnliche Antwort schicken, melden „Jetzt läuft“ jetzt ebenfalls.',
@@ -12766,6 +12773,9 @@
   // part of the app (2.0.0). Older entries fall back to German – they describe
   // versions that only ever existed in German.
   const WHATS_NEW_EN = {
+    '2.18.0': [
+      'Check playlists for Twitch: in the ⋯ menu of a playlist, your favorites and the queue, “Check for Twitch” estimates for every track whether it is likely to stay audible in a stream – green for free licences (NCS, CC0, CC BY, with a credit hint where needed), yellow for unclear ones such as local files, red for label catalogue music. With filters, “Only free tracks as a new playlist” (the original stays) and “Remove risky” after asking. It is an estimate from licence and source, not a guarantee: Twitch offers no public check.',
+    ],
     '2.17.1': [
       'Pop and Karaoke lyric effects fixed: in the lyric list the words were see-through or flew in again on every line, because a rule of one motion style applied there too. Pop is easy to read again and marks the current line with a colour band, and Karaoke now fills word by word with the singing instead of the whole line evenly.',
       'Lyrics on the radio: when a station announces the current song, CleanMusic shows its lyrics – without timing, since a live stream has no song position. bigFM and other stations whose servers send an unusual reply now show “Now playing” as well.',
@@ -13519,6 +13529,214 @@
       return wanted.some((word) => words.has(word));
     });
     return bestRequestHit(fitting, query);
+  }
+
+  /* --- "Auf Twitch prüfen" (stream check) ------------------------------ *
+   * Licence and source of every title in a list → free / unclear / risky.
+   * An estimate, never a guarantee: Twitch has no public API that says what
+   * gets muted (VODs and clips go through audio recognition, live streams can
+   * get DMCA notices). The rules live in renderer/core/streamcheck.js
+   * (window.CMStreamCheck); its free rule is streamSafe() above. */
+
+  function streamCheckAvailable() {
+    return Boolean(window.CMStreamCheck);
+  }
+
+  // Plugin titles that were matched as the full version of a catalogue
+  // preview (cleanmusic.matches.v1) are label music too.
+  function streamCheckContext() {
+    const matched = new Set(Object.values(state.matches || {}).map((value) => String(value)));
+    return {
+      streamSafe,
+      catalog: (entry) => Boolean(entry && entry.refId) && matched.has(String(entry.refId)),
+    };
+  }
+
+  function streamCheckRowHtml(row) {
+    const { entry, result, index } = row;
+    const level = t(`scheck.level.${result.level}`);
+    const meta = [entry.artist, entry.sourceLabel].filter(Boolean).join(' · ');
+    return `
+      <div class="scheck-row" data-scheck-row="${index}" data-level="${result.level}" data-reason="${esc(result.reason)}">
+        <span class="scheck-light" data-level="${result.level}" role="img" aria-label="${esc(level)}" title="${esc(level)}"></span>
+        <span class="extend-art">${entry.artwork ? `<img src="${esc(entry.artwork)}" alt="" loading="lazy" />` : ICONS.note}</span>
+        <span class="extend-meta scheck-meta">
+          <strong>${esc(entry.title || '')}</strong>
+          <small>${esc(meta)}</small>
+          <small class="scheck-reason">${esc(t(`scheck.reason.${result.reason}`))}</small>
+        </span>
+        ${result.credit ? `<span class="extend-tag scheck-credit">${esc(t('scheck.credit'))}</span>` : ''}
+        <span class="scheck-tag" data-level="${result.level}">${esc(level)}</span>
+      </div>`;
+  }
+
+  /**
+   * source: { entries, name, playlistId? } – a playlist, the favourites or the
+   * queue. Copying keeps the original; removing works only for a normal
+   * (non-smart) playlist and asks first.
+   */
+  async function openStreamCheck(source) {
+    const SC = window.CMStreamCheck;
+    if (!SC) return null;
+    const entries = (Array.isArray(source && source.entries) ? source.entries : []).filter(Boolean);
+    if (!entries.length) {
+      toast(t('scheck.empty'));
+      return null;
+    }
+    const ctx = streamCheckContext();
+    const rows = SC.check(entries, ctx);
+    const counts = SC.summary(entries, ctx);
+    const playlist = source.playlistId ? playlistById(source.playlistId) : null;
+    const canRemove = Boolean(playlist && !playlist.smart && counts.risky);
+    const chips = [
+      ['all', counts.total],
+      ['free', counts.free],
+      ['unclear', counts.unclear],
+      ['risky', counts.risky],
+    ];
+    if (counts.na) chips.push(['na', counts.na]);
+    const count = (level) =>
+      `<span class="scheck-count" data-level="${level}" data-scheck-count="${level}" data-count="${counts[level]}">${esc(
+        t(`scheck.count.${level}`, { count: counts[level] })
+      )}</span>`;
+
+    const html = `
+      <div class="scheck" data-scheck>
+        <p class="scheck-disclaimer">${esc(t('scheck.disclaimer'))}</p>
+        <div class="scheck-summary">
+          ${count('free')}<span class="similar-dot">·</span>${count('unclear')}<span class="similar-dot">·</span>${count('risky')}${
+            counts.na ? `<span class="similar-dot">·</span>${count('na')}` : ''
+          }
+        </div>
+        <div class="scheck-chips" role="group" aria-label="${esc(t('scheck.filterAria'))}">${chips
+          .map(
+            ([id, value]) =>
+              `<button type="button" class="scheck-chip${id === 'all' ? ' active' : ''}" data-scheck-filter="${id}" data-level="${id}" aria-pressed="${
+                id === 'all'
+              }"${value || id === 'all' ? '' : ' disabled'}>${esc(t(`scheck.filter.${id}`))}<span class="scheck-chip-count">${value}</span></button>`
+          )
+          .join('')}</div>
+        <div class="extend-list scheck-list">${rows.map(streamCheckRowHtml).join('')}</div>
+        <p class="scheck-empty" data-scheck-empty hidden>${esc(t('scheck.filterEmpty'))}</p>
+        ${counts.credit ? `<p class="extend-note">${esc(t('scheck.creditNote', { count: counts.credit }))}</p>` : ''}
+        <p class="extend-note scheck-safe">${esc(t('scheck.streamSafeHint'))}
+          <button type="button" class="link-btn" data-scheck-action="stream-safe">${esc(
+            streamSafeOn() ? t('scheck.streamSafeOn') : t('scheck.streamSafeTurnOn')
+          )}</button></p>
+        ${
+          canRemove
+            ? `<div class="scheck-actions"><button type="button" class="btn ghost small danger" data-scheck-action="remove">${
+                ICONS.trash
+              } ${esc(t('scheck.removeRisky', { count: counts.risky }))}</button></div>`
+            : ''
+        }
+      </div>`;
+
+    let action = 'copy';
+    const promise = openDialog({
+      title: t('scheck.title', { name: source.name || '' }),
+      html,
+      input: false,
+      confirm: counts.free ? t('scheck.copy', { count: counts.free }) : t('scheck.copyNone'),
+      className: 'extend-dialog scheck-dialog',
+    });
+
+    const root = $('#dialog');
+    const ok = $('#dialog-ok');
+    const cancel = $('#dialog-cancel');
+    ok.disabled = counts.free === 0;
+    cancel.textContent = t('scheck.close');
+
+    const applyFilter = (level) => {
+      let shown = 0;
+      root.querySelectorAll('[data-scheck-row]').forEach((row) => {
+        const visible = level === 'all' || row.dataset.level === level;
+        row.hidden = !visible;
+        if (visible) shown += 1;
+      });
+      root.querySelectorAll('[data-scheck-filter]').forEach((chip) => {
+        const on = chip.dataset.scheckFilter === level;
+        chip.classList.toggle('active', on);
+        chip.setAttribute('aria-pressed', String(on));
+      });
+      const empty = root.querySelector('[data-scheck-empty]');
+      if (empty) empty.hidden = shown > 0;
+    };
+    root.querySelectorAll('[data-scheck-filter]').forEach((chip) =>
+      chip.addEventListener('click', () => applyFilter(chip.dataset.scheckFilter))
+    );
+    const safeButton = root.querySelector('[data-scheck-action="stream-safe"]');
+    if (safeButton) {
+      safeButton.addEventListener('click', () => {
+        setStreamSafe(!streamSafeOn());
+        safeButton.textContent = streamSafeOn() ? t('scheck.streamSafeOn') : t('scheck.streamSafeTurnOn');
+      });
+    }
+    const removeButton = root.querySelector('[data-scheck-action="remove"]');
+    if (removeButton) {
+      removeButton.addEventListener('click', () => {
+        action = 'remove';
+        $('#dialog-form').requestSubmit();
+      });
+    }
+
+    const accepted = await promise;
+    cancel.textContent = t('common.cancel');
+    if (!accepted) return null;
+    if (action === 'remove') return removeRiskyFromPlaylist(source.playlistId);
+    return copyFreeTracks(entries, source.name || t('nav.favorites'));
+  }
+
+  // "Nur freie Titel als neue Playlist": a new playlist; the original stays.
+  function copyFreeTracks(entries, name) {
+    const SC = window.CMStreamCheck;
+    const free = SC.only(entries, 'free', streamCheckContext());
+    if (!free.length) {
+      toast(t('scheck.noneFree'));
+      return null;
+    }
+    const base = t('scheck.copyName', { name });
+    const copy = createPlaylist(uniquePlaylistName(base, base));
+    addToPlaylist(copy.id, free.slice(), { quiet: true });
+    toast(t('scheck.copied', { count: copy.items.length, name: copy.name }));
+    openPlaylist(copy.id);
+    return copy;
+  }
+
+  async function removeRiskyFromPlaylist(id) {
+    const SC = window.CMStreamCheck;
+    const playlist = playlistById(id);
+    if (!SC || !playlist || playlist.smart) return null;
+    const indexes = SC.riskyIndexes(playlist.items, streamCheckContext());
+    if (!indexes.length) return null;
+    const ok = await askConfirm({
+      title: t('scheck.removeTitle'),
+      text: t('scheck.removeText', { count: indexes.length, name: playlist.name }),
+      confirm: t('scheck.removeConfirm', { count: indexes.length }),
+      danger: true,
+    });
+    if (!ok) return null;
+    const before = playlist.items.slice();
+    indexes.forEach((index) => playlist.items.splice(index, 1));
+    playlist.updatedAt = Date.now();
+    onCollectionChanged({ playlists: true });
+    toast(t('scheck.removed', { count: indexes.length, name: playlist.name }), {
+      action: t('common.undo'),
+      onAction: () => {
+        const again = playlistById(id);
+        if (!again) return;
+        again.items = before;
+        again.updatedAt = Date.now();
+        onCollectionChanged({ playlists: true });
+      },
+    });
+    return playlist;
+  }
+
+  // The queue from the running title on: what a stream would play next.
+  function queueStreamCheckEntries() {
+    const start = Math.max(0, state.queue.index);
+    return state.queue.items.slice(start);
   }
 
   /* --- Lyrics (LRCLIB) ------------------------------------------------- */
@@ -23412,6 +23630,14 @@
                <span class="menu-text">${t('queue.share')}</span>
              </button>`
           : ''
+      }
+      ${
+        streamCheckAvailable() && queueStreamCheckEntries().length
+          ? `<div class="menu-sep"></div>
+             <button class="service-menu-item" data-q-stream-check title="${esc(t('scheck.menuTitle'))}">
+               <span class="menu-text">${t('scheck.menu')}</span>
+             </button>`
+          : ''
       }`;
     positionMenu(menu, anchor);
   }
@@ -30582,6 +30808,12 @@ ${updatePanel()}
         return;
       }
 
+      if (event.target.closest('[data-q-stream-check]')) {
+        hideMenus();
+        openStreamCheck({ entries: queueStreamCheckEntries(), name: t('scheck.queueName') });
+        return;
+      }
+
       const playlistFolder = event.target.closest('[data-pl-folder]');
       if (playlistFolder) {
         hideMenus();
@@ -30907,6 +31139,9 @@ ${updatePanel()}
         case 'export':
           openExportMenu(action, songFavorites(), t('nav.favorites'));
           return;
+        case 'stream-check':
+          openStreamCheck({ entries: songFavorites(), name: t('nav.favorites') });
+          return;
         case 'radio-favs':
           showView('radio');
           requestAnimationFrame(() => {
@@ -31031,6 +31266,11 @@ ${updatePanel()}
         case 'export': {
           const source = playlistById(state.currentPlaylist);
           if (source) openExportMenu(action, source.items, source.name);
+          return;
+        }
+        case 'stream-check': {
+          const source = playlistById(state.currentPlaylist);
+          if (source) openStreamCheck({ entries: source.items.slice(), name: source.name, playlistId: source.id });
           return;
         }
         case 'smart-refresh':
@@ -34912,6 +35152,125 @@ ${updatePanel()}
         showView('home');
       } catch (error) {
         out.error = String((error && error.message) || error);
+      }
+      return out;
+    },
+    // Smoke test: "Auf Twitch prüfen" (core/streamcheck.js) with sample
+    // entries – traffic lights, counters, filter chips, the copy playlist,
+    // the untouched original, "Riskante entfernen" and the menu entries.
+    streamCheckSmoke: async () => {
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const waitFor = async (test, tries = 60) => {
+        for (let i = 0; i < tries; i += 1) {
+          const value = test();
+          if (value) return value;
+          await wait(50);
+        }
+        return null;
+      };
+      const name = 'Smoke Twitch';
+      const drop = () => {
+        state.collection.playlists = state.collection.playlists.filter((item) => !item.name.startsWith(name));
+        onCollectionChanged({ playlists: true });
+      };
+      const plugin = { id: 'smoke-scheck', source: { id: 'youtube', label: 'YouTube' } };
+      const samples = [
+        ncsEntry({ id: 'scheck-ncs', title: 'Smoke NCS', artist: 'NCS Artist', preview: 'https://cdnt-preview.dzcdn.net/smoke-ncs.mp3' }),
+        classicEntry({ id: 'scheck-km', title: 'Smoke Classic', artist: 'Kevin MacLeod', url: 'https://incompetech.com/smoke.mp3', category: 'smoke' }),
+        localEntry({ path: 'C:\\Smoke\\Twitch\\Eigener Song.mp3', dir: 'C:\\Smoke\\Twitch', title: 'Eigener Song', artist: 'Ich', url: '' }),
+        previewEntry({ id: 'deezer:9300001', source: 'deezer', title: 'Smoke Hit', artist: 'Label Star', preview: 'https://cdnt-preview.dzcdn.net/smoke-hit.mp3' }),
+        pluginEntry(plugin, { id: 'cc1', title: 'Smoke CC Upload', artist: 'Free Uploader', license: 'cc-by' }),
+        pluginEntry(plugin, { id: 'plain1', title: 'Smoke Upload', artist: 'Somebody' }),
+      ];
+      const out = {};
+      const savedSafe = state.settings.streamSafe;
+      try {
+        drop();
+        const ctx = streamCheckContext();
+        out.parity = samples.every((entry) => (window.CMStreamCheck.classify(entry, ctx).level === 'free') === streamSafe(entry));
+        const original = createPlaylist(name);
+        addToPlaylist(original.id, samples.slice(), { quiet: true });
+        const before = JSON.stringify(original.items);
+        openPlaylist(original.id);
+        await wait(30);
+        out.menu = Boolean(document.querySelector('#view-playlist [data-pl-action="stream-check"]'));
+        document.querySelector('#view-playlist [data-pl-action="stream-check"]')?.click();
+        await waitFor(() => document.querySelector('#dialog-text [data-scheck]'));
+        const root = $('#dialog');
+        const visible = () =>
+          Array.from(root.querySelectorAll('[data-scheck-row]')).filter((row) => !row.hidden).length;
+        out.lights = Array.from(root.querySelectorAll('[data-scheck-row] .scheck-light')).map((light) => light.dataset.level);
+        out.reasons = Array.from(root.querySelectorAll('[data-scheck-row]')).map((row) => row.dataset.reason);
+        out.counts = {};
+        root.querySelectorAll('[data-scheck-count]').forEach((el) => {
+          out.counts[el.dataset.scheckCount] = Number(el.dataset.count);
+        });
+        out.credit = root.querySelectorAll('[data-scheck-row] .scheck-credit').length;
+        out.disclaimer = Boolean(root.querySelector('.scheck-disclaimer')?.textContent.trim());
+        out.safeHint = Boolean(root.querySelector('[data-scheck-action="stream-safe"]'));
+        out.removeButton = Boolean(root.querySelector('[data-scheck-action="remove"]'));
+        out.filter = {};
+        ['risky', 'unclear', 'free', 'all'].forEach((level) => {
+          root.querySelector(`[data-scheck-filter="${level}"]`)?.click();
+          out.filter[level] = visible();
+        });
+        out.okLabel = $('#dialog-ok').textContent;
+        $('#dialog-ok').click();
+        await waitFor(() => $('#dialog').hidden);
+        const copyName = t('scheck.copyName', { name });
+        const copy = state.collection.playlists.find((item) => item.name === copyName);
+        out.copyTitles = copy ? copy.items.map((entry) => entry.title) : [];
+        out.copyOpened = Boolean(copy) && state.currentPlaylist === copy.id;
+        const same = playlistById(original.id);
+        out.originalUnchanged = Boolean(same) && JSON.stringify(same.items) === before;
+
+        // "Riskante entfernen": asks first, then only the risky one goes.
+        openPlaylist(original.id);
+        await wait(30);
+        document.querySelector('#view-playlist [data-pl-action="stream-check"]')?.click();
+        await waitFor(() => document.querySelector('#dialog-text [data-scheck-action="remove"]'));
+        document.querySelector('#dialog-text [data-scheck-action="remove"]')?.click();
+        out.asked = Boolean(await waitFor(() => !$('#dialog').hidden && !document.querySelector('#dialog-text [data-scheck]')));
+        $('#dialog-ok').click();
+        await waitFor(() => $('#dialog').hidden);
+        const after = playlistById(original.id);
+        out.afterRemove = after ? after.items.map((entry) => entry.title) : [];
+
+        // Smart playlists: no "Riskante entfernen" (the rules win).
+        const smart = createPlaylist(`${name} Smart`, '', { sources: ['favorites'], refresh: 'manual' });
+        smart.items = samples.map((entry) => storable(Object.assign({}, entry)));
+        openPlaylist(smart.id);
+        await wait(30);
+        document.querySelector('#view-playlist [data-pl-action="stream-check"]')?.click();
+        await waitFor(() => document.querySelector('#dialog-text [data-scheck]'));
+        out.smartRemove = Boolean(document.querySelector('#dialog-text [data-scheck-action="remove"]'));
+        $('#dialog-cancel').click();
+        await waitFor(() => $('#dialog').hidden);
+        out.cancelText = $('#dialog-cancel').textContent === t('common.cancel');
+
+        // Favourites and queue menus carry the entry too.
+        const savedFavs = state.collection.favorites;
+        state.collection.favorites = [storable(Object.assign({}, samples[0]))];
+        showView('favorites');
+        renderFavorites();
+        out.favMenu = Boolean(document.querySelector('#view-favorites [data-fav-action="stream-check"]'));
+        state.collection.favorites = savedFavs;
+        renderFavorites();
+        const savedQueue = { items: state.queue.items, index: state.queue.index };
+        state.queue.items = samples.slice();
+        state.queue.index = 0;
+        openQueueMenu($('#btn-queue'));
+        out.queueMenu = Boolean(document.querySelector('#ctx-menu [data-q-stream-check]'));
+        hideMenus();
+        state.queue.items = savedQueue.items;
+        state.queue.index = savedQueue.index;
+      } catch (error) {
+        out.error = String((error && error.message) || error);
+      } finally {
+        if (!$('#dialog').hidden) $('#dialog-cancel').click();
+        state.settings.streamSafe = savedSafe;
+        drop();
+        showView('home');
       }
       return out;
     },

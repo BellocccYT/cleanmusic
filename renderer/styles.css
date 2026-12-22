@@ -8305,6 +8305,157 @@ html.cover-vinyl .np-art::after {
   font-size: 10.5px;
 }
 
+/* "Auf Twitch prüfen": traffic light per title (core/streamcheck.js) */
+.dialog.scheck-dialog {
+  width: min(620px, calc(100vw - 32px));
+}
+.scheck {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.scheck-disclaimer {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text);
+  background: rgba(var(--warn-rgb), 0.1);
+  box-shadow: inset 0 0 0 1px rgba(var(--warn-rgb), 0.22);
+}
+.scheck-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.scheck-count[data-level='free'] {
+  color: var(--ok-text);
+}
+.scheck-count[data-level='unclear'] {
+  color: var(--warn-text);
+}
+.scheck-count[data-level='risky'] {
+  color: var(--danger-text);
+}
+.scheck-count[data-level='na'] {
+  color: var(--muted);
+}
+.scheck-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.scheck-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--control-h-sm);
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-xs);
+  font-weight: var(--fw-medium);
+  color: var(--muted);
+  background: rgba(var(--tint), 0.04);
+  box-shadow: var(--hairline);
+}
+.scheck-chip:hover:not(:disabled) {
+  color: var(--text);
+  background: rgba(var(--tint), 0.08);
+}
+.scheck-chip:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.scheck-chip.active {
+  color: var(--text);
+  background: rgba(var(--accent-rgb), 0.16);
+  box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.4);
+}
+.scheck-chip-count {
+  font-variant-numeric: tabular-nums;
+  color: var(--subtle);
+}
+.scheck-list {
+  max-height: min(46vh, 420px);
+}
+.scheck-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 7px;
+  border-radius: 9px;
+}
+.scheck-row:hover {
+  background: var(--panel-3);
+}
+.scheck-row[hidden] {
+  display: none;
+}
+.scheck-light {
+  width: 12px;
+  height: 12px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.scheck-light[data-level='free'] {
+  background: var(--ok);
+  box-shadow: 0 0 0 3px rgba(var(--ok-rgb), 0.18);
+}
+.scheck-light[data-level='unclear'] {
+  background: var(--warn);
+  box-shadow: 0 0 0 3px rgba(var(--warn-rgb), 0.18);
+}
+.scheck-light[data-level='risky'] {
+  background: var(--danger);
+  box-shadow: 0 0 0 3px rgba(var(--danger-rgb), 0.18);
+}
+.scheck-meta .scheck-reason {
+  color: var(--subtle);
+  white-space: normal;
+}
+.scheck-tag {
+  flex: 0 0 auto;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 650;
+  color: var(--muted);
+  background: var(--panel-3);
+}
+.scheck-tag[data-level='free'] {
+  color: var(--ok-text);
+  background: rgba(var(--ok-rgb), 0.14);
+}
+.scheck-tag[data-level='unclear'] {
+  color: var(--warn-text);
+  background: rgba(var(--warn-rgb), 0.14);
+}
+.scheck-tag[data-level='risky'] {
+  color: var(--danger-text);
+  background: rgba(var(--danger-rgb), 0.14);
+}
+.scheck-empty {
+  margin: 4px 0;
+  color: var(--subtle);
+  font-size: 12px;
+}
+.scheck-safe .link-btn {
+  font-size: inherit;
+}
+.scheck-actions {
+  display: flex;
+  justify-content: flex-start;
+}
+.scheck-actions .btn .ic {
+  width: 14px;
+  height: 14px;
+}
+
 /* Playlist import: similar titles (original → suggestion, can be unticked) */
 .similar-review {
   display: flex;

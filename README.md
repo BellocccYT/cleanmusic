@@ -598,6 +598,20 @@ Songwünsche aus dem Chat kommen nur noch aus freier Musik (Creative Commons üb
 Quellen-Plugin, Openverse). Erkennt nur bekannte Lizenzen – im Zweifel gilt ein Titel
 als nicht sicher.
 
+### Auf Twitch prüfen (ab 2.18)
+
+Im ⋯-Menü einer Playlist, bei den **Favoriten** und im Menü der **Warteschlange**:
+**„Auf Twitch prüfen“** zeigt für jeden Titel eine Ampel samt Grund – **frei** (NCS, CC0,
+Public Domain, CC BY, vom Quellen-Plugin bestätigtes CC; bei CC BY und NCS mit
+„Credit nötig“), **unklar** (lokale Dateien, volle Titel ohne Lizenzangabe) oder
+**riskant** (Katalogmusik von Labels: Deezer-/Apple-Vorschauen, Charts, volle Titel zu
+Katalogsongs). Mit Filter-Chips, **„Nur freie Titel als neue Playlist“** (das Original
+bleibt unverändert) und bei normalen Playlists **„Riskante entfernen“** mit Rückfrage und
+Rückgängig. Es ist eine **Einschätzung** über Lizenz und Quelle, keine Garantie: Twitch
+bietet keine öffentliche Prüfung an – VODs und Clips werden per Audio-Erkennung
+stummgeschaltet, live können Rechteinhaber DMCA-Meldungen schicken. Kein Fremddienst, kein
+Konto, nichts verlässt den PC.
+
 ### Downloads-Liste
 
 In der Seitenleiste **Downloads**: alles aus deinem Cutting-Ordner (auch YouTube-CC, Schnitte und Abo-Downloads) – abspielen, ins Schnittprogramm ziehen, Credit kopieren, im Ordner zeigen. Die **Suchleiste** findet Downloads nach Wörtern in Titel, Künstler, Ordner, Lizenz und Credit; **„Ordner ändern …“** wählt deinen Wunschordner.

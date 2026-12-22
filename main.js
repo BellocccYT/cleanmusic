@@ -5286,6 +5286,30 @@ function createMainWindow() {
           console.error('SMOKE_LOCAL_PLAYLIST_FAIL:', cleanText(error && error.message, 200));
         }
 
+        // "Auf Twitch prüfen" (core/streamcheck.js): traffic lights and reasons
+        // for NCS, CC BY, local, Deezer preview and plugin titles with and
+        // without a licence; counters, filter chips, the copy playlist with only
+        // free titles, the untouched original, "Riskante entfernen" after asking,
+        // none of that for smart playlists, and the favourites/queue menus.
+        try {
+          const sc = await mainWindow.webContents.executeJavaScript('window.CleanMusic.streamCheckSmoke()');
+          const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+          const scOk = Boolean(sc) && !sc.error && sc.parity === true && sc.menu === true &&
+            same(sc.lights, ['free', 'free', 'unclear', 'risky', 'free', 'unclear']) &&
+            same(sc.reasons, ['ncs', 'ccby', 'local', 'catalog', 'pluginCc', 'pluginUnknown']) &&
+            same(sc.counts, { free: 3, unclear: 2, risky: 1 }) && sc.credit === 3 &&
+            sc.disclaimer === true && sc.safeHint === true && sc.removeButton === true &&
+            same(sc.filter, { risky: 1, unclear: 2, free: 3, all: 6 }) &&
+            same(sc.copyTitles, ['Smoke NCS', 'Smoke Classic', 'Smoke CC Upload']) && sc.copyOpened === true &&
+            sc.originalUnchanged === true && sc.asked === true &&
+            same(sc.afterRemove, ['Smoke NCS', 'Smoke Classic', 'Eigener Song', 'Smoke CC Upload', 'Smoke Upload']) &&
+            sc.smartRemove === false && sc.cancelText === true && sc.favMenu === true && sc.queueMenu === true;
+          if (!scOk) console.error('SMOKE_STREAM_CHECK_FAIL:', JSON.stringify(sc));
+          else console.log('SMOKE_STREAM_CHECK:', JSON.stringify(sc));
+        } catch (error) {
+          console.error('SMOKE_STREAM_CHECK_FAIL:', cleanText(error && error.message, 200));
+        }
+
         // Albums & soundtracks in the search (core/albums.js): cards, order
         // (albums first for "OST"), track list view, play/queue/save and
         // "Titelliste suchen" for a 3-hour plugin hit. The real catalogues are
