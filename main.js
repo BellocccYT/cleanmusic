@@ -20,6 +20,7 @@ const {
   screen,
   globalShortcut,
   safeStorage,
+  components,
 } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -306,11 +307,36 @@ function findWidevine() {
   return found[0] || null;
 }
 
-const widevine = findWidevine();
+// CastLabs Electron for Content Security (ECS) brings its own Widevine CDM
+// through the component updater; production VMP signing happens in the build
+// (EVS). In the smoke test the old Chrome/Edge CDM fallback stays so the
+// throwaway profile does not have to download a CDM on every run.
+const ecsComponents = components && typeof components.whenReady === 'function' ? components : null;
+const useEcsWidevine = Boolean(ecsComponents) && !isSmoke;
+let ecsWidevineError = '';
+const widevine = useEcsWidevine ? null : findWidevine();
 
 if (widevine) {
   app.commandLine.appendSwitch('widevine-cdm-path', widevine.dir);
   app.commandLine.appendSwitch('widevine-cdm-version', widevine.version);
+}
+
+function ecsWidevineStatus() {
+  if (!ecsComponents) return null;
+  try {
+    const record = ecsComponents.status();
+    const id = ecsComponents.WIDEVINE_CDM_ID || 'widevine-cdm';
+    const entry = record && record[id] ? record[id] : null;
+    if (!entry || !entry.version) return null;
+    return { version: String(entry.version), path: entry.path ? String(entry.path) : '' };
+  } catch {
+    return null;
+  }
+}
+
+function currentWidevine() {
+  if (useEcsWidevine) return ecsWidevineStatus();
+  return widevine ? { version: widevine.version, path: widevine.dir } : null;
 }
 
 // Keep audio alive when the window is minimised or hidden behind others.
@@ -6080,17 +6106,20 @@ ipcMain.handle('open-external', async (_event, url) => {
   return true;
 });
 
-ipcMain.handle('get-info', () => ({
-  version: app.getVersion(),
-  smoke: isSmoke,
-  electron: process.versions.electron,
-  chrome: process.versions.chrome,
-  node: process.versions.node,
-  platform: process.platform,
-  windows: os.release(),
-  installType: isInstalledCopy() ? 'installiert' : 'portable',
-  widevine: widevine ? { version: widevine.version, path: widevine.dir } : null,
-}));
+ipcMain.handle('get-info', () => {
+  const activeWidevine = currentWidevine();
+  return {
+    version: app.getVersion(),
+    smoke: isSmoke,
+    electron: process.versions.electron,
+    chrome: process.versions.chrome,
+    node: process.versions.node,
+    platform: process.platform,
+    windows: os.release(),
+    installType: isInstalledCopy() ? 'installiert' : 'portable',
+    widevine: activeWidevine ? { version: activeWidevine.version, path: activeWidevine.path } : null,
+  };
+});
 
 ipcMain.handle('clear-service-data', async (_event, id) => {
   if (typeof id !== 'string' || !/^[a-z0-9-]+$/i.test(id)) return false;
@@ -13663,10 +13692,15 @@ const spotify = createSpotify({
   isSmoke,
   getMainWindow: () => mainWindow,
   getSpotifyWindow: () => spotifyWindow,
-  getInfo: () => ({
-    version: app.getVersion(),
-    widevine: widevine ? { found: true, version: widevine.version } : { found: false, version: '' },
-  }),
+  getInfo: () => {
+    const activeWidevine = currentWidevine();
+    return {
+      version: app.getVersion(),
+      widevine: activeWidevine
+        ? { found: true, version: activeWidevine.version }
+        : { found: false, version: '' },
+    };
+  },
 });
 spotify.register();
 
@@ -14681,6 +14715,16 @@ ipcMain.handle('start-menu', (event, action) => {
 
 app.whenReady().then(async () => {
   if (!hasInstanceLock) return;
+  // ECS: install/refresh the Widevine CDM before any window opens. A failed
+  // or slow install must not block the rest of the app forever.
+  let ecsReady = null;
+  if (useEcsWidevine) {
+    ecsReady = Promise.resolve()
+      .then(() => ecsComponents.whenReady())
+      .catch((error) => {
+        ecsWidevineError = cleanText((error && error.message) || String(error), 160);
+      });
+  }
   // Dialogs that appear before the renderer is ready (file pickers, tray,
   // update notification) use the language mirrored into the config.
   mainI18n.setLanguage(readConfig().language);
@@ -14711,6 +14755,9 @@ app.whenReady().then(async () => {
   }
   if (readConfig().globalShortcuts) configureGlobalShortcuts(true);
   await registeredRemoteAutostart();
+  if (ecsReady) {
+    await Promise.race([ecsReady, new Promise((resolve) => setTimeout(resolve, 20000))]);
+  }
   createMainWindow();
   createTray();
   wireCreatorDownloads();

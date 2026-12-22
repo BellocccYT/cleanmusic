@@ -441,8 +441,14 @@
     }
     if (name === 'favorites') renderFavorites();
     if (name === 'queue') paintQueue();
-    if (name === 'party') partMode(true);
-    else partMode(false);
+    if (name === 'party') {
+      partMode(true);
+      if (window.CMVisualizer && typeof window.CMVisualizer.refresh === 'function') {
+        window.CMVisualizer.refresh();
+      }
+    } else {
+      partMode(false);
+    }
     focusFirst();
   }
 

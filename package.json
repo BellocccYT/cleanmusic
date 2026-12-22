@@ -22,6 +22,8 @@
     "smoke:update": "electron . --smoke --smoke-update",
     "smoke:mobile": "node mobile/scripts/build-web.js && electron mobile/scripts/smoke.js",
     "build:win": "electron-builder --win",
+    "sign:vmp": "python -m castlabs_evs.vmp sign-pkg release\\win-unpacked",
+    "verify:vmp": "python -m castlabs_evs.vmp verify-pkg release\\win-unpacked",
     "build:store": "electron-builder --win appx --publish never",
     "pack:itch": "electron-builder --win zip --publish never",
     "build:linux": "electron-builder --linux AppImage",
@@ -37,6 +39,7 @@
     "appId": "de.cleanmusic.launcher",
     "productName": "CleanMusic",
     "copyright": "Copyright © 2026 CleanMusic",
+    "electronDist": "node_modules/electron/dist",
     "directories": {
       "output": "release",
       "buildResources": "build"
@@ -78,7 +81,10 @@
           ]
         }
       ],
-      "icon": "build/icon.ico"
+      "icon": "build/icon.ico",
+      "signtoolOptions": {
+        "sign": "./build/evsSign.js"
+      }
     },
     "portable": {
       "requestExecutionLevel": "user",
@@ -144,7 +150,7 @@
     "qrcode": "^1.5.4"
   },
   "devDependencies": {
-    "electron": "^33.0.0",
+    "electron": "github:castlabs/electron-releases#v45.5.0+wvcus",
     "electron-builder": "^26.18.0"
   }
 }

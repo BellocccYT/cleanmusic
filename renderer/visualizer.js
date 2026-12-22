@@ -1233,6 +1233,21 @@ window.CMVisualizer = (function () {
     loop();
   }
 
+  // Fit visible canvases right away (e.g. when a view becomes visible and the
+  // next animation frame is delayed or the window is hidden).
+  function refresh() {
+    if (!enabled) return;
+    targets.forEach((target, canvas) => {
+      try {
+        if (!canvas.isConnected || canvas.offsetParent === null || canvas.clientWidth <= 0) return;
+        fit(canvas);
+      } catch {
+        /* skip this canvas */
+      }
+    });
+    wake();
+  }
+
   // 2.15: CleanMusic is not the active window and the user wants no drawing
   // then. The audio analysis (silence guard, plugins, lyrics) keeps working.
   function setSuspended(on) {
@@ -1273,6 +1288,7 @@ window.CMVisualizer = (function () {
     setSuspended,
     suspended: () => suspended,
     wake,
+    refresh,
     setWatching,
     onRestricted: (listener) => {
       if (typeof listener === 'function') restrictedListeners.add(listener);

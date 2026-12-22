@@ -4,10 +4,9 @@ Diese Anleitung ist für den Test auf deinem Windows-PC gedacht. CleanMusic test
 dort das **offizielle Spotify Web Playback SDK**. Dafür brauchst du:
 
 - einen **Spotify-Premium-Account**,
-- **Google Chrome oder Microsoft Edge** (auf dem PC installiert – von dort nimmt
-  CleanMusic das Widevine-CDM für den Ton),
 - die portable CleanMusic-EXE, die du per Chat bekommst,
-- Internet.
+- Internet (CleanMusic lädt beim ersten Start das Widevine-CDM über den
+  ECS-Component-Updater; Chrome oder Edge sind nicht mehr nötig).
 
 Du legst dafür eine eigene kleine Spotify-Entwickler-App an. Dein Konto ist der
 Besitzer der App und braucht deshalb Premium. Die App bleibt privat; es wird
@@ -54,8 +53,9 @@ nichts veröffentlicht oder hochgeladen.
 ## 3. Im Spotify-Test anmelden
 
 1. Oben im Fenster prüfen, ob **Widevine-CDM: gefunden (Version …)** steht.
-   Steht dort „nicht gefunden“, installiere Google Chrome oder Microsoft Edge,
-   starte CleanMusic neu und öffne den Spotify-Test erneut.
+   Steht dort „nicht gefunden“, Internet prüfen, CleanMusic komplett beenden und
+   neu starten (das CDM wird beim Start einmalig heruntergeladen) und den
+   Spotify-Test erneut öffnen.
 2. Trag deine **Client-ID** ein und klicke **Client-ID speichern**.
 3. Prüfe, ob die angezeigte **Redirect-URI** mit der im Dashboard eingetragenen
    Adresse übereinstimmt (`http://127.0.0.1:4793/callback`).
@@ -99,8 +99,8 @@ von deinem PC. Den Zugriff kannst du zusätzlich unter
 
 - **Timeout bei `connect()`:** Bitte trotzdem „Bericht kopieren“ und schicken –
   das ist genau die Information, die wir brauchen.
-- **`initialization_error`:** Meist fehlt Widevine bzw. Chrome/Edge ist nicht
-  installiert oder EME wird abgelehnt. Bericht mitschicken.
+- **`initialization_error`:** Widevine/CDM oder EME ist nicht bereit. Internet
+  prüfen, CleanMusic neu starten; wenn es bleibt, Bericht mitschicken.
 - **`account_error`:** Das angemeldete Konto hat kein Spotify Premium.
 - **`authentication_error`:** Nochmal „Abmelden“ und neu anmelden.
 - **`playback_error`:** Bericht mitschicken; bitte notieren, ob Ton zu hören war.

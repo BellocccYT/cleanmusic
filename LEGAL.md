@@ -155,8 +155,11 @@ Verhalten.
   nicht in Logs, Diagnose, Backup, Sync oder `localStorage` geschrieben.
   „Abmelden“ löscht die Datei; der Zugriff kann zusätzlich unter
   `spotify.com/account/apps` widerrufen werden.
-- Ob Electron mit geliehenem Widevine-CDM vom SDK akzeptiert wird, ist nicht
-  garantiert; der Testbericht macht die Ursache sichtbar.
+- Für Widevine läuft der Desktop auf **CastLabs Electron for Content Security**
+  (ECS), einem Widevine-/VMP-fähigen Electron-Fork; der Build wird mit CastLabs
+  EVS (kostenlos, Konto nötig) für „streaming“ VMP-signiert. Das ist kein
+  DRM-Bypass, sondern der lizenzierte Widevine-Weg; ob Spotifys Lizenzserver
+  die Wiedergabe akzeptiert, zeigt der Testbericht.
 
 ## Spotify-Playlist-Import
 

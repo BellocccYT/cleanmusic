@@ -5544,6 +5544,7 @@ html[data-perf='saver'] .fs-glow { animation: none !important; opacity: .9; }
 .fs.idle .fs-top,
 .fs.idle .fs-next,
 .fs.idle .fs-hint,
+.fs.idle .fs-controls,
 .fs.idle .fs-actions {
   opacity: 0;
   pointer-events: none;

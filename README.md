@@ -1324,6 +1324,16 @@ Testfenster zeigt Widevine-Status, alle SDK-Ereignisse mit Zeit, `connect()` mit
 Klartext-Bericht ohne Tokens, Client-ID, E-Mail, Benutzernamen, Konto-ID oder
 Gerätenamen. Schritt-für-Schritt-Anleitung: `docs/SPOTIFY-TEST.md`.
 
+Seit dem ECS-Umbau läuft CleanMusic auf **CastLabs Electron for Content Security**
+(`v45.5.0+wvcus`, Widevine-CDM über den Component-Updater) statt auf normalem
+Electron. Der Build signiert `CleanMusic.exe` nach dem Ressourcen-Edit automatisch
+per **CastLabs EVS** (VMP, „streaming“; `build/evsSign.js`, `npm run build:win`).
+Einmalig nötig: `python -m pip install --upgrade castlabs-evs` und
+`python -m castlabs_evs.account signup`; ohne Signatur lehnt Spotifys
+Lizenzserver die Wiedergabe ab. Prüfen mit `npm run verify:vmp`; für CI ohne
+EVS-Konto lässt sich die Signatur mit `CLEANMUSIC_SKIP_VMP_SIGN=1` überspringen
+(dann ist Spotify-Wiedergabe nicht nutzbar).
+
 ---
  
 ## Community

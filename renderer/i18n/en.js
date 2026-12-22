@@ -251,7 +251,7 @@
     'settings.connections.spotifyTest': 'Open Spotify test',
     'settings.connections.spotifyDocs': 'Spotify dashboard',
     'settings.connections.spotifyNote':
-      'Desktop only, private only: Spotify Premium required, Development/Personal mode max. 5 users, the app owner is allowed automatically. Tokens stay encrypted on this PC. Chrome or Edge must be installed for audio (Widevine CDM).',
+      'Desktop only, private only: Spotify Premium required, Development/Personal mode max. 5 users, the app owner is allowed automatically. Tokens stay encrypted on this PC. Widevine comes from CastLabs Electron for Content Security (VMP-signed, EVS).',
 
     'settings.system.title': 'System & startup',
     'settings.system.onboarding': 'Show first steps again',

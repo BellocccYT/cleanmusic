@@ -25866,7 +25866,9 @@
     if (titleEl) setFullscreenTitle(titleEl.textContent, true);
     syncPlaybackButtons();
 
-    if (document.documentElement.requestFullscreen && !document.fullscreenElement) {
+    // The hidden smoke window gets no reliable fullscreenchange events; keep
+    // the DOM player open there instead of letting a late exit close it mid-test.
+    if (document.documentElement.requestFullscreen && !document.fullscreenElement && !(state.info && state.info.smoke)) {
       document.documentElement.requestFullscreen().catch(() => {});
     }
 

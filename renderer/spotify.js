@@ -299,7 +299,7 @@
         const message = REPORT.sanitizeReportText(payload && payload.message ? payload.message : 'unbekannt', 200);
         logEvent(type, message);
         let hint = '';
-        if (type === 'initialization_error') hint = ' (meist fehlt Widevine/EME – bitte Chrome oder Edge installieren)';
+        if (type === 'initialization_error') hint = ' (Widevine/CDM oder EME nicht bereit – Internet prüfen und CleanMusic neu starten)';
         else if (type === 'account_error') hint = ' (Spotify Premium nötig)';
         else if (type === 'authentication_error') hint = ' (bitte neu anmelden)';
         else if (type === 'playback_error') hint = ' (Wiedergabe fehlgeschlagen)';
@@ -558,7 +558,7 @@
           widevineEl.textContent = `Widevine-CDM: gefunden (Version ${info.widevine.version || 'unbekannt'})`;
           widevineEl.className = 'chip ok';
         } else {
-          widevineEl.textContent = 'Widevine-CDM: nicht gefunden – bitte Chrome oder Edge installieren';
+          widevineEl.textContent = 'Widevine-CDM: nicht gefunden – Internet prüfen und CleanMusic neu starten';
           widevineEl.className = 'chip err';
         }
       }
