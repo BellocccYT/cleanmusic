@@ -35938,11 +35938,16 @@ ${updatePanel()}
         data: Object.assign({}, lyricsState),
         hold: lyricsHold,
         open: state.fullscreen,
+        loop: audio.loop,
       };
       const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
       const root = $('#fullscreen');
       const out = { styles: {} };
       lyricsHold = true;
+      // The test takes about as long as a 30-second preview: without this the next
+      // title started during the last measurements, redrew the stage and showed
+      // the controls again.
+      audio.loop = true;
       try {
         state.settings.lyrics = true;
         state.nowMode = 'plugin';
@@ -36098,6 +36103,7 @@ ${updatePanel()}
       } finally {
         if (window.CMLyricStage && window.CMLyricStage.setMeasuring) window.CMLyricStage.setMeasuring(false);
         root.style.animation = '';
+        audio.loop = saved.loop;
         applyStageScene(null);
         lyricsHold = saved.hold;
         state.settings.lyrics = saved.lyrics;
