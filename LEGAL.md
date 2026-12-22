@@ -140,9 +140,9 @@ Verhalten.
   (z. B. nur für verknüpfte Kanäle, neue Veröffentlichungen nur mit aktivem Abo).
   CleanMusic entfernt keine Wasserzeichen und lädt nichts ohne Abo.
 
-## Spotify Web Playback SDK (privater Machbarkeitstest)
+## Spotify Web Playback SDK (experimenteller Test)
 
-- Nur Desktop, nur privat und nur mit einer eigenen Spotify-Entwickler-App des
+- Nur Desktop, nur zum privaten Hören und nur mit einer eigenen Spotify-Entwickler-App des
   Nutzers (Client-ID, PKCE, kein Client-Secret). Der Besitzer der App braucht
   Spotify Premium; der App-Besitzer ist automatisch zugelassen, bis zu 5 weitere
   Nutzer können im Dashboard ergänzt werden.
@@ -385,16 +385,14 @@ offiziellen Seiten von Deezer, Apple Music, YouTube Music und Spotify.
 - AppImages **können nicht unter Windows gebaut werden**. Der Build muss auf
   Linux oder in CI (GitHub Actions, `ubuntu-latest`) laufen. Das Workflow-
   File liegt unter `.github/workflows/build.yml`.
-- **Widevine ist das Hauptproblem:** Electron bringt keinen CDM mit. Unter
-  Linux funktionieren Spotify, Apple Music, Deezer und Amazon Music nur, wenn
-  ein Chrome-/Chromium-Widevine auf dem System liegt
-  (`libwidevinecdm.so`). CleanMusic sucht beim Start danach, aber eine frische
-  AppImage-Umgebung ohne Chrome hat keinen CDM.
+- **Widevine:** Seit 2.18.0 lädt CastLabs Electron das CDM beim ersten Start von
+  Google nach, auch unter Linux. Dabei sieht Google die IP-Adresse wie bei jedem
+  Download. Das AppImage ist nicht VMP-signiert, deshalb können Dienste die
+  Lizenz verweigern.
 - Ohne Widevine bleiben YouTube Music und SoundCloud meist nutzbar, die
   DRM-Dienste zeigen einen Fehler und den „Im Browser öffnen"-Fallback.
-- Für garantierte DRM-Wiedergabe bräuchte es den lizenzierten
-  [castLabs-Electron-Fork](https://github.com/castlabs/electron-releases) oder
-  eine eigene Vereinbarung mit den Anbietern.
+- Eine garantierte DRM-Wiedergabe gibt es auch damit nicht, die entscheidet der
+  jeweilige Anbieter.
 
 ## Empfehlung
 

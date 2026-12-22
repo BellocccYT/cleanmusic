@@ -1163,15 +1163,14 @@ npm run build:linux
 Ergebnis: `release/CleanMusic-1.1.0.AppImage`.
 
 Alternativ über GitHub Actions: Das Workflow-File
-`.github/workflows/build.yml` baut bei jedem `v*`-Tag automatisch die
-Windows-Portable-EXE **und** das Linux-AppImage und hängt beides an das
-GitHub-Release.
+`.github/workflows/build.yml` baut bei jedem `v*`-Tag das Linux-AppImage und legt
+das GitHub-Release als Entwurf an. Die Windows-Dateien kommen vom Build-PC, weil nur
+dort das CastLabs-EVS-Konto für die VMP-Signatur liegt; danach wird der Entwurf
+veröffentlicht.
 
-**Widevine unter Linux:** Ohne installiertes Chrome/Chromium mit
-`libwidevinecdm.so` funktionieren Spotify, Apple Music, Deezer und Amazon
-Music im AppImage nicht. CleanMusic sucht beim Start nach dem CDM; wenn keiner
-da ist, bleibt der „Im Browser öffnen"-Fallback. Details:
-[LEGAL.md](LEGAL.md).
+**Widevine unter Linux:** Seit 2.18.0 lädt das AppImage sein Widevine-CDM beim
+ersten Start selbst nach. Klappt das nicht oder lehnt ein Dienst die Lizenz ab,
+bleibt der „Im Browser öffnen"-Fallback. Details: [LEGAL.md](LEGAL.md).
 
 ---
 
@@ -1274,22 +1273,20 @@ entschlüsselt nichts.
 
 ### Widevine / DRM
 
-Electron bringt kein Widevine mit. CleanMusic sucht beim Start das neueste
-Widevine-CDM von Chrome oder Edge unter Windows und lädt es über
-`--widevine-cdm-path` (Verzeichnis mit `widevinecdm.dll`). Das ist **kein**
-Umgehen von DRM: Der CDM holt sich weiterhin eine gültige Lizenz vom Dienst.
+Seit 2.18.0 läuft CleanMusic auf CastLabs Electron for Content Security. Das
+Widevine-CDM lädt der eingebaute Component-Updater beim ersten Start von Google
+(`update.googleapis.com`, `edgedl.me.gvt1.com`) in den Profilordner; Chrome oder
+Edge sind nicht mehr nötig. Das ist **kein** Umgehen von DRM: Das CDM holt sich
+weiterhin eine gültige Lizenz vom Dienst.
 Ohne CDM zeigen Spotify, Apple Music, Deezer und Amazon Music nur Fehler –
 YouTube Music und SoundCloud laufen meist trotzdem.
 
 Der Status steht in *Einstellungen → System*.
 
-**Wichtige Einschränkung (VMP):** Chrome ab Version 59 verlangt für die
-Lizenzvergabe ein „Verified Media Path"-signiertes Binary. Stock-Electron ist
-nicht VMP-signiert. Viele Dienste liefern trotzdem Lizenzen, manche (z. B.
-bestimmte Spotify-/Amazon-Titel) verweigern sie mit einem Lizenzfehler. Dann
-hilft nur der System-Browser oder der lizenzierte
-[castLabs-Electron-Fork](https://github.com/castlabs/electron-releases).
-CleanMusic zeigt in dem Fall den Banner **Im Browser öffnen**.
+**VMP-Signatur:** Manche Dienste geben Lizenzen nur an „Verified Media Path"-
+signierte Programme. Die veröffentlichten Windows-Dateien sind über CastLabs EVS
+VMP-signiert, ein eigener Build ohne EVS-Konto und das AppImage nicht. Verweigert
+ein Dienst die Lizenz trotzdem, zeigt CleanMusic den Banner **Im Browser öffnen**.
 
 ### User-Agent
 
@@ -1319,9 +1316,9 @@ MusicKit-Developer-Token (ES256-JWT aus deinem Apple-Developer-Account) ein.
 Damit läuft echte In-App-Wiedergabe über Apples Player-SDK. Der Token bleibt
 lokal in `localStorage` des MusicKit-Fensters.
 
-### Spotify (Web Playback SDK, privater Test)
+### Spotify (Web Playback SDK, experimenteller Test)
 
-`Einstellungen → Verbindungen → Spotify-Test öffnen`. Privater Machbarkeitstest
+`Einstellungen → Verbindungen → Spotify-Test öffnen`. Experimenteller Test
 des offiziellen Spotify Web Playback SDK – nur Desktop (Electron) und nur mit
 eigener Spotify-Entwickler-App. Der Besitzer der App braucht Spotify Premium und
 ist automatisch zugelassen; bis zu 5 weitere Nutzer können im Dashboard unter

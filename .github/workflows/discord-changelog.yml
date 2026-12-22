@@ -2,9 +2,9 @@ name: Discord-Changelog
 
 # Postet eine Desktop-Release als Embed in den Discord-Kanal #changelogs.
 #
-# Automatisch: build.yml ruft diesen Workflow auf, sobald die Release-Dateien
-# hochgeladen sind – aber nur, wenn es docs/releases/<tag>.md gibt. Diese Datei
-# ist zugleich der Text der GitHub-Release, also vor dem Tag anlegen.
+# Seit 2.18.0 von Hand: erst wenn die signierten Windows-Dateien hochgeladen sind und
+# die Release kein Entwurf mehr ist, `gh workflow run discord-changelog.yml -f tag=<tag>`.
+# Der Text kommt aus docs/releases/<tag>.md, also vor dem Tag anlegen.
 #
 # Warum kein `on: release`? Releases, die der Build mit dem GITHUB_TOKEN anlegt,
 # lösen für andere Workflows kein Ereignis aus – der Post kam deshalb nie an.

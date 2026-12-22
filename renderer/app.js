@@ -12358,6 +12358,10 @@
   const WHATS_NEW = {
     '2.18.0': [
       'Playlists auf Twitch prüfen: Im ⋯-Menü einer Playlist, bei den Favoriten und in der Warteschlange schätzt „Auf Twitch prüfen“ für jeden Titel, ob er im Stream voraussichtlich hörbar bleibt – grün für freie Lizenzen (NCS, CC0, CC BY, auf Wunsch mit Credit-Hinweis), gelb für Unklares wie lokale Dateien, rot für Katalogmusik von Labels. Mit Filter, „Nur freie Titel als neue Playlist“ (das Original bleibt) und „Riskante entfernen“ mit Rückfrage. Es ist eine Einschätzung über Lizenz und Quelle, keine Garantie: Twitch bietet keine öffentliche Prüfung an.',
+      'Volle Titel starten schneller: Der erste Suchtreffer wird schon vorbereitet, während du noch die Ergebnisse ansiehst. Nach einem Fehlschlag legt CleanMusic eine Pause ein, mit Datensparmodus lädt es nichts vorab.',
+      'Neuer Unterbau: CleanMusic bringt das Kopierschutz-Modul (Widevine) für Spotify, Apple Music, Deezer, Amazon Music und Co. jetzt selbst mit und lädt es beim ersten Start von Google nach – Chrome oder Edge sind dafür nicht mehr nötig. Deine Favoriten, Playlists und Anmeldungen bleiben, der Download ist etwas größer.',
+      'Spotify-Test (experimentell): Unter Einstellungen → Verbindungen kannst du ausprobieren, ob CleanMusic Spotify-Titel über das offizielle Spotify-SDK direkt abspielt. Dafür brauchst du Spotify Premium und eine eigene, kostenlose Entwickler-App. Es ist noch keine fertige Funktion – über „Bericht kopieren“ hilfst du mit einer Rückmeldung im Discord.',
+      'Kleinigkeiten: Die Podcast-Knöpfe (15 Sekunden zurück, 30 vor) stehen nur noch bei Podcasts, und Titellisten laden kleinere Cover.',
     ],
     '2.17.1': [
       'Songtext-Effekte Pop und Karaoke repariert: Die Wörter waren in der Songtext-Liste durchsichtig oder flogen bei jeder Zeile neu herein, weil eine Regel eines Motion-Stils auch dort galt. Pop ist wieder gut lesbar und hebt die aktuelle Zeile mit einem Farbband hervor, Karaoke füllt jetzt Wort für Wort im Takt des Gesangs statt die ganze Zeile gleichmäßig.',
@@ -12776,6 +12780,10 @@
   const WHATS_NEW_EN = {
     '2.18.0': [
       'Check playlists for Twitch: in the ⋯ menu of a playlist, your favorites and the queue, “Check for Twitch” estimates for every track whether it is likely to stay audible in a stream – green for free licences (NCS, CC0, CC BY, with a credit hint where needed), yellow for unclear ones such as local files, red for label catalogue music. With filters, “Only free tracks as a new playlist” (the original stays) and “Remove risky” after asking. It is an estimate from licence and source, not a guarantee: Twitch offers no public check.',
+      'Full tracks start faster: the first search result is already being prepared while you are still looking at the list. After a failure CleanMusic takes a break, and with data saver on it loads nothing ahead.',
+      'New foundation: CleanMusic now brings its own copy-protection module (Widevine) for Spotify, Apple Music, Deezer, Amazon Music and others and fetches it from Google on the first start – Chrome or Edge are no longer needed for that. Your favorites, playlists and logins stay, the download is a little larger.',
+      'Spotify test (experimental): under Settings → Connections you can try whether CleanMusic plays Spotify tracks directly through the official Spotify SDK. You need Spotify Premium and your own free developer app. It is not a finished feature yet – “Copy report” lets you help with feedback on Discord.',
+      'Small things: the podcast buttons (back 15 seconds, forward 30) only show for podcasts now, and track lists load smaller covers.',
     ],
     '2.17.1': [
       'Pop and Karaoke lyric effects fixed: in the lyric list the words were see-through or flew in again on every line, because a rule of one motion style applied there too. Pop is easy to read again and marks the current line with a colour band, and Karaoke now fills word by word with the singing instead of the whole line evenly.',

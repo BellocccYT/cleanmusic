@@ -4,7 +4,7 @@ Diese Anleitung ist für den Test auf deinem Windows-PC gedacht. CleanMusic test
 dort das **offizielle Spotify Web Playback SDK**. Dafür brauchst du:
 
 - einen **Spotify-Premium-Account**,
-- die portable CleanMusic-EXE, die du per Chat bekommst,
+- **CleanMusic ab Version 2.18.0** (Setup oder portable),
 - Internet (CleanMusic lädt beim ersten Start das Widevine-CDM über den
   ECS-Component-Updater; Chrome oder Edge sind nicht mehr nötig).
 
@@ -42,7 +42,7 @@ nichts veröffentlicht oder hochgeladen.
 
 ## 2. CleanMusic starten
 
-1. Starte die portable EXE (`CleanMusic-2.17.1-portable.exe`).
+1. Starte CleanMusic.
 2. Windows SmartScreen zeigt vermutlich eine Warnung, weil die EXE nicht
    signiert ist: **Weitere Informationen → Trotzdem ausführen**.
 3. Öffne in CleanMusic **Einstellungen → Verbindungen** und klicke auf
@@ -89,8 +89,8 @@ von deinem PC. Den Zugriff kannst du zusätzlich unter
 3. Warte ein paar Sekunden:
    - Hörst du Ton?
    - Zeigt die Zeile „Player-State“ „läuft“ und eine steigende Position?
-4. Klicke danach auf **Bericht kopieren** und schicke den kopierten Text per
-   Chat zurück. Er enthält **keine** Tokens, keine Client-ID, keine E-Mail,
+4. Klicke danach auf **Bericht kopieren** und poste den kopierten Text im
+   [CleanMusic-Discord](https://discord.gg/XqYMZJXJjA). Er enthält **keine** Tokens, keine Client-ID, keine E-Mail,
    keinen Benutzernamen, keine Konto-ID und keine Gerätenamen.
 
 ---

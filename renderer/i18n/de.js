@@ -247,11 +247,11 @@
       'Hinweis: MusicKit braucht ein Apple-Music-Abo und funktioniert nur, wenn Widevine geladen ist.',
     'settings.connections.spotifyTitle': 'Spotify (eigene Entwickler-App)',
     'settings.connections.spotifyText':
-      'Privater Test des offiziellen Spotify Web Playback SDK auf diesem PC. Du brauchst eine eigene Spotify-Entwickler-App (Client-ID, kein Client-Secret) und ein Spotify-Premium-Konto.',
+      'Experimenteller Test des offiziellen Spotify Web Playback SDK auf diesem PC – noch keine fertige Funktion. Du brauchst eine eigene Spotify-Entwickler-App (Client-ID, kein Client-Secret) und ein Spotify-Premium-Konto.',
     'settings.connections.spotifyTest': 'Spotify-Test öffnen',
     'settings.connections.spotifyDocs': 'Spotify-Dashboard',
     'settings.connections.spotifyNote':
-      'Nur Desktop, nur privat: Spotify Premium nötig, Development-/Personal-Mode max. 5 Nutzer, App-Besitzer ist automatisch zugelassen. Tokens bleiben verschlüsselt auf diesem PC. Widevine kommt über CastLabs Electron for Content Security (VMP-signiert, EVS).',
+      'Nur Desktop und nur zum privaten Hören: Spotify Premium nötig, Development-/Personal-Mode max. 5 Nutzer, App-Besitzer ist automatisch zugelassen. Tokens bleiben verschlüsselt auf diesem PC. Widevine kommt über CastLabs Electron for Content Security (VMP-signiert, EVS).',
 
     'settings.system.title': 'System & Start',
     'settings.system.onboarding': 'Erste Schritte erneut zeigen',
