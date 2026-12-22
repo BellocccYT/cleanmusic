@@ -155,6 +155,7 @@ const mustExist = [
   'core/state.js',
   'core/collection.js',
   'core/stats.js',
+  'core/safety.js',
   'core/entries.js',
   'core/taste.js',
   'core/mixes.js',

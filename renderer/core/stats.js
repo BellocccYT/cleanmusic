@@ -187,6 +187,56 @@
     return out;
   }
 
+  /**
+   * Joins two states of the SAME device (snapshot, own record on the sync
+   * server). Counters only ever grow, so the larger value is the right one:
+   * nothing is added twice and repeating it changes nothing.
+   * (Different devices are summed instead, see core/sync.js sumStats.)
+   */
+  function mergeMax(mine, theirs) {
+    const num = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
+    const plain = (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
+    const larger = (target, source) =>
+      Object.entries(plain(source)).forEach(([name, value]) => {
+        target[name] = Math.max(num(target[name]), num(value));
+      });
+    const out = ensure({});
+    [mine, theirs].forEach((stats) => {
+      Object.entries(plain(plain(stats).months)).forEach(([key, bucket]) => {
+        if (!/^\d{4}-\d{2}$/.test(key) || !bucket || typeof bucket !== 'object') return;
+        const target = out.months[key] || (out.months[key] = emptyMonth());
+        target.secs = Math.max(target.secs, num(bucket.secs));
+        target.plays = Math.max(target.plays, num(bucket.plays));
+        target.hours = target.hours.map((value, hour) => Math.max(value, num((bucket.hours || [])[hour])));
+        larger(target.sources, bucket.sources);
+        ['tracks', 'artists'].forEach((group) => {
+          Object.entries(plain(bucket[group])).forEach(([id, row]) => {
+            if (!row || typeof row !== 'object') return;
+            const known = target[group][id];
+            target[group][id] = Object.assign({}, row, known, {
+              s: Math.max(num(row.s), num(known && known.s)),
+              p: Math.max(num(row.p), num(known && known.p)),
+            });
+          });
+        });
+        trimTracks(target);
+      });
+      Object.entries(plain(plain(stats).weeks)).forEach(([key, bucket]) => {
+        if (!bucket || typeof bucket !== 'object') return;
+        const target = out.weeks[key] || (out.weeks[key] = { secs: 0, plays: 0, artists: {} });
+        target.secs = Math.max(target.secs, num(bucket.secs));
+        target.plays = Math.max(target.plays, num(bucket.plays));
+        larger(target.artists, bucket.artists);
+        trimWeekArtists(target);
+      });
+    });
+    Object.keys(out.weeks)
+      .sort()
+      .slice(0, -WEEKS_KEEP)
+      .forEach((old) => delete out.weeks[old]);
+    return out;
+  }
+
   // Total listening seconds across all months (Ko-fi hint, checks).
   function totalSeconds(months) {
     return Object.values(months && typeof months === 'object' ? months : {}).reduce(
@@ -195,7 +245,7 @@
     );
   }
 
-  window.CMStats = {
+  const api = {
     monthKey,
     emptyMonth,
     month,
@@ -203,6 +253,10 @@
     listen,
     play,
     review,
+    mergeMax,
     totalSeconds,
   };
+
+  if (typeof window !== 'undefined') window.CMStats = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

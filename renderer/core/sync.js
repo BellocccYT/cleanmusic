@@ -330,6 +330,18 @@
     return { changed, deleted };
   }
 
+  /**
+   * Time stamp of a changed item. Something this device never synced before,
+   * but the server already has, is not news: its own date decides (settings
+   * have none, so the server's stay). Without this, a device that lost its
+   * storage would push its empty defaults over everything. The device's own
+   * counters are joined with the server's before, so they always count as new.
+   */
+  function changedAt({ known, onServer, own, at, now }) {
+    if (!known && onServer && !own) return Math.min(num(at), num(now));
+    return num(now);
+  }
+
   /* --- Stats as a sum across devices ---------------------------------- */
 
   function num(value) {
@@ -719,6 +731,7 @@
     hashItem,
     diff,
     sumStats,
+    changedAt,
     codeFrom,
     parseCode,
     formatCode,

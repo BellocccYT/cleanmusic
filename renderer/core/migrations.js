@@ -82,6 +82,7 @@
     ambient: 'object',
     sync: 'object',
     quality: 'object',
+    safety: 'object',
   };
 
   // Human-readable names for messages in the UI.
@@ -112,6 +113,7 @@
     ambient: 'Hintergrund-Geräusche',
     sync: 'Geräte & Abgleich',
     quality: 'Klangqualität',
+    safety: 'Automatische Sicherung',
   };
 
   /**

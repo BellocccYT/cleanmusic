@@ -829,6 +829,13 @@ ihre eigenen Optionen; die Tab-Leiste bleibt beim Scrollen oben stehen.
 - **Dein Rückblick als Bild:** Story (1080×1920) oder Post (1080×1080), speichern oder kopieren.
   Das Bild enthält Theme-Farben und Top-Listen, aber keine Cover.
 - **Wöchentliche automatische Backups** sind optional und gehen in einen selbst gewählten Ordner.
+- **Tägliche automatische Sicherung (ab 2.18.1, Windows/Linux):** CleanMusic legt jeden Tag eine
+  Sicherung deiner Daten unter `%APPDATA%\CleanMusic\backups` an (`auto-JJJJ-MM-TT.json`; es bleiben die
+  letzten sieben Tage und die mit der meisten Hörzeit). Fehlen beim Start plötzlich Daten, etwa nach einer
+  vollen Festplatte, fragt CleanMusic, ob es die letzte Sicherung zurückholen soll. Von Hand geht das unter
+  Einstellungen → System → „Sichern & Wiederherstellen“. Unter 500 MB freiem Platz warnt CleanMusic.
+  Die Sicherung liegt auf derselben Festplatte – gegen einen Defekt hilft ein Backup in einem anderen Ordner
+  oder der Geräte-Abgleich.
 - **Datensicherung bei Updates:** Muss ein Update gespeicherte Daten umbauen, legt CleanMusic vorher
   automatisch eine Sicherung unter `%APPDATA%\CleanMusic\backups` an (die letzten fünf bleiben).
   Beschädigte Einträge werden nicht gelöscht, sondern beiseitegelegt; CleanMusic sagt dir Bescheid.

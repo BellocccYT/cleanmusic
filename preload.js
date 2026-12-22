@@ -101,6 +101,12 @@ contextBridge.exposeInMainWorld('cm', {
   backupOpen: () => ipcRenderer.invoke('backup-open'),
   // Called synchronously by renderer/core/migrations.js before a schema migration.
   migrationBackupSync: (text, meta) => ipcRenderer.sendSync('migration-backup', { text, meta }),
+  // Daily snapshots of the local data (core/safety.js).
+  snapshotSave: (text) => ipcRenderer.invoke('snapshot-save', text),
+  snapshotList: () => ipcRenderer.invoke('snapshot-list'),
+  snapshotListSync: () => ipcRenderer.sendSync('snapshot-list-sync'),
+  snapshotReadSync: (name) => ipcRenderer.sendSync('snapshot-read-sync', name),
+  diskFree: () => ipcRenderer.invoke('disk-free'),
   backupFolderPick: () => ipcRenderer.invoke('backup-folder-pick'),
   backupAutoSave: (input) => ipcRenderer.invoke('backup-auto-save', input),
   projectCreditsSave: (input) => ipcRenderer.invoke('project-credits-save', input),

@@ -1296,6 +1296,8 @@ function createMainWindow() {
   // navigation – including file:// (a file dropped onto the window would
   // otherwise replace the whole UI) – and send web links to the browser.
   mainWindow.webContents.on('will-navigate', (event, url) => {
+    // location.reload() lands here too (new language, restored snapshot).
+    if (url === mainWindow.webContents.getURL()) return;
     event.preventDefault();
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
   });
@@ -5084,6 +5086,12 @@ function createMainWindow() {
         }
 
         try {
+          console.log('SMOKE_SAFETY:', JSON.stringify(await smokeSafety()));
+        } catch (error) {
+          console.error('SMOKE_SAFETY_FAIL:', error.message);
+        }
+
+        try {
           console.log('SMOKE_MIGRATIONS:', JSON.stringify(await smokeMigrations()));
         } catch (error) {
           console.error('SMOKE_MIGRATIONS_FAIL:', error.message);
@@ -5609,9 +5617,15 @@ function createMainWindow() {
             if (level === 'error' || level === 3) errors.push(String(message).slice(0, 200));
           };
           mainWindow.webContents.on('console-message', onConsole);
-          await new Promise((resolve) => {
-            mainWindow.webContents.once('did-finish-load', resolve);
-            mainWindow.webContents.reload();
+          // The way the app itself reloads (new language, restored snapshot):
+          // will-navigate used to block it without a word.
+          await new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error('location.reload() wird blockiert')), 15000);
+            mainWindow.webContents.once('did-finish-load', () => {
+              clearTimeout(timer);
+              resolve();
+            });
+            mainWindow.webContents.executeJavaScript('location.reload()').catch(() => {});
           });
           await new Promise((resolve) => setTimeout(resolve, 4000));
           mainWindow.webContents.removeListener('console-message', onConsole);
@@ -7546,6 +7560,114 @@ ipcMain.on('migration-backup', (event, payload) => {
     return;
   }
   event.returnValue = writeMigrationBackup(payload && payload.text, payload && payload.meta);
+});
+
+/* --- Daily snapshots (2.18.1, rules in renderer/core/safety.js) --------- *
+ * Chromium replaces a local storage it can no longer write (full drive) with
+ * an empty one. So the renderer hands over all cleanmusic.* keys and they are
+ * kept as <userData>/backups/auto-YYYY-MM-DD.json: the newest seven days and
+ * always the richest one. Only these files are ever read or deleted here. */
+const CMSafety = require('./renderer/core/safety');
+
+function snapshotList() {
+  const folder = migrationBackupDir();
+  let names = [];
+  try {
+    names = fs.readdirSync(folder).filter((name) => CMSafety.NAME_RE.test(name));
+  } catch {
+    return []; // no folder yet
+  }
+  return names
+    .map((name) => {
+      const file = path.join(folder, name);
+      let handle = null;
+      try {
+        const size = fs.statSync(file).size;
+        handle = fs.openSync(file, 'r');
+        const buffer = Buffer.alloc(Math.min(size, 4096));
+        fs.readSync(handle, buffer, 0, buffer.length, 0);
+        const head = CMSafety.readHead(buffer.toString('utf8'));
+        return head ? Object.assign({ name, size }, head) : null;
+      } catch {
+        return null;
+      } finally {
+        if (handle !== null) fs.closeSync(handle);
+      }
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.at - a.at);
+}
+
+async function freeDiskBytes() {
+  try {
+    const stats = await fs.promises.statfs(app.getPath('userData'));
+    return Number(stats.bavail) * Number(stats.bsize);
+  } catch {
+    return -1; // unknown – never warn on a guess
+  }
+}
+
+async function writeSnapshot(text) {
+  if (typeof text !== 'string' || !text || text.length > CMSafety.LIMITS.bytes) return { ok: false, error: 'invalid' };
+  const head = CMSafety.readHead(text);
+  if (!head) return { ok: false, error: 'invalid' };
+  try {
+    JSON.parse(text);
+  } catch {
+    return { ok: false, error: 'invalid' };
+  }
+  const free = await freeDiskBytes();
+  if (free >= 0 && free < text.length * 3 + 20 * 1024 * 1024) return { ok: false, error: 'disk', free };
+  const folder = migrationBackupDir();
+  const name = CMSafety.fileName(new Date());
+  // Second lock next to the check in the renderer: an almost empty state must
+  // never replace today's good file.
+  const today = snapshotList().find((row) => row.name === name);
+  if (today && CMSafety.shrunk(today.summary, head.summary)) return { ok: false, error: 'smaller' };
+  const file = path.join(folder, name);
+  const temp = `${file}.tmp`;
+  try {
+    fs.mkdirSync(folder, { recursive: true });
+    const handle = fs.openSync(temp, 'w');
+    try {
+      fs.writeFileSync(handle, text, 'utf8');
+      fs.fsyncSync(handle);
+    } finally {
+      fs.closeSync(handle);
+    }
+    fs.renameSync(temp, file);
+  } catch (error) {
+    try { fs.rmSync(temp, { force: true }); } catch { /* nothing to clean */ }
+    return { ok: false, error: error && error.code === 'ENOSPC' ? 'disk' : 'write', free };
+  }
+  for (const old of CMSafety.prune(snapshotList())) {
+    try { fs.rmSync(path.join(folder, old), { force: true }); } catch { /* best effort */ }
+  }
+  return { ok: true, name, free };
+}
+
+const fromMainWindow = (event) => Boolean(mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents);
+
+ipcMain.handle('snapshot-save', (event, text) => (fromMainWindow(event) ? writeSnapshot(text) : { ok: false, error: 'invalid' }));
+ipcMain.handle('snapshot-list', (event) => (fromMainWindow(event) ? snapshotList() : []));
+ipcMain.handle('disk-free', (event) => (fromMainWindow(event) ? freeDiskBytes() : -1));
+// Synchronous, because core/safety.js has to finish before app.js reads the data.
+ipcMain.on('snapshot-list-sync', (event) => {
+  event.returnValue = fromMainWindow(event) ? snapshotList() : [];
+});
+function readSnapshot(name) {
+  if (!CMSafety.NAME_RE.test(String(name || ''))) return '';
+  try {
+    const file = path.join(migrationBackupDir(), String(name));
+    return fs.statSync(file).size <= CMSafety.LIMITS.bytes ? fs.readFileSync(file, 'utf8') : '';
+  } catch {
+    return ''; // gone or unreadable – the page reports it
+  }
+}
+
+ipcMain.on('snapshot-read-sync', (event, name) => {
+  // Set once only: Electron sends the first value it gets.
+  event.returnValue = fromMainWindow(event) ? readSnapshot(name) : '';
 });
 
 ipcMain.handle('backup-open', async () => {
@@ -11074,6 +11196,23 @@ function createFakeSync() {
   };
 }
 
+// SMOKE_SAFETY: daily snapshot, question after a loss, healing a storage that
+// was replaced while running (core/safety.js, throwaway profile).
+async function smokeSafety() {
+  if (!isSmoke) throw new Error('Sicherungs-Smoke ist nur im Smoke-Profil erlaubt.');
+  const result = await mainWindow.webContents.executeJavaScript('window.CleanMusic.safetySmoke()');
+  const file = path.join(migrationBackupDir(), result.name || 'fehlt');
+  const data = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+  result.file = data.kind === 'snapshot' && data.summary.secs === 7200 && Boolean(data.keys);
+  result.free = (await freeDiskBytes()) > 0;
+  const ok =
+    result.saved && result.file && result.free && result.secs === 7200 && result.lossFresh && !result.lossNow &&
+    result.healed && result.healedSecs === 7200 && result.healedCollection && result.smaller === 'smaller' &&
+    result.lowDisk && result.dialog && result.later && result.answer === 'later' && result.panel >= 1;
+  if (!ok) throw new Error(`Sicherheitsnetz: ${JSON.stringify(result)}`);
+  return result;
+}
+
 // SMOKE_SYNC: enable, pair a second device (link), its favorite/playlist/
 // setting/tombstone arrive here, a local change goes back, wrong code, revoke.
 async function smokeSync() {
@@ -11137,6 +11276,7 @@ async function smokeSync() {
       if (row) opened.push(row);
     }
     const fromA = opened.find((row) => row.type === 'fav' && row.id === 'deezer:smoke-a2');
+    const loss = await js("window.CleanMusic.syncSmokeStep('loss')");
     const wrong = await js("window.CleanMusic.syncSmokeStep('badJoin')");
     const revoked = await js("window.CleanMusic.syncSmokeStep('revoke')");
     const afterRevoke = await call('GET', '/v1/sync/pull?since=0&limit=500', tokenB);
@@ -11159,6 +11299,7 @@ async function smokeSync() {
       addedB: Boolean(applied && applied.favorites && applied.favorites.includes('deezer:smoke-b')),
       changed: Boolean(changed && changed.ok),
       fromA: Boolean(fromA && fromA.data && fromA.data.title === 'Sync Song A2'),
+      loss,
       wrong: wrong === false,
       revoked: Boolean(revoked),
       afterRevoke: afterRevoke.status,
@@ -11174,6 +11315,7 @@ async function smokeSync() {
       result.addedB && result.removed &&
       result.playlists && result.playlists.includes('Sync Liste B') &&
       result.changed && result.fromA &&
+      loss && loss.ok && loss.secs === 5000 && loss.history.includes('deezer:smoke-old') && loss.theme === 'aurora' && loss.taste && loss.lists &&
       result.wrong && result.revoked && result.afterRevoke === 401 &&
       result.deep && result.deepBad && result.cleaned;
     if (!ok) throw new Error(JSON.stringify(result));

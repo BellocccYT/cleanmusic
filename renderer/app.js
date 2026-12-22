@@ -2297,7 +2297,7 @@
    * Dialog + popover menus
    * ---------------------------------------------------------------- */
 
-  function openDialog({ title, text = '', html = '', value = '', input = true, confirm = 'OK', danger = false, info = false, className = '' }) {
+  function openDialog({ title, text = '', html = '', value = '', input = true, confirm = 'OK', danger = false, info = false, className = '', cancelLabel = '' }) {
     return new Promise((resolve) => {
       const root = $('#dialog');
       const form = $('#dialog-form');
@@ -2314,6 +2314,7 @@
       textEl.hidden = !text && !html;
       textEl.classList.toggle('dialog-rich', Boolean(html));
       cancel.hidden = info;
+      cancel.textContent = cancelLabel || t('common.cancel');
       field.hidden = !input;
       field.value = value;
       ok.textContent = confirm;
@@ -8507,6 +8508,37 @@
     }
   }
 
+  /**
+   * This device's own stats and history from the server. Normally they are
+   * older than what is here; after a lost storage they are all that is left.
+   * Joining takes the larger value, so it never counts anything twice.
+   */
+  function adoptOwnRecords(remote) {
+    const own = (type) => remote.find((item) => item.type === type && item.id === state.sync.device && !item.deleted);
+    const time = own('stats');
+    if (time && time.data && typeof time.data === 'object') {
+      const joined = CMStats.mergeMax(stats, time.data);
+      if (CMStats.totalSeconds(joined.months) > CMStats.totalSeconds(stats.months)) {
+        stats = joined;
+        writeJSON(STORAGE.stats, stats);
+        if (state.view === 'review') renderReview();
+      }
+    }
+    // The history can be cleared on purpose, so only a device that knows
+    // nothing of its last sync takes it back.
+    const past = own('history');
+    if (past && Array.isArray(past.data) && !(state.sync.known || {})[CMSync.itemKey('history', state.sync.device)]) {
+      const rows = past.data
+        .filter((row) => row && validEntry(row.entry))
+        .map((row) => Object.assign({}, row, { entry: migrateEntry(row.entry) }));
+      if (rows.length) {
+        history = CMSafety.mergeHistory(history, rows, HISTORY_MAX);
+        writeJSON(STORAGE.history, history);
+        renderHomeRecent();
+      }
+    }
+  }
+
   async function buildSyncDataset() {
     const dev = state.sync.device || '';
     const known = state.sync.known || {};
@@ -8591,6 +8623,13 @@
         if (!data.more) break;
       }
 
+      // A lost storage starts from scratch while the server still has this
+      // device's listening time: join it before anything is pushed (2.18.1).
+      adoptOwnRecords(remote);
+      const onServer = new Set(
+        remote.filter((item) => !item.deleted).map((item) => CMSync.itemKey(item.type, item.id))
+      );
+
       const dataset = await buildSyncDataset();
       const before = {};
       Object.entries(state.sync.known || {}).forEach(([key, row]) => {
@@ -8600,7 +8639,15 @@
       const now = Date.now();
       const changedSet = new Set(changed);
       dataset.items.forEach((item) => {
-        if (changedSet.has(CMSync.itemKey(item.type, item.id))) item.at = now;
+        const key = CMSync.itemKey(item.type, item.id);
+        if (!changedSet.has(key)) return;
+        item.at = CMSync.changedAt({
+          known: Boolean(before[key]),
+          onServer: onServer.has(key),
+          own: item.type === 'stats' || item.type === 'history',
+          at: item.at,
+          now,
+        });
       });
       const tombstones = deleted
         .map((key) => {
@@ -12356,6 +12403,12 @@
    * ---------------------------------------------------------------- */
 
   const WHATS_NEW = {
+    '2.18.1': [
+      'Schutz vor Datenverlust: CleanMusic legt jetzt jeden Tag automatisch eine Sicherung deiner Daten an – Favoriten, Playlists, Hörzeit, Verlauf, Erfolge und Einstellungen. Fehlt beim Start plötzlich etwas, zum Beispiel weil die Festplatte voll war, fragt CleanMusic, ob es die letzte Sicherung zurückholen soll. Alle Sicherungen findest du unter Einstellungen → System → „Sichern & Wiederherstellen“.',
+      'Warnung bei voller Festplatte: Sind weniger als 500 MB frei, sagt CleanMusic Bescheid, bevor es nicht mehr speichern kann.',
+      'Geräte-Abgleich repariert: Startet ein Gerät mit leeren Daten, holt es seine Hörzeit und seinen Verlauf vom Server zurück, statt sie dort zu überschreiben. Ein neu gekoppeltes Gerät übernimmt die vorhandenen Einstellungen.',
+      'Sprachwahl repariert: „Jetzt neu starten“ lädt die Oberfläche wieder neu.',
+    ],
     '2.18.0': [
       'Playlists auf Twitch prüfen: Im ⋯-Menü einer Playlist, bei den Favoriten und in der Warteschlange schätzt „Auf Twitch prüfen“ für jeden Titel, ob er im Stream voraussichtlich hörbar bleibt – grün für freie Lizenzen (NCS, CC0, CC BY, auf Wunsch mit Credit-Hinweis), gelb für Unklares wie lokale Dateien, rot für Katalogmusik von Labels. Mit Filter, „Nur freie Titel als neue Playlist“ (das Original bleibt) und „Riskante entfernen“ mit Rückfrage. Es ist eine Einschätzung über Lizenz und Quelle, keine Garantie: Twitch bietet keine öffentliche Prüfung an.',
       'Volle Titel starten schneller: Der erste Suchtreffer wird schon vorbereitet, während du noch die Ergebnisse ansiehst. Nach einem Fehlschlag legt CleanMusic eine Pause ein, mit Datensparmodus lädt es nichts vorab.',
@@ -12778,6 +12831,12 @@
   // part of the app (2.0.0). Older entries fall back to German – they describe
   // versions that only ever existed in German.
   const WHATS_NEW_EN = {
+    '2.18.1': [
+      'Protection against data loss: CleanMusic now backs up your data every day on its own – favorites, playlists, listening time, history, achievements and settings. If something is suddenly missing at the start, for example because the drive was full, CleanMusic asks whether to bring back the last backup. You find all of them in Settings → System → “Back up & restore”.',
+      'Full drive warning: with less than 500 MB free, CleanMusic tells you before it can no longer save.',
+      'Device sync fixed: a device that starts with empty data gets its listening time and history back from the server instead of overwriting them there. A newly paired device takes over the existing settings.',
+      'Language switch fixed: “Restart now” reloads the interface again.',
+    ],
     '2.18.0': [
       'Check playlists for Twitch: in the ⋯ menu of a playlist, your favorites and the queue, “Check for Twitch” estimates for every track whether it is likely to stay audible in a stream – green for free licences (NCS, CC0, CC BY, with a credit hint where needed), yellow for unclear ones such as local files, red for label catalogue music. With filters, “Only free tracks as a new playlist” (the original stays) and “Remove risky” after asking. It is an estimate from licence and source, not a guarantee: Twitch offers no public check.',
       'Full tracks start faster: the first search result is already being prepared while you are still looking at the list. After a failure CleanMusic takes a break, and with data saver on it loads nothing ahead.',
@@ -27323,6 +27382,171 @@
     }
   }
 
+  /* --- Safety net: daily snapshots (2.18.1, rules in core/safety.js) ----- */
+
+  const safety = { rows: [], lastKeys: null, marked: false, busy: false, offered: false, warned: false, timer: null };
+
+  function safetyAvailable() {
+    return Boolean(window.CMSafety && bridge.isElectron && bridge.snapshotSave);
+  }
+
+  // After a loss the remembered sync state may be older than the lists (or the
+  // other way round). Comparing the two would report everything missing here as
+  // deleted – on every device. Starting over only fetches what the server has.
+  function distrustSyncState() {
+    if (!state.sync.seq && !Object.keys(state.sync.known || {}).length) return;
+    state.sync.known = {};
+    state.sync.seq = 0;
+    saveSyncState();
+  }
+
+  function newSafetyId() {
+    return `s${Date.now().toString(36)}`;
+  }
+
+  function safetyFacts(summary) {
+    const row = summary || {};
+    return ['minutes', 'favorites', 'tracks', 'awards']
+      .map((kind) => [kind, kind === 'minutes' ? Math.round((Number(row.secs) || 0) / 60) : Number(row[kind]) || 0])
+      .filter(([, count]) => count > 0)
+      .map(([kind, count]) => t(`safety.facts.${kind}`, { count: CMI18n.number(count) }))
+      .join(' · ');
+  }
+
+  function safetyDate(at) {
+    return new Date(at).toLocaleString(CMI18n.locale() === 'en' ? 'en-GB' : 'de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+  }
+
+  // Chromium can also replace the storage while the app runs (22 December
+  // 2026: full drive). The marker is gone then, but everything is still in
+  // memory – write it back at once instead of losing it at the next start.
+  function healStorage() {
+    if (!safety.marked || !safety.lastKeys || CMSafety.readMarker(localStorage)) return false;
+    try {
+      const changes = CMSafety.mergeKeys(CMSafety.collect(localStorage), safety.lastKeys);
+      Object.entries(changes).forEach(([key, raw]) => localStorage.setItem(key, raw));
+      writeJSON(STORAGE.stats, stats);
+      writeJSON(STORAGE.history, history);
+      persistCollection();
+      saveSettings();
+      CMSafety.writeMarker(localStorage, { id: newSafetyId(), at: Date.now() });
+      return true;
+    } catch {
+      return false; // still no room – the next look tries again
+    }
+  }
+
+  function warnLowDisk(free) {
+    if (safety.warned || !(free >= 0) || free >= CMSafety.LIMITS.lowDisk) return;
+    safety.warned = true; // once per start is enough
+    toast(t('safety.lowDisk', { free: fmtSize(free) }), { actions: [{ label: t('safety.ok'), onClick: () => {} }], duration: 0 });
+  }
+
+  // Looks after the storage; returns { loss } when a snapshot has more than
+  // the current data. Nothing is saved then until the user has decided.
+  async function safetyTick(options = {}) {
+    if (!safetyAvailable() || safety.busy) return null;
+    safety.busy = true;
+    try {
+      const healed = healStorage();
+      safety.rows = (await bridge.snapshotList()) || [];
+      const marker = CMSafety.readMarker(localStorage);
+      const keys = CMSafety.collect(localStorage);
+      const loss = CMSafety.lossOf({ marker, now: CMSafety.summary(keys), rows: safety.rows });
+      if (loss) {
+        if (!safety.offered) distrustSyncState();
+        return { loss, healed, saved: false };
+      }
+      if (!(marker && marker.id)) CMSafety.writeMarker(localStorage, { id: newSafetyId(), at: Date.now() });
+      safety.marked = true;
+      safety.lastKeys = keys;
+      warnLowDisk(await bridge.diskFree());
+      const last = safety.rows.reduce((at, row) => Math.max(at, row.at), 0);
+      if (!options.force && Date.now() - last < CMSafety.LIMITS.saveMs) return { loss: null, healed, saved: false };
+      const built = CMSafety.build(localStorage, { now: Date.now(), version: currentVersion() });
+      if (!CMSafety.hasData(built.summary)) return { loss: null, healed, saved: false };
+      const result = (await bridge.snapshotSave(built.text)) || {};
+      if (result.error === 'disk') warnLowDisk(Math.max(0, Number(result.free) || 0));
+      if (result.ok) {
+        safety.rows = (await bridge.snapshotList()) || [];
+        const host = $('#safety-list');
+        if (host) host.innerHTML = safetyRowsHtml();
+      }
+      return { loss: null, healed, saved: Boolean(result.ok), error: result.error || '' };
+    } finally {
+      safety.busy = false;
+    }
+  }
+
+  function restoreSnapshot(name) {
+    CMSafety.writeMarker(localStorage, { pending: name });
+    // core/safety.js joins the data while the page loads, before app.js reads it.
+    location.reload();
+  }
+
+  async function offerSnapshot(row) {
+    if (!row || safety.offered || !$('#dialog').hidden) return 'later';
+    safety.offered = true;
+    let declined = false;
+    const answer = askConfirm({
+      title: t('safety.lossTitle'),
+      html: `<p>${t('safety.lossText')}</p>
+        <p><strong>${esc(t('safety.from', { date: safetyDate(row.at) }))}</strong><br />${esc(safetyFacts(row.summary))}</p>
+        <p class="muted small">${t('safety.lossHint')}</p>
+        <button type="button" class="link-btn" data-safety-decline>${t('safety.decline')}</button>`,
+      confirm: t('safety.restore'),
+      cancelLabel: t('safety.later'),
+    });
+    $('#dialog-text [data-safety-decline]').addEventListener('click', () => {
+      declined = true;
+      $('#dialog-cancel').click();
+    });
+    if (await answer) {
+      restoreSnapshot(row.name);
+      return 'restore';
+    }
+    if (!declined) return 'later';
+    CMSafety.writeMarker(localStorage, { id: newSafetyId(), at: Date.now(), ignore: Date.now() });
+    return 'decline';
+  }
+
+  // Resolves with true when the page is about to reload.
+  async function startSafety() {
+    if (!safetyAvailable() || (state.info && state.info.smoke)) return false;
+    const { restored } = CMSafety.report;
+    if (restored) {
+      toast(t(restored.ok ? 'safety.restored' : 'safety.failed'), { actions: [{ label: t('safety.ok'), onClick: () => {} }], duration: 9000 });
+    }
+    const look = async () => {
+      const result = await safetyTick().catch(() => null);
+      return result && result.loss ? offerSnapshot(result.loss) : '';
+    };
+    clearInterval(safety.timer);
+    safety.timer = setInterval(look, CMSafety.LIMITS.checkMs);
+    return (await look()) === 'restore';
+  }
+
+  function safetyRowsHtml() {
+    return safety.rows.length
+      ? safety.rows
+          .map(
+            (row) => `<li class="sync-device">
+              <span><strong>${esc(safetyDate(row.at))}</strong><small>${esc(safetyFacts(row.summary))}</small></span>
+              <button class="btn ghost small" data-backup="snapshot" data-snapshot="${esc(row.name)}">${t('safety.restore')}</button>
+            </li>`
+          )
+          .join('')
+      : `<li class="muted small">${t('safety.none')}</li>`;
+  }
+
+  function safetyPanelHtml() {
+    if (!safetyAvailable()) return '';
+    return `
+          <h4 class="party-head">${t('safety.title')}</h4>
+          <p class="muted small">${t('safety.text')}</p>
+          <ul class="sync-device-list" id="safety-list">${safetyRowsHtml()}</ul>`;
+  }
+
   function startAutoBackupSchedule() {
     clearInterval(autoBackupTimer);
     autoBackupTimer = setInterval(() => runAutoBackupIfDue(), 6 * 60 * 60 * 1000);
@@ -29809,7 +30033,7 @@ ${updatePanel()}
             <span class="muted small">${esc(autoBackup.folder || t('sys.noFolder'))}</span>
             <button class="btn ghost small" data-backup="folder">${t('sys.pickFolder')}</button>
           </div>
-          ${autoBackup.status ? `<p class="muted small">${esc(autoBackup.status)}</p>` : ''}
+          ${autoBackup.status ? `<p class="muted small">${esc(autoBackup.status)}</p>` : ''}${safetyPanelHtml()}
         </div>
 
         <div class="panel" id="service-data-panel">
@@ -31744,6 +31968,15 @@ ${updatePanel()}
       if (backup) {
         if (backup.dataset.backup === 'export') exportBackup();
         else if (backup.dataset.backup === 'import') importBackup();
+        else if (backup.dataset.backup === 'snapshot') {
+          const row = safety.rows.find((item) => item.name === backup.dataset.snapshot);
+          const ok = row && (await askConfirm({
+            title: t('safety.askTitle'),
+            text: t('safety.askText', { date: safetyDate(row.at) }),
+            confirm: t('safety.restore'),
+          }));
+          if (ok) restoreSnapshot(row.name);
+        }
         else if (backup.dataset.backup === 'folder') {
           const folder = await bridge.backupFolderPick();
           if (folder) {
@@ -32849,6 +33082,8 @@ ${updatePanel()}
     applyCosmetics();
     applyProfileAvatar();
     migrateLyricsOffsetScope();
+    // The local storage was created anew: decide that before the first sync.
+    if (window.CMSafety && CMSafety.report.loss) distrustSyncState();
     applyLayout();
     window.addEventListener('error', (event) => {
       console.error(`Renderer error: ${event.message}`);
@@ -33096,7 +33331,12 @@ ${updatePanel()}
         state.info = info;
         renderSettings();
         updateStatusChips();
-        startupGuide();
+        // Missing data first: the first-start assistant would only confuse then.
+        startSafety()
+          .catch(() => false)
+          .then((reloading) => {
+            if (!reloading) startupGuide();
+          });
         startAutoBackupSchedule();
       })
       .catch(() => {});
@@ -33576,7 +33816,89 @@ ${updatePanel()}
       saveSyncState();
       return true;
     },
+    // Smoke only: snapshot file, the question after a loss, healing, the panel.
+    safetySmoke: async () => {
+      const keep = stats;
+      stats = { months: { '2026-01': Object.assign(CMStats.emptyMonth(), { secs: 7200, plays: 40 }) }, weeks: {} };
+      writeJSON(STORAGE.stats, stats);
+      const out = {};
+      try {
+        localStorage.removeItem(STORAGE.safety);
+        const saved = await safetyTick({ force: true });
+        out.saved = Boolean(saved && saved.saved);
+        out.error = (saved && saved.error) || '';
+        const row = safety.rows[0];
+        out.name = row ? row.name : '';
+        out.secs = row ? row.summary.secs : 0;
+        out.lossFresh = Boolean(CMSafety.lossOf({ marker: null, now: CMSafety.summary({}), rows: safety.rows }));
+        out.lossNow = Boolean(CMSafety.lossOf({ marker: CMSafety.readMarker(localStorage), now: CMSafety.summary(CMSafety.collect(localStorage)), rows: safety.rows }));
+        // Storage replaced while running.
+        [STORAGE.safety, STORAGE.stats, STORAGE.collection].forEach((key) => localStorage.removeItem(key));
+        out.healed = healStorage();
+        out.healedSecs = CMSafety.summary(CMSafety.collect(localStorage)).secs;
+        out.healedCollection = localStorage.getItem(STORAGE.collection) !== null;
+        // An almost empty state must not replace today's file.
+        const empty = CMSafety.build(CMSafety.memoryStorage({ [STORAGE.stats]: JSON.stringify({ months: { '2026-01': { secs: 60, plays: 1 } } }) }), { now: Date.now() });
+        out.smaller = ((await bridge.snapshotSave(empty.text)) || {}).error;
+        // The question.
+        safety.offered = false;
+        CMSafety.LIMITS.lowDisk = Infinity;
+        await safetyTick();
+        CMSafety.LIMITS.lowDisk = 500 * 1024 * 1024;
+        out.lowDisk = $('#toast').classList.contains('show') && Boolean($('#toast .toast-action'));
+        $('#toast').classList.remove('show');
+        const answer = offerSnapshot(row);
+        out.dialog = !$('#dialog').hidden && $('#dialog-title').textContent === t('safety.lossTitle') && $('#dialog-text').textContent.includes('120');
+        out.later = $('#dialog-cancel').textContent === t('safety.later');
+        $('#dialog-cancel').click();
+        out.answer = await answer;
+        openSettings('system');
+        out.panel = $$('#safety-list [data-snapshot]').length;
+      } finally {
+        safety.offered = false;
+        stats = keep;
+        writeJSON(STORAGE.stats, stats);
+      }
+      return out;
+    },
     syncSmokeStep: async (step) => {
+      if (step === 'loss') {
+        // The storage is gone, sync.json (device, key) is still there: the
+        // server's listening time, history and settings must survive.
+        if (syncRunning) await syncRunning.catch(() => null);
+        const keep = { stats, history, taste: state.taste.tracks };
+        const entry = { id: 'deezer:smoke-old', kind: 'preview', source: 'deezer', title: 'Alt', artist: 'Sync Band' };
+        try {
+          stats = { months: { '2026-01': Object.assign(CMStats.emptyMonth(), { secs: 5000, plays: 30 }) }, weeks: {} };
+          history = [{ entry, plays: 3, first: 1000, last: 2000 }];
+          state.taste.tracks = { 'smoke|old': { value: 1, at: 3000 } };
+          await runSync('smoke-before');
+          const lists = state.collection.favorites.length + state.collection.playlists.length;
+          // Worst case: the sync state survived, the data did not.
+          state.collection.favorites = [];
+          state.collection.playlists = [];
+          state.taste.tracks = {};
+          stats = { months: { '2026-01': Object.assign(CMStats.emptyMonth(), { secs: 60, plays: 1 }) }, weeks: {} };
+          history = [];
+          state.settings.theme = 'nacht';
+          distrustSyncState();
+          const result = await runSync('smoke-loss');
+          return {
+            ok: Boolean(result && result.ok),
+            secs: CMStats.totalSeconds(stats.months),
+            history: history.map((row) => row.entry.id),
+            theme: state.settings.theme,
+            taste: Boolean(state.taste.tracks['smoke|old']),
+            lists: lists > 0 && state.collection.favorites.length + state.collection.playlists.length === lists,
+          };
+        } finally {
+          state.taste.tracks = keep.taste;
+          stats = keep.stats;
+          history = keep.history;
+          writeJSON(STORAGE.stats, stats);
+          writeJSON(STORAGE.history, history);
+        }
+      }
       if (step === 'enable') {
         const result = await enableSync();
         return {

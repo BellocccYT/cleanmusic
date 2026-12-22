@@ -246,6 +246,16 @@ const codeFor = (fill) => protocol.codeFrom(new Uint8Array(16).fill(fill));
     assert.equal(S.validDeviceId('ab'), false);
   });
 
+  await check('changedAt: a device without memory never overrules the server with defaults', () => {
+    const now = 1000;
+    assert.equal(S.changedAt({ known: true, onServer: true, at: 5, now }), now, 'normal change');
+    assert.equal(S.changedAt({ known: false, onServer: false, at: 5, now }), now, 'really new');
+    assert.equal(S.changedAt({ known: false, onServer: true, at: 0, now }), 0, 'fresh settings lose');
+    assert.equal(S.changedAt({ known: false, onServer: true, at: 700, now }), 700, 'own date decides');
+    assert.equal(S.changedAt({ known: false, onServer: true, at: 5000, now }), now, 'never in the future');
+    assert.equal(S.changedAt({ known: false, onServer: true, own: true, at: 0, now }), now, 'own counters were joined before');
+  });
+
   await check('network contract (Android/web): endpoints, server and PoW match lib', async () => {
     assert.equal(S.SERVER, social.DEFAULT_SERVER);
     assert.equal(
