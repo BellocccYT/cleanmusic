@@ -13472,11 +13472,12 @@
     return Boolean(state.settings.streamSafe);
   }
 
-  // Free licence known: NCS, CC0, CC BY, Public Domain, CC BY confirmed by the source plugin.
+  // Free licence known: NCS, CC0, CC BY, Public Domain, CC BY confirmed by the
+  // source plugin – one rule with the recipe licence filter (licenseCategory);
+  // CC BY-NC/-ND/-SA is no free CC BY.
   function streamSafe(entry) {
     if (!entry) return false;
-    const key = licenseKey(entry.license);
-    return key === 'free' || key === 'by' || key === 'ncs' || entry.ytLicense === 'cc-by';
+    return licenseCategory(entry) !== 'other';
   }
 
   function updateStreamBadge() {

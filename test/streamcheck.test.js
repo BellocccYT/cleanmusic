@@ -35,8 +35,7 @@ const plain = (value) => JSON.parse(JSON.stringify(value));
 // The same rule as streamSafe() in renderer/app.js.
 function appStreamSafe(entry) {
   if (!entry) return false;
-  const key = E.licenseKey(entry.license);
-  return key === 'free' || key === 'by' || key === 'ncs' || entry.ytLicense === 'cc-by';
+  return E.licenseCategory(entry) !== 'other';
 }
 
 const plugin = { id: 'ytdlp', source: { id: 'youtube', label: 'YouTube' } };
@@ -90,6 +89,17 @@ check('Unklar: lokal, Plugin ohne Lizenz, freie Quelle mit anderer Lizenz', () =
   assert.equal(C.classify(ccNc).reason, 'unknownLicense');
   assert.equal(C.classify({ id: 'x', kind: 'weird', title: 'X' }).reason, 'unknown');
   assert.equal(C.classify(null).level, 'unclear');
+});
+
+check('CC BY-NC/-ND/-SA: unklar, nicht frei', () => {
+  ['CC BY-NC 4.0', 'CC BY-ND 4.0', 'CC BY-SA 4.0', 'CC BY-NC-SA 3.0', 'CC BY NonCommercial'].forEach((license) => {
+    const entry = E.openverseEntry({ id: license, title: license, artist: 'X', url: 'https://x/y.mp3', license });
+    assert.deepEqual(plain(C.classify(entry)), { level: 'unclear', reason: 'restrictedLicense', license: 'other', credit: false }, license);
+    assert.equal(appStreamSafe(entry), false, license);
+  });
+  // A plugin CC flag does not beat a stored NC licence.
+  const mixed = Object.assign({}, pluginCc, { license: 'CC BY-NC 4.0' });
+  assert.equal(C.classify(mixed).level, 'unclear');
 });
 
 check('Riskant: Deezer/Apple-Vorschauen und Katalogsongs über ein Plugin', () => {

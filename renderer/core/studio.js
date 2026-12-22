@@ -144,12 +144,15 @@
     return timelineLayout(clips).total;
   }
 
-  // "free" | "by" | "ncs" | "other" – same rules as app.js licenseKey().
+  // "free" | "by" | "ncs" | "other" – same rules as CMEntries.licenseKey()
+  // (core/entries.js): "CC BY-NC/-ND/-SA" is no free CC BY.
   function licenseKey(license) {
-    const value = String(license || '').toLowerCase();
+    const value = String(license || '').toLowerCase().trim();
     if (value === 'cc0' || value === 'public domain') return 'free';
     if (value === 'ncs') return 'ncs';
-    if (value.startsWith('cc by')) return 'by';
+    const restricted =
+      /(^|[^a-z])(nc|nd|sa)([^a-z]|$)/.test(value) || /non-?\s?commercial|no-?\s?deriv|share-?\s?alike/.test(value);
+    if (value.startsWith('cc by') && !restricted) return 'by';
     return 'other';
   }
 

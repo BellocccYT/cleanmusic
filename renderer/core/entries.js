@@ -126,18 +126,30 @@
     };
   }
 
-  function licenseKey(license) {
+  // CC licences with NonCommercial, NoDerivatives or ShareAlike are no free
+  // CC BY: "CC BY-NC 4.0" starts with "cc by" too. Same tokens as
+  // restricted() in core/freeaudio.js.
+  function licenseRestricted(license) {
     const value = String(license || '').toLowerCase();
+    return (
+      /(^|[^a-z])(nc|nd|sa)([^a-z]|$)/.test(value) ||
+      /non-?\s?commercial|no-?\s?deriv|share-?\s?alike/.test(value)
+    );
+  }
+
+  function licenseKey(license) {
+    const value = String(license || '').toLowerCase().trim();
     if (value === 'cc0' || value === 'public domain') return 'free';
     if (value === 'ncs') return 'ncs';
-    if (value.startsWith('cc by')) return 'by';
+    if (value.startsWith('cc by') && !licenseRestricted(value)) return 'by';
     return 'other';
   }
 
-  // Licence filter category for a recipe. Plugin-confirmed CC counts as CC BY.
+  // Licence filter category for a recipe. Plugin-confirmed CC counts as CC BY –
+  // unless the stored licence itself names a restriction.
   function licenseCategory(entry) {
     const key = licenseKey(entry && entry.license);
-    if (key === 'other' && entry && entry.ytLicense === 'cc-by') return 'by';
+    if (key === 'other' && entry && entry.ytLicense === 'cc-by' && !licenseRestricted(entry.license)) return 'by';
     return key;
   }
 
@@ -217,6 +229,7 @@
     classicEntry,
     openverseEntry,
     licenseKey,
+    licenseRestricted,
     licenseCategory,
     localEntry,
     radioEntry,

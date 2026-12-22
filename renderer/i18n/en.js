@@ -2111,6 +2111,7 @@
     'scheck.reason.local': 'Local file – may be your own or bought music. Only you know whether you may stream it.',
     'scheck.reason.pluginUnknown': 'Full track without licence information – cannot be placed for sure.',
     'scheck.reason.unknownLicense': 'Licence not recognised.',
+    'scheck.reason.restrictedLicense': 'CC licence with a restriction (NC, ND or SA) – not a free CC BY, not simply usable in a stream.',
     'scheck.reason.unknown': 'Source cannot be placed for sure.',
     'scheck.reason.catalog': 'Label catalogue music (Deezer/Apple preview) – often detected.',
     'scheck.reason.pluginCatalog': 'Full track of a catalogue song – often detected.',

@@ -106,6 +106,10 @@ check('licence key and stream-safety follow the app rules', () => {
   assert.equal(S.licenseKey('CC BY 4.0'), 'by');
   assert.equal(S.licenseKey('NCS'), 'ncs');
   assert.equal(S.licenseKey('© alle Rechte'), 'other');
+  assert.equal(S.licenseKey('CC BY-NC 4.0'), 'other');
+  assert.equal(S.licenseKey('CC BY-SA 3.0'), 'other');
+  assert.equal(S.licenseKey('CC BY-ND 4.0'), 'other');
+  assert.equal(S.licenseKey('CC BY laut Uploader'), 'by');
   assert.equal(S.isStreamSafe([clip({ license: 'CC0' }), clip({ license: 'CC BY 3.0' })]), true);
   assert.equal(S.isStreamSafe([clip({ license: 'CC0' }), clip({ license: '©' })]), false);
 });

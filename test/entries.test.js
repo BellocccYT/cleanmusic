@@ -128,6 +128,19 @@ check('licenseKey and licenseCategory', () => {
   assert.equal(E.licenseCategory(null), 'other');
 });
 
+check('licenseKey: CC BY-NC/-ND/-SA is no free CC BY', () => {
+  ['CC BY-NC 4.0', 'CC BY-ND 4.0', 'CC BY-SA 4.0', 'CC BY-NC-ND 4.0', 'cc by nc 3.0', 'CC BY NonCommercial', 'CC BY ShareAlike'].forEach((license) => {
+    assert.equal(E.licenseKey(license), 'other', license);
+    assert.equal(E.licenseRestricted(license), true, license);
+  });
+  // Plain CC BY stays CC BY, including the plugin label and German words.
+  ['CC BY', 'CC BY 4.0', ' CC BY 3.0 ', 'CC BY laut Uploader', 'CC BY 4.0 International'].forEach((license) => {
+    assert.equal(E.licenseKey(license), 'by', license);
+    assert.equal(E.licenseRestricted(license), false, license);
+  });
+  assert.equal(E.licenseCategory({ license: 'CC BY-NC 4.0', ytLicense: 'cc-by' }), 'other');
+});
+
 check('localEntry and radioEntry', () => {
   const local = plain(E.localEntry({ path: 'C:\\Musik\\a.mp3', title: 'A', artist: 'B', url: 'file:///a.mp3', dir: 'Musik' }));
   assert.equal(local.id, 'local:C:\\Musik\\a.mp3');

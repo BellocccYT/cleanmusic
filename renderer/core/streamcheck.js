@@ -13,7 +13,8 @@
  *             Public Domain, CC BY, CC BY confirmed by the source plugin);
  *             `credit: true` when the licence asks for a credit line
  * - 'unclear' local files (may be own music), plugin titles without a
- *             licence, anything that cannot be placed
+ *             licence, CC licences with NC/ND/SA, anything that cannot be
+ *             placed
  * - 'risky'   label catalogue music: Deezer/Apple previews, charts, full
  *             plugin titles of catalogue songs
  * - 'na'      radio and podcasts (not checkable; they do not belong in
@@ -80,6 +81,11 @@
       return { level: 'free', reason: 'free', license, credit: false };
     }
 
+    // A CC licence with NC/ND/SA: no free CC BY, but no label catalogue either.
+    const entries = root.CMEntries;
+    if (entries && typeof entries.licenseRestricted === 'function' && entries.licenseRestricted(entry.license)) {
+      return { level: 'unclear', reason: 'restrictedLicense', license, credit: false };
+    }
     if (kind === 'local') return { level: 'unclear', reason: 'local', license, credit: false };
     if (kind === 'preview') return { level: 'risky', reason: 'catalog', license, credit: false };
     if (kind === 'plugin') {

@@ -2129,6 +2129,7 @@
     'scheck.reason.local': 'Lokale Datei – kann eigene oder gekaufte Musik sein. Ob du sie streamen darfst, weißt nur du.',
     'scheck.reason.pluginUnknown': 'Voller Titel ohne Lizenzangabe – nicht sicher zuzuordnen.',
     'scheck.reason.unknownLicense': 'Lizenz nicht erkannt.',
+    'scheck.reason.restrictedLicense': 'CC-Lizenz mit Einschränkung (NC, ND oder SA) – keine freie CC BY, im Stream nicht ohne Weiteres nutzbar.',
     'scheck.reason.unknown': 'Quelle nicht sicher zuzuordnen.',
     'scheck.reason.catalog': 'Katalogmusik von Labels (Vorschau aus Deezer/Apple) – wird oft erkannt.',
     'scheck.reason.pluginCatalog': 'Voller Titel eines Katalogsongs – wird oft erkannt.',
