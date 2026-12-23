@@ -3,6 +3,33 @@
 Stand: 01.12.2026 · Entscheidungen des Betreibers: **echter Abgleich** (inkl. Löschen), **Kopplung
 per QR-Code statt Konto mit Name + Passwort** (erste Fassung mit Passwort ist verworfen).
 
+## Konto mit Kontonummer und zweitem Faktor (2.19, 23.12.2026)
+
+Aus „Geräte & Abgleich“ wird das **CleanMusic-Konto** (Einstellungen → Profil), wie bei Mullvad nur mit
+einer Nummer:
+
+- **Kontonummer:** 20 Ziffern (19 zufällig ≈ 63 Bit + Luhn-Prüfziffer), Blöcke zu vier. Sie ersetzt den
+  Notfall-Code: `CMSync.recoveryKeys(nummer)` streckt sie mit PBKDF2-SHA-256 (600 000 Runden, Salz
+  `cleanmusic-account-v1`), danach dieselben HKDF-Infos wie bisher (`cm-rec-auth`/`cm-rec-wrap`). Der Server
+  merkt keinen Unterschied – **Anmelden mit Nummer läuft auf dem Live-Server ohne Deploy**. Alte
+  25-stellige Notfall-Codes gehen weiter (vor 2.19 gab es in der App kein Feld, um sie einzugeben).
+- **Zweiter Faktor (braucht den Deploy):** `lib/totp.js` (RFC 6238, SHA-1, 6 Ziffern, 30 s, ±1 Schritt) und
+  `server/social/src/totp.js` (Tabelle `sync_totp`): `POST /v1/sync/totp/start` → Geheimnis,
+  `/totp/confirm {otp}` → 8 Ersatz-Codes (nur Hashes gespeichert), `/totp/off {otp}`. Verlangt bei `recover`
+  und `recovery` (neue Nummer); Koppeln per QR von einem angemeldeten Gerät braucht ihn nicht. Kein Code gilt
+  zweimal, 5 Fehlversuche je 15 Minuten und 20 am Tag. Fehler: `zweifaktor`, `zweifaktor-falsch`,
+  `zweifaktor-gesperrt` (429), `zweifaktor-an`, `zweifaktor-fehlt`. `sessions`/`recover`/`create` liefern
+  `account: { created, totp, backupCodes }`; fehlt `totp`, zeigt die App „Kommt, sobald der Server
+  aktualisiert ist“.
+- **Mehr Datensätze:** `account:main` (Nummer für die eigenen Geräte), `month:<Gerät>:<JJJJ-MM>` (gepackt),
+  `stats:<Gerät>` (nur noch Wochen), `achievements:main`, `extras:main`, `follow:<id>`, `podcast:<Feed>`,
+  `credit:<id>`, `social:main` (Schlüssel des Freunde-Kontos, vom Hauptprozess mit dem Datenschlüssel
+  versiegelt). Fortschritt wird verbunden (Maximum/Vereinigung), nie als gelöscht gemeldet.
+  Ältere Versionen überspringen unbekannte Typen. Hörzeit anderer Geräte liegt in
+  `cleanmusic.syncpeers.v1` und zählt in Rückblick, „Dein Jahr“ und Erfolgen mit (`accountMonths()`).
+
+Der Rest dieses Plans beschreibt den Stand vor 2.19.
+
 ## Ziel
 
 PC, Handy und Web-App werden einmal miteinander gekoppelt, danach sind Favoriten, Playlists, Ordner,

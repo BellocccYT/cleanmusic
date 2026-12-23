@@ -16,6 +16,7 @@ import { Miniflare, convertV4MiniflareOptions } from 'miniflare';
 const require = createRequire(import.meta.url);
 const proto = require('../../../lib/social-protocol.js');
 const sp = require('../../../lib/sync-protocol.js');
+const totp = require('../../../lib/totp.js');
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ADMIN = 'b'.repeat(40);
 const TOMBSTONE_TTL = 1500;
@@ -50,7 +51,7 @@ before(async () => {
       TEST_LIMITS: JSON.stringify({
         syncAccountsPerIp: 4,
         syncRedeemPerIp: 5,
-        syncRecoverPerIp: 4,
+        syncRecoverPerIp: 8,
         syncLinkTtlMs: LINK_TTL,
         syncAccountRecords: 6,
         syncRecordChars: 2000,
@@ -172,7 +173,9 @@ function record(dataKey, type, id, payload, options = {}) {
 
 test('status meldet den Abgleich, unbekannte Sync-Pfade sind 404', async () => {
   const status = await mf.dispatchFetch('http://social.test/v1/status');
-  assert.equal((await status.json()).sync, true);
+  const info = await status.json();
+  assert.equal(info.sync, true);
+  assert.equal(info.totp, true);
   assert.equal((await call('POST', '/v1/sync/nope', {})).status, 404);
   assert.equal((await call('GET', '/v1/sync/create')).status, 404);
   assert.equal((await call('POST', '/v1/sync/login', {})).status, 404, 'kein Passwort-Login mehr');
@@ -400,6 +403,91 @@ test('Notfall-Code: falscher Code, Tippfehler verziehen, neuer Code ersetzt den 
   const fresh = await call('POST', '/v1/sync/recover', { recoveryAuth: next.auth }, { ip: nextIp() });
   assert.equal(fresh.status, 200);
   assert.ok(aesUnwrap(next.wrap, fresh.data.recoveryWrapped).equals(pc.dataKey));
+});
+
+/** Zwei-Faktor-Schutz einschalten wie die App: Geheimnis holen, mit einem Code bestätigen. */
+async function enableTotp(owner, shift = -1) {
+  const started = await call('POST', '/v1/sync/totp/start', {}, { token: owner.token });
+  assert.equal(started.status, 201, JSON.stringify(started.data));
+  const { secret } = started.data;
+  const code = (at) => totp.codeAt(secret, totp.step(Date.now()) + at);
+  const done = await call('POST', '/v1/sync/totp/confirm', { otp: await code(shift) }, { token: owner.token });
+  assert.equal(done.status, 200, JSON.stringify(done.data));
+  return { secret, code, backup: done.data.backup };
+}
+
+test('2FA: ohne Code keine Anmeldung, Code gilt einmal, Ersatz-Codes', async () => {
+  const pc = await createGroup();
+  const rec = codeKeys(pc.code, 'rec');
+  const login = (otp, ip) => call('POST', '/v1/sync/recover', { recoveryAuth: rec.auth, device: 'Neuer PC', otp }, { ip: ip || nextIp() });
+
+  // Nur begonnen, nie bestätigt: noch kein Schutz, niemand sperrt sich aus.
+  await call('POST', '/v1/sync/totp/start', {}, { token: pc.token });
+  assert.equal((await login()).status, 200);
+  const badSetup = await call('POST', '/v1/sync/totp/confirm', { otp: '000000' }, { token: pc.token });
+  assert.equal(badSetup.data.error, 'zweifaktor-falsch');
+
+  const factor = await enableTotp(pc);
+  assert.equal(factor.backup.length, 8);
+  assert.ok(factor.backup.every((code) => /^[0-9A-Z]{5}-[0-9A-Z]{5}$/.test(code)));
+  const info = await call('GET', '/v1/sync/sessions', undefined, { token: pc.token });
+  assert.equal(info.data.account.totp, true);
+  assert.equal(info.data.account.backupCodes, 8);
+  assert.equal(JSON.stringify(info.data).includes(factor.secret), false, 'das Geheimnis kommt nie zurück');
+  assert.equal((await call('POST', '/v1/sync/totp/start', {}, { token: pc.token })).status, 409, 'kein stilles Überschreiben');
+
+  const without = await login();
+  assert.equal(without.status, 401);
+  assert.equal(without.data.error, 'zweifaktor');
+  assert.equal(without.data.recoveryWrapped, undefined, 'ohne Code auch kein verpackter Schlüssel');
+  assert.equal((await login('123')).data.error, 'zweifaktor');
+
+  const current = await factor.code(0);
+  const ok = await login(current);
+  assert.equal(ok.status, 200, JSON.stringify(ok.data));
+  assert.ok(aesUnwrap(rec.wrap, ok.data.recoveryWrapped).equals(pc.dataKey));
+  assert.equal((await login(current)).data.error, 'zweifaktor-falsch', 'derselbe Code gilt kein zweites Mal');
+
+  const backup = await login(factor.backup[0].toLowerCase());
+  assert.equal(backup.status, 200, JSON.stringify(backup.data));
+  assert.equal(backup.data.account.backupCodes, 7);
+  assert.equal((await login(factor.backup[0])).data.error, 'zweifaktor-falsch', 'Ersatz-Codes gelten einmal');
+
+  // Koppeln per QR von einem angemeldeten Gerät braucht keinen Code.
+  assert.equal((await pairDevice({ dataKey: pc.dataKey, token: backup.data.token })).result.status, 200);
+});
+
+test('2FA: Raten wird gebremst – auch der richtige Code hilft dann nicht', async () => {
+  const pc = await createGroup();
+  const factor = await enableTotp(pc);
+  const rec = codeKeys(pc.code, 'rec');
+  const right = await factor.code(0);
+  const wrong = right === '111111' ? '222222' : '111111';
+  const answers = [];
+  // Jeder Versuch aus einem anderen Netz: die Bremse gilt je Konto.
+  for (let index = 0; index < 6; index += 1) {
+    answers.push((await call('POST', '/v1/sync/recover', { recoveryAuth: rec.auth, otp: wrong }, { ip: nextIp() })).data.error);
+  }
+  assert.deepEqual(answers, [...Array(5).fill('zweifaktor-falsch'), 'zweifaktor-gesperrt']);
+  const locked = await call('POST', '/v1/sync/recover', { recoveryAuth: rec.auth, otp: right }, { ip: nextIp() });
+  assert.equal(locked.status, 429);
+  assert.equal((await call('GET', '/v1/sync/pull', undefined, { token: pc.token })).status, 200, 'angemeldete Geräte laufen weiter');
+});
+
+test('2FA: Kontonummer tauschen und Abschalten nur mit Code', async () => {
+  const pc = await createGroup();
+  const factor = await enableTotp(pc);
+  const next = codeKeys(sp.codeFrom(crypto.randomBytes(16)), 'rec');
+  const rotate = (otp) =>
+    call('POST', '/v1/sync/recovery', { recoveryAuth: next.auth, recoveryWrapped: aesWrap(next.wrap, pc.dataKey), otp }, { token: pc.token });
+  assert.equal((await rotate()).data.error, 'zweifaktor');
+  assert.equal((await rotate(await factor.code(0))).status, 200);
+
+  assert.equal((await call('POST', '/v1/sync/totp/off', {}, { token: pc.token })).data.error, 'zweifaktor');
+  assert.equal((await call('POST', '/v1/sync/totp/off', { otp: factor.backup[3] }, { token: pc.token })).status, 200);
+  assert.equal((await call('GET', '/v1/sync/sessions', undefined, { token: pc.token })).data.account.totp, false);
+  assert.equal((await call('POST', '/v1/sync/recover', { recoveryAuth: next.auth }, { ip: nextIp() })).status, 200);
+  assert.equal((await call('POST', '/v1/sync/totp/start', {}, {})).status, 401, 'nur mit Sitzung');
 });
 
 test('Abgleich löschen: nur mit Bestätigung, danach ist alles weg', async () => {

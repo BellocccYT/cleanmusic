@@ -119,7 +119,7 @@
   box.addEventListener('click', () => {
     if (navigator.clipboard) {
       navigator.clipboard.writeText(formatted).then(() => {
-        hint.textContent = 'Code kopiert – in CleanMusic unter Einstellungen → System → Geräte & Abgleich einfügen.';
+        hint.textContent = 'Code kopiert – in CleanMusic unter Einstellungen → Profil → „Anmelden“ einfügen (bis 2.18: System → Geräte & Abgleich).';
       });
     }
   });

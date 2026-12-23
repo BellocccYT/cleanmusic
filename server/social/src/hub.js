@@ -15,7 +15,7 @@
  *   cleanup.js    the 10-minute housekeeping job
  *   codes.js      friend codes for one or several people (2.8)
  *   groups.js, requests.js, presence.js, rooms.js – feature modules
- *   sync.js, vault.js – Konto & Abgleich (Name + Passwort, Ende-zu-Ende, Tresor je Konto)
+ *   sync.js, totp.js, vault.js – Konto & Abgleich (Kontonummer, 2FA, Ende-zu-Ende, Tresor je Konto)
  *
  * Stored: public key + account id, display name, friends, blocks, open
  * friend codes (hashed, 24 h), the last activity (10 min), reactions (24 h),
@@ -125,6 +125,7 @@ export class SocialHub extends DurableObject {
       version: 1,
       enabled: this.enabled(),
       sync: sync.enabled(this),
+      totp: true,
       pow: this.powBits(),
       limits: {
         friends: this.limits.friends,
@@ -182,7 +183,7 @@ export class SocialHub extends DurableObject {
     try {
       if (method === 'GET' && path === '/v1/status') return json(this.status());
       if (path.startsWith('/v1/admin/')) return await adminTools.handle(this, request, method, path, now);
-      // Konto & Abgleich: eigene Anmeldung per Name + Passwort (Bearer-Token), nicht signiert.
+      // Konto & Abgleich: eigene Anmeldung per Kontonummer bzw. Kopplung (Bearer-Token), nicht signiert.
       if (path.startsWith('/v1/sync/')) return await sync.handle(this, request, method, path, now);
       if (!proto.isEndpoint(method, path)) return fail(404, 'unbekannt', 'Diese Adresse gibt es nicht.');
 

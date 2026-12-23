@@ -66,6 +66,9 @@
     };
   }
 
+  // Account number: 20 digits (core/account.js), kept next to the data key.
+  const cleanNumber = (value) => (/^\d{20}$/.test(String(value || '')) ? String(value) : '');
+
   function cleanRow(row) {
     const source = row && typeof row === 'object' ? row : {};
     return {
@@ -74,6 +77,7 @@
       device: typeof source.device === 'string' ? source.device : '',
       enabled: Boolean(source.enabled),
       account: typeof source.account === 'string' ? source.account : '',
+      number: cleanNumber(source.number),
       lastSyncAt: Number(source.lastSyncAt) || 0,
     };
   }
@@ -129,6 +133,7 @@
       hasSession: false,
       account: '',
       device: '',
+      hasNumber: false,
       lastSyncAt: 0,
       server,
     });
@@ -142,6 +147,7 @@
         hasSession: Boolean(stored && stored.token),
         account: (stored && stored.account) || '',
         device: (stored && stored.device) || '',
+        hasNumber: Boolean(stored && stored.number),
         lastSyncAt: (stored && stored.lastSyncAt) || 0,
         server,
       };
@@ -150,7 +156,7 @@
     async function secrets() {
       const stored = await read();
       if (!stored || !stored.enabled || !stored.dataKey) return null;
-      return { dataKey: stored.dataKey, device: stored.device, account: stored.account };
+      return { dataKey: stored.dataKey, device: stored.device, account: stored.account, number: stored.number || '' };
     }
 
     async function statusBits() {
@@ -233,7 +239,9 @@
           dataKey: (stored && stored.dataKey) || '',
           device: (stored && stored.device) || '',
           enabled: true,
-          account: String(answer.account || (stored && stored.account) || ''),
+          account: typeof answer.account === 'string' ? answer.account : '',
+          // Signing in or pairing may lead to another account: adopt() sets it again.
+          number: '',
           lastSyncAt: Date.now(),
         });
       }
@@ -254,6 +262,7 @@
           device,
           enabled: data.enabled !== false,
           account: String(data.account || stored.account || ''),
+          number: cleanNumber(data.number) || stored.number || '',
           lastSyncAt: stored.lastSyncAt || 0,
         })
       );
@@ -266,6 +275,12 @@
       if (!stored) return Object.assign({ ok: true }, await status());
       await write(Object.assign({}, stored, { enabled: false }));
       return Object.assign({ ok: true }, await status());
+    }
+
+    async function resume() {
+      const stored = await read();
+      if (stored && stored.token && stored.dataKey) await write(Object.assign({}, stored, { enabled: true }));
+      return Object.assign({ ok: Boolean(stored) }, await status());
     }
 
     async function touch() {
@@ -286,6 +301,7 @@
       request,
       adopt,
       disable,
+      resume,
       touch,
       forget,
       // No QR generator on Android/web: the panel shows link + code instead.

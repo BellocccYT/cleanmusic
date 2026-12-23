@@ -237,6 +237,99 @@
     return out;
   }
 
+  /* --- several devices (2.19) ----------------------------------------- */
+
+  const MONTH_RE = /^\d{4}-\d{2}$/;
+  const PEER_ROWS = 60; // titles/artists kept per month of another device
+
+  const plainObject = (value) => (value && typeof value === 'object' && !Array.isArray(value) ? value : {});
+  const amount = (value) => (Number.isFinite(Number(value)) ? Number(value) : 0);
+
+  function topRows(rows, keep) {
+    const list = Object.entries(plainObject(rows)).filter(([, row]) => row && typeof row === 'object');
+    if (list.length > keep) list.sort((a, b) => amount(b[1].s) - amount(a[1].s)).splice(keep);
+    return list;
+  }
+
+  /** Another device's month, small enough to keep a year of them locally. */
+  function slimMonth(bucket) {
+    const source = plainObject(bucket);
+    const out = emptyMonth();
+    out.secs = amount(source.secs);
+    out.plays = amount(source.plays);
+    out.hours = out.hours.map((_, hour) => amount((Array.isArray(source.hours) ? source.hours : [])[hour]));
+    Object.entries(plainObject(source.sources)).forEach(([name, value]) => {
+      out.sources[name] = amount(value);
+    });
+    topRows(source.tracks, PEER_ROWS).forEach(([id, row]) => {
+      out.tracks[id] = { s: amount(row.s), p: amount(row.p), e: row.e || null };
+    });
+    topRows(source.artists, PEER_ROWS).forEach(([name, row]) => {
+      out.artists[name] = { s: amount(row.s), p: amount(row.p) };
+    });
+    return out;
+  }
+
+  /**
+   * Is `part` already in `whole`? Happens when somebody imported a backup of
+   * the old PC and then signs in to the account that has the old PC as well.
+   * Counters only grow, so a copy is never ahead in any hour or title.
+   */
+  function covers(whole, part) {
+    const big = plainObject(whole);
+    const small = plainObject(part);
+    if (!(amount(small.secs) > 0) || amount(small.secs) > amount(big.secs) + 1) return false;
+    const hours = Array.isArray(big.hours) ? big.hours : [];
+    if ((Array.isArray(small.hours) ? small.hours : []).some((value, hour) => amount(value) > amount(hours[hour]) + 1)) return false;
+    const tracks = topRows(small.tracks, PEER_ROWS);
+    const known = plainObject(big.tracks);
+    const same = tracks.filter(([id, row]) => known[id] && amount(known[id].s) + 1 >= amount(row.s)).length;
+    // The big one forgets its shortest titles (TRACK_KEEP), so nearly all is enough.
+    return tracks.length ? same >= tracks.length * 0.9 : Object.keys(plainObject(small.sources)).length > 0;
+  }
+
+  function addBucket(target, source) {
+    target.secs += amount(source.secs);
+    target.plays += amount(source.plays);
+    target.hours = target.hours.map((value, hour) => value + amount((Array.isArray(source.hours) ? source.hours : [])[hour]));
+    Object.entries(plainObject(source.sources)).forEach(([name, value]) => {
+      target.sources[name] = amount(target.sources[name]) + amount(value);
+    });
+    ['tracks', 'artists'].forEach((group) => {
+      Object.entries(plainObject(source[group])).forEach(([id, row]) => {
+        if (!row || typeof row !== 'object') return;
+        const known = target[group][id] || (target[group][id] = { s: 0, p: 0, ...(row.e ? { e: row.e } : {}) });
+        known.s += amount(row.s);
+        known.p += amount(row.p);
+      });
+    });
+    return target;
+  }
+
+  /**
+   * Months of the whole account: this device plus the others ({ id: { months } }).
+   * Without other devices the own object comes back untouched.
+   */
+  function accountMonths(own, peers) {
+    const others = Object.values(plainObject(peers)).filter((peer) => peer && typeof peer === 'object');
+    if (!others.length) return plainObject(own);
+    const keys = new Set(Object.keys(plainObject(own)));
+    others.forEach((peer) => Object.keys(plainObject(peer.months)).forEach((key) => keys.add(key)));
+    const out = {};
+    keys.forEach((key) => {
+      if (!MONTH_RE.test(key)) return;
+      const rows = [plainObject(own)[key], ...others.map((peer) => plainObject(peer.months)[key])]
+        .filter((bucket) => bucket && typeof bucket === 'object')
+        .sort((a, b) => amount(b.secs) - amount(a.secs));
+      const used = [];
+      rows.forEach((bucket) => {
+        if (!used.some((other) => covers(other, bucket))) used.push(bucket);
+      });
+      out[key] = used.length === 1 ? used[0] : used.reduce(addBucket, emptyMonth());
+    });
+    return out;
+  }
+
   // Total listening seconds across all months (Ko-fi hint, checks).
   function totalSeconds(months) {
     return Object.values(months && typeof months === 'object' ? months : {}).reduce(
@@ -254,6 +347,9 @@
     play,
     review,
     mergeMax,
+    slimMonth,
+    covers,
+    accountMonths,
     totalSeconds,
   };
 

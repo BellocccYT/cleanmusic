@@ -34,7 +34,10 @@ const THEMES = [
   { id: 'nacht', sizes: [[1440, 900], [1024, 700]] },
   { id: 'tag', sizes: [[1440, 900]] },
   { id: 'synthwave', sizes: [[1440, 900]] },
-].filter((theme) => !ONLY_THEMES.length || ONLY_THEMES.includes(theme.id));
+]
+  .filter((theme) => !ONLY_THEMES.length || ONLY_THEMES.includes(theme.id))
+  // CM_SHOOT_SIZE=1920x1000 replaces the sizes, CM_SHOOT_NAV=top uses the top navigation.
+  .map((theme) => (/^\d+x\d+$/.test(process.env.CM_SHOOT_SIZE || '') ? { id: theme.id, sizes: [process.env.CM_SHOOT_SIZE.split('x').map(Number)] } : theme));
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -97,6 +100,7 @@ function seedScript(version) {
     Object.keys(data).forEach((key) => localStorage.setItem(key, JSON.stringify(data[key])));
     const settings = JSON.parse(localStorage.getItem('cleanmusic.settings.v1') || '{}');
     settings.onboarded = true;
+    settings.navLayout = ${JSON.stringify(process.env.CM_SHOOT_NAV === 'top' ? 'top' : 'side')};
     localStorage.setItem('cleanmusic.settings.v1', JSON.stringify(settings));
     return true;
   })()`;
@@ -151,8 +155,17 @@ const VIEWS = [
   ['home', `window.CleanMusic.showView('home')`],
   ['sidebar', `(window.CleanMusic.showView('home'), document.querySelector('#btn-nav-new').click(), document.querySelector('[data-nav-toggle="more"]').click())`],
   ['playermore', `(window.CleanMusic.showView('home'), document.querySelector('#player-more > summary').click())`],
-  ['search', `window.CleanMusic.search('Daft Punk')`, 2600],
+  ['search', `(window.CleanMusic.search('Daft Punk'), window.CleanMusic.showView('search'))`, 2600],
+  ['community', `window.CleanMusic.search('Lofi'), window.CleanMusic.showView('search'), new Promise((r) => setTimeout(r, 3000)).then(() => document.querySelector('[data-community-playlist]').click())`, 3000],
   ['favorites', `window.CleanMusic.showView('favorites')`],
+  ['history', `window.CleanMusic.showView('history')`],
+  ['local', `window.CleanMusic.showView('local')`],
+  ['achievements', `window.CleanMusic.showView('achievements')`],
+  ['review', `window.CleanMusic.showView('review')`],
+  ['creator', `window.CleanMusic.showView('creator')`, 2600],
+  ['podcasts', `window.CleanMusic.showView('podcasts')`],
+  ['presets', `window.CleanMusic.showView('presets')`],
+  ['system', `window.CleanMusic.openSettings('system')`],
   ['playlist', `document.querySelector('#sidebar [data-playlist="shoot-pl-1"]').click()`],
   ['radio', `window.CleanMusic.showView('radio')`, 2600],
   ['mixes', `window.CleanMusic.showView('mixes')`],

@@ -35,6 +35,7 @@
   const SKIP = new Set([
     KEY,
     key('sync'),
+    key('syncpeers'), // comes back from the account
     key('room'),
     key('quarantine'),
     key('ovcache'),

@@ -147,6 +147,12 @@ Suche erscheinen zusätzlich die aktuellen Deezer-Charts. Ist der Suchbegriff ei
 **Künstler**, steht sein Profil mit Foto, Fans und Veröffentlichungen ganz oben –
 ein Klick öffnet Top-Titel, Alben und Künstler-Radio.
 
+- **Community-Playlists (ab 2.19):** Neben den Titeln stehen öffentliche Playlists, die andere
+  Leute bei Deezer veröffentlicht haben. Öffnen, abspielen, mischen, in die Warteschlange legen
+  oder als eigene Playlist speichern. Namen, die wie eine E-Mail-Adresse aussehen, zeigt
+  CleanMusic nicht an. Die Titel sind wie in der Suche 30-Sekunden-Vorschauen, volle Titel kommen
+  über ein Quellen-Plugin.
+
 - **Vorschauen (30 s)** laufen komplett in der App – über die offiziellen
   Preview-URLs von Apple (iTunes Search API) und Deezer. Kein Login nötig.
 - **Volle Titel** laufen dort, wo es geht: lokale Dateien, Apple Music über
@@ -877,17 +883,20 @@ ihre eigenen Optionen; die Tab-Leiste bleibt beim Scrollen oben stehen.
   Wünsche automatisch angenommen; „Nur stream-sichere Titel“ nutzt den bestehenden Filter.
   Standardmäßig **aus**, alles bleibt im lokalen Netz.
 
-- **Geräte & Abgleich** (*Einstellungen → System → Geräte & Abgleich*, ab 2.12): PC, Handy und
-  Web-App einmal per Code koppeln, danach gleichen sich **Favoriten, Playlists, Ordner, „Später
-  hören“, Einstellungen, Geschmack und Hörzeit** ab – auch Löschen. **Ende-zu-Ende verschlüsselt**:
-  Der Server sieht nur Prüfwerte (Hashes) der Codes, verschlüsselte Datensätze mit Zeitstempel/Größe
-  und Gerätenamen. „Einschalten“ zeigt **einmal** einen **Notfall-Code** (gut aufheben – alle Geräte
-  weg und kein Code = Daten weg); weitere Geräte kommen über **QR-Code/Link** (10 Minuten, einmalig)
-  oder den abgetippten Code. Geräteliste mit Entfernen, Notfall-Code erneuern, „Jetzt abgleichen“,
-  Abgleich ausschalten, abmelden und „Alles auf dem Server löschen“ (Rückfrage). Abgeglichen wird beim
-  Start, 5 Sekunden nach Änderungen gebündelt, beim Verstecken und sonst alle 2 Minuten; ohne Netz
-  bleiben Änderungen vorgemerkt. Standardmäßig **aus**; ohne sicheren Schlüsselspeicher bleibt der
-  Abgleich aus. Kennt der Server den Abgleich noch nicht, blendet die App ihn weich aus mit Hinweis.
+- **CleanMusic-Konto** (*Einstellungen → Profil*, ab 2.19; vorher „Geräte & Abgleich“): sichert
+  Favoriten, Playlists, Ordner, „Später hören“, Einstellungen, Geschmack, Hörzeit, Verlauf, Erfolge,
+  freigeschaltete Extras, gefolgte Artists, Podcast-Abos, Video-Credits und deine Freunde – und bringt
+  alles auf jedes Gerät. **Ohne E-Mail, Namen und Passwort:** Das Konto ist eine **20-stellige
+  Kontonummer**. Wer sie kennt, kommt an das Konto – also wie ein Passwort aufheben. Neuer PC?
+  *Anmelden*, Nummer eingeben, alles ist wieder da. Optional schützt ein **zweiter Faktor** (Code aus
+  einer Authenticator-App plus acht Ersatz-Codes) die Anmeldung. Weitere Geräte gehen auch ohne Nummer
+  per **QR-Code/Link** (10 Minuten, einmalig). **Ende-zu-Ende verschlüsselt:** Der Server sieht nur
+  Prüfwerte, verschlüsselte Datensätze mit Zeitstempel/Größe und die Art der Geräte (z. B. „Windows-PC“). Alle Geräte **und**
+  die Nummer weg = Daten weg. Kontonummer tauschen, Geräte entfernen, abmelden und „Alles auf dem Server
+  löschen“ gehen im selben Panel. Alte Notfall-Codes (ab 2.12) funktionieren beim Anmelden weiter.
+  Abgeglichen wird beim Start, 5 Sekunden nach Änderungen gebündelt, beim Verstecken und sonst alle
+  2 Minuten; ohne Netz bleiben Änderungen vorgemerkt. Standardmäßig **aus**; ohne sicheren
+  Schlüsselspeicher bleibt das Konto aus.
   **Auch auf dem Handy und in der Web-App:** Der PC zeigt den QR-Code; die Android-App öffnet
   `cleanmusic://sync`-Links aus der Kamera-App oder der Seite `…/k/` direkt und fragt vor dem Koppeln.
   Auf Android liegt der Schlüssel im **Android-Keystore**, in der Web-App im lokalen Speicher des

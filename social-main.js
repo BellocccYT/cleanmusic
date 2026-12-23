@@ -96,7 +96,10 @@ function createSocial(deps) {
 
   function createKey() {
     const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-    const pub = proto.toBase64Url(rawPublicKey(publicKey));
+    return storeKey(privateKey, proto.toBase64Url(rawPublicKey(publicKey)));
+  }
+
+  function storeKey(privateKey, pub) {
     const enc = safeStorage.encryptString(privateKey.export({ type: 'pkcs8', format: 'pem' })).toString('base64');
     const file = keyFile();
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -112,6 +115,50 @@ function createSocial(deps) {
       fs.rmSync(keyFile(), { force: true });
     } catch {
       /* ignore */
+    }
+  }
+
+  /* --- Konto (2.19): dieselbe Freunde-Identität auf einem neuen Gerät ----
+   * The private key leaves this process only sealed (AES-256-GCM) with a key
+   * derived from the account's data key; the renderer passes it on unread.
+   * The IV depends on the public key only, so the same identity always gives
+   * the same record and does not look like a change on every sync. */
+  function identityCipherKey(dataKey) {
+    return Buffer.from(crypto.hkdfSync('sha256', Buffer.from(String(dataKey), 'base64url'), Buffer.alloc(0), 'cm-social-key', 32));
+  }
+
+  const identityIv = (pub) => crypto.createHash('sha256').update(`cm-social-iv:${pub}`).digest().subarray(0, 12);
+
+  function exportIdentity(dataKey) {
+    const key = loadKey();
+    if (!key || !info().registered) return null;
+    const cipher = crypto.createCipheriv('aes-256-gcm', identityCipherKey(dataKey), identityIv(key.pub));
+    cipher.setAAD(Buffer.from(key.pub));
+    const sealed = Buffer.concat([cipher.update(key.privateKey.export({ type: 'pkcs8', format: 'der' })), cipher.final(), cipher.getAuthTag()]);
+    return { pub: key.pub, server: server(), sealed: sealed.toString('base64url') };
+  }
+
+  /** Takes the identity over – never when this device already has its own. */
+  function importIdentity(dataKey, input) {
+    const data = input && typeof input === 'object' ? input : {};
+    const pub = String(data.pub || '');
+    if (!secureStorage()) return { ok: false, error: 'kein-speicher' };
+    if (!proto.validPublicKey(pub) || String(data.server || '') !== server()) return { ok: false, error: 'server' };
+    const own = info();
+    if (own.registered) return { ok: loadKey().pub === pub, error: loadKey().pub === pub ? '' : 'vorhanden' };
+    try {
+      const sealed = Buffer.from(String(data.sealed || ''), 'base64url');
+      const decipher = crypto.createDecipheriv('aes-256-gcm', identityCipherKey(dataKey), identityIv(pub));
+      decipher.setAAD(Buffer.from(pub));
+      decipher.setAuthTag(sealed.subarray(-16));
+      const der = Buffer.concat([decipher.update(sealed.subarray(0, -16)), decipher.final()]);
+      const privateKey = crypto.createPrivateKey({ key: der, format: 'der', type: 'pkcs8' });
+      if (proto.toBase64Url(rawPublicKey(crypto.createPublicKey(privateKey))) !== pub) return { ok: false, error: 'form' };
+      storeKey(privateKey, pub);
+      setConfig({ registered: server() });
+      return { ok: true, imported: true };
+    } catch {
+      return { ok: false, error: 'form' };
     }
   }
 
@@ -416,7 +463,7 @@ function createSocial(deps) {
     ipcMain.handle('social-room', guard((action, payload) => roomAction(String(action || ''), payload)));
   }
 
-  return { register, info, setup, request, setServer, keyFile, loadKey, roomAction };
+  return { register, info, setup, request, setServer, keyFile, loadKey, roomAction, exportIdentity, importIdentity };
 }
 
 /* --- Smoke: in-memory stand-in for the Worker ---------------------------- */

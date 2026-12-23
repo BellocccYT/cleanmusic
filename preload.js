@@ -15,6 +15,8 @@ contextBridge.exposeInMainWorld('cm', {
   playlistImportFile: () => ipcRenderer.invoke('playlist-import-file'),
   playlistMatch: (tracks) => ipcRenderer.invoke('playlist-match', tracks),
   searchCatalog: (query) => ipcRenderer.invoke('search-catalog', query),
+  searchPlaylists: (query) => ipcRenderer.invoke('search-playlists', query),
+  playlistTracks: (id) => ipcRenderer.invoke('playlist-tracks', id),
   searchAlbums: (query) => ipcRenderer.invoke('search-albums', query),
   topTracks: () => ipcRenderer.invoke('top-tracks'),
   radioStations: (options) => ipcRenderer.invoke('radio-stations', options),
@@ -86,9 +88,13 @@ contextBridge.exposeInMainWorld('cm', {
   syncRequest: (action, input) => ipcRenderer.invoke('sync-request', action, input),
   syncAdopt: (input) => ipcRenderer.invoke('sync-adopt', input),
   syncDisable: () => ipcRenderer.invoke('sync-disable'),
+  syncResume: () => ipcRenderer.invoke('sync-resume'),
   syncTouch: () => ipcRenderer.invoke('sync-touch'),
   syncForget: () => ipcRenderer.invoke('sync-forget'),
   syncQr: (text) => ipcRenderer.invoke('sync-qr', text),
+  syncSocialExport: () => ipcRenderer.invoke('sync-social-export'),
+  syncSocialImport: (data) => ipcRenderer.invoke('sync-social-import', data),
+  spotifyWebStatus: () => ipcRenderer.invoke('spotify-web-status'),
   onPartyState: (listener) => {
     const wrapped = (_event, state) => listener(state);
     ipcRenderer.on('party-state', wrapped);

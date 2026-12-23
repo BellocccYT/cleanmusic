@@ -24,6 +24,9 @@ const ACTION_ENDPOINTS = Object.freeze({
   link: ['POST', '/v1/sync/link'],
   'link/cancel': ['POST', '/v1/sync/link/cancel'],
   recovery: ['POST', '/v1/sync/recovery'],
+  'totp/start': ['POST', '/v1/sync/totp/start'],
+  'totp/confirm': ['POST', '/v1/sync/totp/confirm'],
+  'totp/off': ['POST', '/v1/sync/totp/off'],
   logout: ['POST', '/v1/sync/logout'],
   sessions: ['GET', '/v1/sync/sessions'],
   'session/revoke': ['POST', '/v1/sync/session/revoke'],
@@ -35,6 +38,9 @@ const ACTION_ENDPOINTS = Object.freeze({
 const PUBLIC_ACTIONS = Object.freeze(['create', 'link/redeem', 'recover']);
 const MAX_BODY_CHARS = proto.LIMITS.pushBodyChars;
 const REQUEST_TIMEOUT_MS = 20000;
+
+// Kontonummer: 20 Ziffern (renderer/core/account.js), nur auf dem Gerät gespeichert.
+const cleanNumber = (value) => (/^\d{20}$/.test(String(value || '')) ? String(value) : '');
 
 function createSync(deps) {
   const { app, ipcMain, net, safeStorage, readConfig, isSmoke } = deps;
@@ -66,7 +72,7 @@ function createSync(deps) {
     const config = readConfig();
     // normalizeServer lives in social-protocol (sync-protocol has no such export;
     // calling it there threw in every real start and broke "Geräte & Abgleich").
-    return socialProto.normalizeServer(config.server) || socialProto.normalizeServer(socialProto.DEFAULT_SERVER) || '';
+    return socialProto.normalizeServer(config.social && config.social.server) || socialProto.normalizeServer(socialProto.DEFAULT_SERVER) || '';
   }
 
   function read() {
@@ -83,6 +89,7 @@ function createSync(deps) {
         device: typeof inner.device === 'string' ? inner.device : '',
         enabled: Boolean(stored.enabled),
         account: typeof stored.account === 'string' ? stored.account : '',
+        number: cleanNumber(inner.number),
         lastSyncAt: Number(stored.lastSyncAt) || 0,
       };
       return cache;
@@ -102,6 +109,7 @@ function createSync(deps) {
             token: next.token || '',
             dataKey: next.dataKey || '',
             device: next.device || '',
+            number: next.number || '',
           })
         )
         .toString('base64');
@@ -139,6 +147,7 @@ function createSync(deps) {
       hasSession: Boolean(stored && stored.token),
       account: (stored && stored.account) || '',
       device: (stored && stored.device) || '',
+      hasNumber: Boolean(stored && stored.number),
       lastSyncAt: (stored && stored.lastSyncAt) || 0,
       server: serverBase(),
     };
@@ -147,7 +156,7 @@ function createSync(deps) {
   function secrets() {
     const stored = read();
     if (!stored || !stored.enabled || !stored.dataKey) return null;
-    return { dataKey: stored.dataKey, device: stored.device, account: stored.account };
+    return { dataKey: stored.dataKey, device: stored.device, account: stored.account, number: stored.number || '' };
   }
 
   async function solvePow(id, bits) {
@@ -229,7 +238,9 @@ function createSync(deps) {
           dataKey: (stored && stored.dataKey) || '',
           device: (stored && stored.device) || '',
           enabled: true,
-          account: String(answer.account || (stored && stored.account) || ''),
+          account: typeof answer.account === 'string' ? answer.account : '',
+          // "Anmelden"/"Koppeln" may lead to another account: adopt() sets it again.
+          number: '',
           lastSyncAt: Date.now(),
         };
         write(next);
@@ -271,6 +282,7 @@ function createSync(deps) {
           device,
           enabled: data.enabled !== false,
           account: String(data.account || stored.account || ''),
+          number: cleanNumber(data.number) || stored.number || '',
           lastSyncAt: stored.lastSyncAt || 0,
         })
       );
@@ -283,6 +295,12 @@ function createSync(deps) {
       write(Object.assign({}, stored, { enabled: false }));
       return { ok: true, ...status() };
     });
+    ipcMain.handle('sync-resume', (event) => {
+      if (event.sender !== deps.getWindow()?.webContents) return { ok: false };
+      const stored = read();
+      if (stored && stored.token && stored.dataKey) write(Object.assign({}, stored, { enabled: true }));
+      return { ok: Boolean(stored), ...status() };
+    });
     ipcMain.handle('sync-touch', (event) => {
       if (event.sender !== deps.getWindow()?.webContents) return { ok: false };
       const stored = read();
@@ -293,6 +311,18 @@ function createSync(deps) {
       if (event.sender !== deps.getWindow()?.webContents) return { ok: false };
       clear();
       return { ok: true, ...status() };
+    });
+    // Freunde-Identität fürs Konto: der private Schlüssel verlässt den
+    // Hauptprozess nur verschlüsselt mit dem Datenschlüssel (social-main.js).
+    ipcMain.handle('sync-social-export', (event) => {
+      if (event.sender !== deps.getWindow()?.webContents || !deps.social) return null;
+      const stored = read();
+      return stored && stored.enabled && stored.dataKey ? deps.social.exportIdentity(stored.dataKey) : null;
+    });
+    ipcMain.handle('sync-social-import', (event, input) => {
+      if (event.sender !== deps.getWindow()?.webContents || !deps.social) return { ok: false };
+      const stored = read();
+      return stored && stored.enabled && stored.dataKey ? deps.social.importIdentity(stored.dataKey, input) : { ok: false };
     });
     ipcMain.handle('sync-qr', async (event, text) => {
       if (event.sender !== deps.getWindow()?.webContents) return { error: 'forbidden' };

@@ -187,6 +187,28 @@ function transportStub(state) {
     assert.equal(rows.has(C.STORE_KEY), false, 'forget removes the row');
   });
 
+  await check('2.19: the account number stays on the device, resume goes on without a login', async () => {
+    const state = { calls: [] };
+    const store = C.memoryStore();
+    const sync = C.createSyncClient({ transport: transportStub(state), store });
+    await sync.request('create', { data: { recoveryAuth: AUTH, recoveryWrapped: KEY, device: DEVICE } });
+    const number = '12345678901234567890';
+    await sync.adopt({ dataKey: KEY, device: DEVICE, number });
+    assert.equal((await sync.status()).hasNumber, true);
+    assert.equal('number' in (await sync.status()), false, 'status only says that there is one');
+    assert.equal((await sync.secrets()).number, number);
+    assert.equal(JSON.stringify(state.calls).includes(number), false, 'never sent to the server');
+    await sync.disable();
+    assert.equal((await sync.status()).enabled, false);
+    await sync.resume();
+    assert.equal((await sync.status()).enabled, true);
+    assert.equal((await sync.secrets()).number, number);
+    await sync.forget();
+    assert.equal((await sync.status()).hasNumber, false);
+    await sync.resume();
+    assert.equal((await sync.status()).enabled, false, 'nothing to resume after signing out');
+  });
+
   console.log(`${checks} passed, 0 failed`);
 })().catch((error) => {
   console.error(error);

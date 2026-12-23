@@ -436,6 +436,46 @@ Listen auf allen Geräten als gelöscht gemeldet. Nebenbei behoben: `will-naviga
 (auch „Jetzt neu starten“ bei der Sprachwahl) – die eigene Adresse ist jetzt erlaubt, `SMOKE_RELOAD` lädt über `location.reload()`.
 Smoke `SMOKE_SAFETY` und `SMOKE_SYNC.loss`. Web-App und Android haben keine Dateisicherung, nur die Abgleich-Korrektur.
 
+CleanMusic-Konto, Community-Playlists, volle Breite (für 2.19.0, `WHATS_NEW['2.19.0']`/`_EN`; `package.json` bleibt
+2.18.1): **Konto** – aus „Geräte & Abgleich“ wird das CleanMusic-Konto (Panel `#sync-panel` jetzt in Einstellungen →
+**Profil**, Aktionen `data-sync-action`). Anmelden nur mit einer **20-stelligen Kontonummer** (19 zufällig + Luhn,
+`renderer/core/account.js`, `window.CMAccount`: `newNumber`/`parseNumber`/`formatNumber`/`maskNumber`/`readLogin`/
+`deviceName`/`totpUrl`/`statsRecords`/`readStats`/`joinPeers`). Sie ersetzt den Notfall-Code: `CMSync.recoveryKeys` streckt
+20 Ziffern mit PBKDF2 (600 000 Runden) und nutzt danach dieselben HKDF-Infos – **läuft mit dem Live-Server ohne Deploy**;
+alte 25-stellige Codes gehen beim Anmelden weiter (vor 2.19 gab es dafür kein Eingabefeld!). Die Nummer liegt neben dem
+Datenschlüssel (`safeStorage`/Keystore/`localStorage`), nie in Logs, Backups, Diagnose oder am Server; `sync-status` meldet
+nur `hasNumber`. **2FA** (`lib/totp.js`, `server/social/src/totp.js`, Endpunkte `sync/totp/start|confirm|off`) **braucht den
+Worker-Deploy** – ohne `account.totp` in `sessions` zeigt die App „Kommt, sobald der Server aktualisiert ist“. Verlangt bei
+`recover` und `recovery`, nicht beim Koppeln per QR. Fehlercodes `zweifaktor*`. **Neue Datensätze** (`buildSyncDataset`):
+`account:main`, `month:<Gerät>:<Monat>` (immer gepackt), `stats:<Gerät>` (nur Wochen), `achievements`, `extras`
+(`CMSupporter.shared`/`join`), `follow`, `podcast`, `credit`, `social:main` (`social-main.js` `exportIdentity`/
+`importIdentity`: Freunde-Schlüssel, im Hauptprozess mit einem aus dem Datenschlüssel abgeleiteten Schlüssel versiegelt; nie
+über eine vorhandene Identität). Fortschritt wird in `joinRemoteRecords` verbunden (Maximum/Vereinigung) und nie als
+gelöscht gemeldet; ältere Versionen überspringen unbekannte Typen. Datensätze über 256 KB werden gepackt
+(`deflate-raw`, Präfix-Byte 1), was dann noch zu groß ist, nennt das Panel (`syncTooBig`), statt es still als gesichert zu
+merken. Hörzeit anderer Geräte: `cleanmusic.syncpeers.v1`; **Rückblick, „Dein Jahr“ und Erfolge rechnen mit
+`accountMonths()`**, nicht mit `stats.months`. „Abgleich ausschalten“ pausiert nur, `resumeSync` setzt fort. Dialoge mit
+Fehlertext im Dialog: `openTryDialog`. Erster-Start-Assistent hat „Schon ein CleanMusic-Konto? Anmelden“.
+**Startseite:** `#home-spotify` ganz oben („Jetzt mit Spotify anmelden“, nur Desktop, nur solange im Web-Player niemand
+angemeldet ist – IPC `spotify-web-status` meldet nur, ob das Cookie `sp_dc` existiert) öffnet Spotifys offizielle
+Anmeldeseite im eingebetteten Web-Player (kein OAuth: private Spotify-Apps sind auf wenige Konten begrenzt); „Ignorieren“
+merkt `cleanmusic.homecards.v1`. `#home-account` wirbt fürs Konto (× = 30 Tage Pause) bzw. meldet eine abgelaufene
+Anmeldung. **Community-Playlists:** `renderer/core/playlists.js` (`window.CMPlaylists`, von `main.js` per `require`):
+öffentliche Deezer-Playlists (`search/playlist`, `playlist/<id>`), `rank` (Titel muss passen, ≥ 5 Titel, Kopien raus, höchstens
+3 je Person, 18 Karten), höchstens 500 Titel, **`publicName` blendet Namen aus, die wie E-Mail/Link/Telefonnummer aussehen –
+nie umgehen**. IPC `search-playlists`/`playlist-tracks`, dieselben Funktionen in `mobile/src/native.js` und `web/bridge.js`.
+UI: `#community-results` neben den Titeln (`.search-columns`, ab 1500 px zweispaltig), geöffnet in `#view-album` mit
+`album.kind === 'playlist'`. **Volle Breite:** `.page` bis 2080 px, Spalte „Hinzugefügt“ (`has-added`, ab 1500 px) in
+Favoriten/Playlists/Später hören, Einstellungen ab 1400 px in zwei Spalten (`layoutSettings`: ein Panel behält seine Spalte,
+solange der Tab offen ist). Panels in den Einstellungen liegen dann in `.settings-column` – nie `.settings-page > .panel`
+voraussetzen. `tools/shoot-app.js` kennt `CM_SHOOT_SIZE=1920x1000` und `CM_SHOOT_NAV=top`; Bilder in `docs/images/look/v219/`.
+Tests: `test/totp.test.js`, `test/account.test.js`, `test/playlists.test.js`, `test/social-identity.test.js`, `test/sync-main.test.js`, Server 38; Smoke
+`SMOKE_SYNC.account` (Fortschritt, 2FA mit echten Codes, „neuer PC“, Anmelden mit Tippfehler/falschem Code/Ersatz-Code,
+alles wieder da), `SMOKE_COMMUNITY`, `SMOKE_HOME_CARDS`.
+**Serveradresse:** `sync-main.js` las `config.server` statt `config.social.server` – ein eigener Social-Server galt nie fürs
+Konto, alles ging an den Live-Server. **Skripte, die die App außerhalb des Smokes starten, müssen `*.workers.dev` sperren**
+(`host-resolver-rules`), sonst legen sie echte Konten an.
+
 ## Aufbau
 
 - `packaging/winget/` – winget-Manifeste je Release (erzeugt von `tools/make-winget.js`); `build/store/appmanifest.xml` und `build/appx/*.png` sind die Vorlagen für den Microsoft-Store-Build (`npm run build:store`, Kacheln über `tools/make-store-assets.js`). Ablauf und alle Kanäle: `docs/PLAN-DISTRIBUTION.md`.
@@ -489,6 +529,9 @@ Smoke `SMOKE_SAFETY` und `SMOKE_SYNC.loss`. Web-App und Android haben keine Date
 - `renderer/core/party.js` – Party-Modus, Regeln (2.12, reine Logik, `window.CMParty`, vor app.js, von `main.js` per `require`; Test `test/party.test.js`, Smoke `SMOKE_PARTY`): `LIMITS`, `join`, `canWish`/`addWish`, `resolve`, `prune`, `ownWishes`, `openWishes`, `trackKey`.
 - `renderer/core/scrobble.js` – ListenBrainz-Regeln (2.12, reine Logik, `window.CMScrobble`, vor app.js, auch in `mobile/scripts/build-web.js`; Test `test/scrobble.test.js`, Smoke `SMOKE_LISTENBRAINZ`): `LIMITS`, `allowed`, `threshold`/`qualifies`, `listen` (nur Artist/Titel/Album/Dauer), `addToBuffer`/`takeBatch`, `backoff`, `retryAfterMs`; Token und Netzwerk im Hauptprozess (`safeStorage`, `api.listenbrainz.org`).
 - `renderer/core/sync.js` – Geräte-Sync, Krypto-Kern (2.12 Phase 2, reine Logik, `window.CMSync`, vor app.js, auch in `mobile/scripts/build-web.js`; Test `test/sync.test.js`): HKDF-Schlüssel, AES-GCM-Records, Datenschlüssel-Wrap, HMAC-Datensatzschlüssel, Diff, Merge (neuester gewinnt/Geräte-ID, Grabsteine 90 Tage), Stats-Summe; Formate gegen `lib/sync-protocol.js` geprüft. Seit Phase 4 zusätzlich die Netzwerk-Seite für Geräte ohne Hauptprozess: `SERVER`, `ENDPOINTS`/`ACTIONS`/`endpoint`/`actionEndpoint`, PoW-Helfer und `solvePow` mit eigenem SHA-256 (`sha256Bytes`).
+- `renderer/core/account.js` – CleanMusic-Konto (2.19, `window.CMAccount`): Kontonummer, Anmelde-Eingabe erkennen, Hörzeit je Gerät als Datensätze; Test `test/account.test.js`.
+- `renderer/core/playlists.js` – öffentliche Community-Playlists (2.19, `window.CMPlaylists`): Deezer-Suche, Rangfolge, private Namen ausblenden, Titel laden; Test `test/playlists.test.js`, Smoke `SMOKE_COMMUNITY`.
+- `lib/totp.js` – Zwei-Faktor-Codes nach RFC 6238 (Worker und Fake-Server), Test `test/totp.test.js`.
 - `renderer/core/sync-client.js` – Geräte-Sync-Client für Android und Web-App (2.12 Phase 4, `window.CMSyncClient`, vor app.js): `createSyncClient({ transport, store, server, available, onPowStart })` mit `status`/`secrets`/`request`/`adopt`/`disable`/`touch`/`forget`; hält Sitzungstoken + Datenschlüssel hinter dem Speicher-Adapter (bewusst nicht in `persist.js`, damit sie nie in Migrations-Sicherungen oder Backups landen), Token wird vor dem Entfernen aus der Antwort kopiert. Genutzt von `mobile/src/native.js` (Android-Keystore über `SecureStorePlugin`) und `web/bridge.js` (`localStorage`).
 - `site/k/` – Kopplungsseite für Geräte-Sync: liest `K1-…` nur aus dem `#`-Fragment, formatiert den Code, Kopieren und `cleanmusic://sync?c=…` (keine Fremd-Skripte, `noindex`).
 - `site/index.html` + `site/en/index.html` – deutsche und englische Startseite, gemeinsames Stylesheet `site/landing.css` (Regeln nur dort pflegen, beide Sprachen ziehen sie), Theme-Umschalter in `site/landing.js` (Beschriftung nach `html[lang]`), Sprachumschalter in Navigation und Fußzeile. Unter 1060 px werden die Bereichs-Links ausgeblendet, weil sie sonst rechts aus dem Bild liefen. `site/sitemap.xml` und `site/robots.txt` für die Auffindbarkeit. `site/icon.png`, `site/logo.svg` und `site/screenshots/*.png` kopiert `.github/workflows/pages.yml` beim Deploy aus `build/`, `renderer/assets/` und `marketing/screenshots/` – nicht einchecken.

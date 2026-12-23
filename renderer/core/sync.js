@@ -93,7 +93,8 @@
   async function hkdf(code, info) {
     const api = cryptoApi();
     if (!api) throw new Error('WebCrypto fehlt');
-    const base = await api.subtle.importKey('raw', utf8(String(code || '')), 'HKDF', false, ['deriveBits']);
+    const input = code instanceof Uint8Array ? code : utf8(String(code || ''));
+    const base = await api.subtle.importKey('raw', input, 'HKDF', false, ['deriveBits']);
     const bits = await api.subtle.deriveBits(
       { name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: utf8(info) },
       base,
@@ -106,8 +107,28 @@
     return Promise.all([hkdf(code, INFO.linkAuth), hkdf(code, INFO.linkWrap)]).then(([auth, wrap]) => ({ auth, wrap }));
   }
 
-  function recoveryKeys(code) {
-    return Promise.all([hkdf(code, INFO.recAuth), hkdf(code, INFO.recWrap)]).then(([auth, wrap]) => ({ auth, wrap }));
+  /**
+   * Keys behind the account number (20 digits) or an older recovery code
+   * (25 characters, 125 bits). The number is short enough to write down, so it
+   * is stretched first: guessing it from the server's data stays hopeless.
+   */
+  async function recoveryKeys(code) {
+    const base = /^\d{20}$/.test(String(code || '')) ? await stretch(code) : code;
+    const [auth, wrap] = await Promise.all([hkdf(base, INFO.recAuth), hkdf(base, INFO.recWrap)]);
+    return { auth, wrap };
+  }
+
+  // PBKDF2-SHA-256. Never change salt or rounds: every number depends on them.
+  async function stretch(number) {
+    const api = cryptoApi();
+    if (!api) throw new Error('WebCrypto fehlt');
+    const key = await api.subtle.importKey('raw', utf8(String(number)), 'PBKDF2', false, ['deriveBits']);
+    const bits = await api.subtle.deriveBits(
+      { name: 'PBKDF2', hash: 'SHA-256', salt: utf8('cleanmusic-account-v1'), iterations: 600000 },
+      key,
+      256
+    );
+    return new Uint8Array(bits);
   }
 
   // The server stores only this hash of linkAuth/recoveryAuth.
@@ -188,6 +209,33 @@
     return b64encode(new Uint8Array(signature));
   }
 
+  // Large records only (long playlists, a full month of listening): 0x01 ‖
+  // deflate-raw(JSON). Plain records start with "{", so both can be told apart;
+  // versions before 2.19 skip packed ones, which they never received before.
+  const PACKED = 1;
+
+  async function pipe(bytes, transform) {
+    const stream = new Blob([bytes]).stream().pipeThrough(transform);
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  }
+
+  async function pack(bytes) {
+    if (typeof CompressionStream !== 'function') return null;
+    const small = await pipe(bytes, new CompressionStream('deflate-raw'));
+    const out = new Uint8Array(small.length + 1);
+    out[0] = PACKED;
+    out.set(small, 1);
+    return out;
+  }
+
+  async function unpack(bytes) {
+    if (bytes[0] !== PACKED) return bytes;
+    if (typeof DecompressionStream !== 'function') return null;
+    return pipe(bytes.slice(1), new DecompressionStream('deflate-raw')).catch(() => null);
+  }
+
+  const blobChars = (bytes) => Math.ceil(((bytes + SIZE.iv + SIZE.tag) * 4) / 3);
+
   /**
    * { k, at, dev, del, blob } for /v1/sync/push. The blob contains
    * { type, id, data } (data null when deleted). Too large → { error }.
@@ -202,7 +250,10 @@
     if (!type || !id || !Number.isSafeInteger(at) || at <= 0 || !/^[A-Za-z0-9_-]{4,24}$/.test(dev)) {
       return { error: 'form' };
     }
-    const plain = utf8(JSON.stringify({ type, id, data: deleted ? null : record.data === undefined ? null : record.data }));
+    let plain = utf8(JSON.stringify({ type, id, data: deleted ? null : record.data === undefined ? null : record.data }));
+    // Months only exist since 2.19, so they can always be packed (8 MB per account).
+    if (type === 'month' || blobChars(plain.length) > LIMITS.recordChars) plain = (await pack(plain)) || plain;
+    if (blobChars(plain.length) > LIMITS.recordChars) return { error: 'zu-gross' };
     const blob = await seal(dataKey, plain);
     if (blob.length > LIMITS.recordChars) return { error: 'zu-gross' };
     return { k: await recordKey(dataKey, type, id), at, dev, del: deleted, blob };
@@ -212,10 +263,11 @@
   async function openRecord(record, dataKey) {
     if (!record || typeof record !== 'object') return null;
     const packed = await open(dataKey, record.blob);
-    if (!packed) return null;
+    const plain = packed && (await unpack(packed));
+    if (!plain) return null;
     let parsed = null;
     try {
-      parsed = JSON.parse(fromUtf8(packed));
+      parsed = JSON.parse(fromUtf8(plain));
     } catch {
       return null;
     }
@@ -486,6 +538,9 @@
     ['POST', '/v1/sync/link', 'session'],
     ['POST', '/v1/sync/link/cancel', 'session'],
     ['POST', '/v1/sync/recovery', 'session'],
+    ['POST', '/v1/sync/totp/start', 'session'],
+    ['POST', '/v1/sync/totp/confirm', 'session'],
+    ['POST', '/v1/sync/totp/off', 'session'],
     ['POST', '/v1/sync/logout', 'session'],
     ['GET', '/v1/sync/sessions', 'session'],
     ['POST', '/v1/sync/session/revoke', 'session'],
@@ -502,6 +557,9 @@
     link: ['POST', '/v1/sync/link'],
     'link/cancel': ['POST', '/v1/sync/link/cancel'],
     recovery: ['POST', '/v1/sync/recovery'],
+    'totp/start': ['POST', '/v1/sync/totp/start'],
+    'totp/confirm': ['POST', '/v1/sync/totp/confirm'],
+    'totp/off': ['POST', '/v1/sync/totp/off'],
     logout: ['POST', '/v1/sync/logout'],
     sessions: ['GET', '/v1/sync/sessions'],
     'session/revoke': ['POST', '/v1/sync/session/revoke'],

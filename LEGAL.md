@@ -270,27 +270,41 @@ Quellen-Plugin – in CleanMusic.
 - Ohne Netz warten bis zu 500 Einträge im Arbeitsspeicher und werden mit Backoff nachgesendet;
   ein Neustart verwirft ungesendete Einträge. Du kannst die Funktion jederzeit ausschalten.
 
-## Geräte & Abgleich (ab 2.12)
+## CleanMusic-Konto & Geräte-Abgleich (ab 2.12, Kontonummer ab 2.19)
 
-- **Standardmäßig aus.** Beim Einschalten legt CleanMusic eine anonyme Abgleich-Gruppe an – kein Name,
-  keine E-Mail, kein Passwort. Die Kopplung weiterer Geräte läuft über einen 25-stelligen Code
-  (QR/Link), der nur 10 Minuten gilt und einmal nutzbar ist; der Server speichert davon nur einen
-  Prüfwert (SHA-256).
+- **Standardmäßig aus.** „Konto erstellen“ legt ein anonymes Konto an – kein Name, keine E-Mail, kein
+  Passwort. Die Anmeldung läuft über eine zufällige 20-stellige Kontonummer, auf Wunsch zusätzlich mit
+  einem Code aus einer Authenticator-App (TOTP). Weitere Geräte lassen sich auch über einen
+  25-stelligen Code (QR/Link) koppeln, der 10 Minuten gilt und einmal nutzbar ist. Der Server
+  speichert von Nummer und Codes nur Prüfwerte (SHA-256).
 - **Ende-zu-Ende verschlüsselt:** Der Server bekommt ausschließlich verschlüsselte Datensätze
-  (AES-256-GCM) mit Zeitstempel und Größe, dazu die Gerätenamen der gekoppelten Geräte und einen
-  IP-Präfix-Hash für Rate-Limits (24 h). Inhalte sieht er nie im Klartext; Sitzungstoken und
-  Datenschlüssel liegen auf dem Desktop verschlüsselt im Betriebssystem-Schlüsselspeicher
-  (`safeStorage`), auf Android im **Android-Keystore** (AES-256-GCM über das `SecureStore`-Plugin);
-  ohne sicheren Speicher bleibt der Abgleich auf dem jeweiligen Gerät aus. Die Web-App hat keinen
-  Keystore und speichert beides im **lokalen Speicher des Browsers** – dort gelten die
-  Sicherheitsgrenzen der Website (gleiche Herkunft, keine fremden Skripte).
-- **Notfall-Code:** Wird beim Einschalten einmal gezeigt und ist der einzige Weg zurück, wenn alle
-  Geräte verloren sind. Er kann auf einem gekoppelten Gerät neu erzeugt werden (der alte verfällt).
-  Ohne Code sind die Daten auf dem Server nicht mehr lesbar.
-- Abgeglichen werden Favoriten, Playlists, Ordner, „Später hören“, Einstellungen, Geschmack und die
-  Hörzeit je Gerät; Löschungen reisen als Grabsteine mit. „Alles auf dem Server löschen“ entfernt
-  Gruppe, Datensätze und Geräte sofort; lokale Daten bleiben. Du kannst den Abgleich jederzeit
-  ausschalten oder abmelden.
+  (AES-256-GCM) mit Zeitstempel und Größe, dazu die Art der Geräte (z. B. „Windows-PC“) und einen
+  IP-Präfix-Hash für Rate-Limits (24 h). Inhalte sieht er nie im Klartext; Sitzungstoken,
+  Datenschlüssel und Kontonummer liegen auf dem Desktop verschlüsselt im
+  Betriebssystem-Schlüsselspeicher (`safeStorage`), auf Android im **Android-Keystore** (AES-256-GCM
+  über das `SecureStore`-Plugin); ohne sicheren Speicher bleibt das Konto auf dem jeweiligen Gerät
+  aus. Die Web-App hat keinen Keystore und speichert alles im **lokalen Speicher des Browsers** – dort
+  gelten die Sicherheitsgrenzen der Website (gleiche Herkunft, keine fremden Skripte).
+- **Zweiter Faktor:** Das Geheimnis der Authenticator-App muss der Server zum Prüfen kennen; er
+  speichert es deshalb lesbar, die acht Ersatz-Codes nur als Prüfwert. Entschlüsseln lässt sich damit
+  nichts.
+- **Kontonummer verloren:** Auf einem angemeldeten Gerät lässt sie sich ansehen und gegen eine neue
+  tauschen (die alte verfällt). Sind alle Geräte und die Nummer weg, kann niemand die Daten auf dem
+  Server lesen – auch der Betreiber nicht.
+- Abgeglichen werden Favoriten, Playlists, Ordner, „Später hören“, Einstellungen, Geschmack, Hörzeit
+  und Verlauf je Gerät, Erfolge, freigeschaltete Extras, gefolgte Artists, Podcast-Abos, Video-Credits
+  und der Schlüssel des Freunde-Kontos. Löschungen reisen als Grabsteine mit. „Alles auf dem Server
+  löschen“ entfernt Konto, Datensätze und Geräte sofort; lokale Daten bleiben.
+
+## Spotify-Karte und Community-Playlists (ab 2.19)
+
+- „Mit Spotify anmelden“ auf der Startseite öffnet die offizielle Anmeldeseite von Spotify im
+  eingebetteten Web-Player. CleanMusic sieht das Passwort nicht und gehört nicht zu Spotify; es prüft
+  nur, ob im Web-Player eine Anmeldung vorhanden ist, um die Karte auszublenden. „Ignorieren“ blendet
+  sie dauerhaft aus.
+- Community-Playlists kommen aus der öffentlichen Deezer-API (nur `api.deezer.com`, ohne Konto). Es
+  werden nur öffentliche Listen gezeigt; Nutzernamen, die wie E-Mail-Adressen, Links oder
+  Telefonnummern aussehen, blendet CleanMusic aus. Kein Download, nur die offiziellen Vorschauen.
 
 ## Android-App (APK, ab mobile-1.1.0)
 

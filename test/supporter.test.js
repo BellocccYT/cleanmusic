@@ -362,4 +362,22 @@ check('2.12: winter extras are free in their season only, then reset once', () =
   assert.deepEqual(plain(S.seasonPlan({ theme: 'synthwave' }, locked, jan7)), {}, 'ordinary extras are not the season reset');
 });
 
+check('2.19: extras travel with the account and only ever add up', () => {
+  const locked = trialState(0);
+  assert.equal(S.shared(locked), null, 'nothing unlocked, nothing to share');
+  const gift = Object.assign({}, locked, { items: ['theme:holo', 'theme:ember'] });
+  const row = plain(S.shared(gift));
+  assert.deepEqual(row.items, ['theme:ember', 'theme:holo']);
+  assert.equal('trialUntil' in row, false, 'the trial stays per device');
+  const joined = S.join(locked, row);
+  assert.deepEqual(plain(joined.items).sort(), ['theme:ember', 'theme:holo']);
+  assert.equal(joined.unlocked, false);
+  assert.equal(S.join(joined, row), null, 'again changes nothing');
+  const full = S.join(gift, plain(S.shared(open('code', 5))));
+  assert.equal(full.unlocked, true);
+  assert.equal(full.items.length, 2);
+  assert.equal(S.join(open('code', 5), plain(S.shared(gift))).unlocked, true, 'never locks again');
+  assert.equal(S.join(gift, { items: [7, null, ''], unlocked: false }), null);
+});
+
 console.log(`\n${checks} passed, 0 failed`);

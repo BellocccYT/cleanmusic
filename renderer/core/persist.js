@@ -59,7 +59,9 @@
     radioLog: 'cleanmusic.radiolog.v1', // { stations: [{ key, name, at, entries }] } – "Gerade im Radio gelaufen", see core/radiolog.js
     alarm: 'cleanmusic.alarm.v1', // { enabled, time, days, target, snooze, fade, keepAwake, nextAt … } – see core/alarm.js
     ambient: 'cleanmusic.ambient.v1', // { on, master, levels } – background sounds, see core/ambient.js
-    sync: 'cleanmusic.sync.v1', // { enabled, device, account, seq, known, lastSyncAt, peerStats } – device sync bookkeeping
+    sync: 'cleanmusic.sync.v1', // { enabled, device, seq, known, lastSyncAt, identity } – account/device sync bookkeeping
+    syncPeers: 'cleanmusic.syncpeers.v1', // { deviceId: { months } } – listening time of the account's other devices, see core/account.js
+    homeCards: 'cleanmusic.homecards.v1', // { spotify: at, account: at } – closed cards on the start page
     safety: 'cleanmusic.safety.v1', // { id, at, ignore, pending } – marker of the daily snapshots, see core/safety.js
     quality: 'cleanmusic.quality.v1', // { items: { id: { t, k, c, r, b, s, m, p, at } }, typical } – measured sound quality, see core/quality.js
   };

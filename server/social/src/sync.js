@@ -14,6 +14,11 @@
  *
  * Diese Endpunkte sind nicht ECDSA-signiert wie Social, sondern nutzen ein
  * Bearer-Token (Sitzung) je gekoppeltem Gerät.
+ *
+ * 2.19: Aus dem Notfall-Code wird die Kontonummer (20 Ziffern, wie bei Mullvad).
+ * Für den Server ändert sich nichts – er sieht weiter nur den Prüfwert. Neu ist
+ * der freiwillige Zwei-Faktor-Schutz (totp.js) beim Anmelden, beim Tauschen der
+ * Nummer und beim Abschalten.
  */
 import names from '../../../lib/social-names.js';
 import proto from '../../../lib/social-protocol.js';
@@ -21,6 +26,7 @@ import sp from '../../../lib/sync-protocol.js';
 import { json, fail, TOO_MANY } from './http.js';
 import { sha256, ipHash } from './security.js';
 import { MIN, HOUR, DAY, INACTIVE_MS } from './config.js';
+import * as totp from './totp.js';
 
 export const SYNC_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS sync_accounts (id TEXT PRIMARY KEY, rec_wrapped TEXT NOT NULL,
@@ -34,11 +40,12 @@ export const SYNC_SCHEMA = [
     created INTEGER NOT NULL, expires INTEGER NOT NULL)`,
   'CREATE INDEX IF NOT EXISTS sync_links_account ON sync_links (account, created)',
   'CREATE INDEX IF NOT EXISTS sync_links_expires ON sync_links (expires)',
+  ...totp.TOTP_SCHEMA,
 ];
 
 const SESSION_FAIL = () => fail(401, 'sitzung', 'Dieses Gerät ist nicht mehr gekoppelt – bitte koppel es neu.');
 const LINK_FAIL = () => fail(401, 'code', 'Dieser Code stimmt nicht oder wurde schon benutzt.');
-const RECOVER_FAIL = () => fail(401, 'code', 'Dieser Notfall-Code stimmt nicht.');
+const RECOVER_FAIL = () => fail(401, 'code', 'Diese Kontonummer gibt es nicht.');
 const b64 = (bytes) => proto.toBase64Url(bytes);
 
 export function syncLimits(env) {
@@ -122,8 +129,8 @@ function addSession(hub, accountId, tokenHash, device, now, limits) {
   extra.forEach((row) => hub.run('DELETE FROM sync_sessions WHERE hash = ?', row.hash));
 }
 
-function accountInfo(row) {
-  return { created: row.created };
+function accountInfo(hub, row) {
+  return { created: row.created, ...totp.info(hub, row.id) };
 }
 
 function loadSession(hub, tokenHash, now, limits) {
@@ -214,7 +221,7 @@ export async function handle(hub, request, method, path, now) {
       return json({ ok: true });
     case '/v1/sync/sessions':
       return json({
-        account: accountInfo(auth.account),
+        account: accountInfo(hub, auth.account),
         sessions: hub
           .all('SELECT hash, device, created, seen FROM sync_sessions WHERE account = ? ORDER BY seen DESC', accountId)
           .map((row) => ({
@@ -238,6 +245,12 @@ export async function handle(hub, request, method, path, now) {
       if (!removed) return fail(404, 'id', 'Dieses Gerät ist nicht (mehr) gekoppelt.');
       return json({ ok: true, current: sessionId(tokenHash) === id });
     }
+    case '/v1/sync/totp/start':
+      return totp.start(hub, accountId, now);
+    case '/v1/sync/totp/confirm':
+      return totp.confirm(hub, accountId, data, now);
+    case '/v1/sync/totp/off':
+      return totp.off(hub, accountId, data, now);
     case '/v1/sync/delete':
       return deleteAccount(hub, accountId, data, now);
     case '/v1/sync/pull': {
@@ -327,31 +340,35 @@ async function redeem(hub, data, ip, now, limits) {
       ok: true,
       token,
       session: sessionId(tokenHash),
-      account: accountInfo(account),
+      account: accountInfo(hub, account),
       wrapped: link.wrapped,
     });
   });
 }
 
-/** Alle Geräte verloren: mit dem Notfall-Code ein neues Gerät koppeln. */
+/** Anmelden mit der Kontonummer (früher: Notfall-Code) – mit 2FA zusätzlich ein Code. */
 async function recover(hub, data, ip, now, limits) {
   if (!sp.validKey(data.recoveryAuth)) return RECOVER_FAIL();
   const recHash = await keyHash(data.recoveryAuth);
   const { token, tokenHash } = await issueToken();
   const device = sp.cleanDevice(data.device);
+  const known = hub.one('SELECT id FROM sync_accounts WHERE rec_hash = ?', recHash);
+  const second = await totp.prepare(hub, known && known.id, data.otp, now);
   return hub.ctx.storage.transactionSync(() => {
     if (!hub.hit(`ip:${ip}:srecover`, limits.recoverPerIp, 15 * MIN, now)) {
       return fail(429, 'zu-oft', 'Zu viele Versuche – bitte warte eine Viertelstunde.');
     }
     const account = hub.one('SELECT * FROM sync_accounts WHERE rec_hash = ?', recHash);
     if (!account) return RECOVER_FAIL();
+    const wrong = totp.check(hub, account.id, second, now);
+    if (wrong) return wrong;
     addSession(hub, account.id, tokenHash, device, now, limits);
     hub.run('UPDATE sync_accounts SET seen = ? WHERE id = ?', now, account.id);
     return json({
       ok: true,
       token,
       session: sessionId(tokenHash),
-      account: accountInfo(account),
+      account: accountInfo(hub, account),
       recoveryWrapped: account.rec_wrapped,
     });
   });
@@ -388,14 +405,17 @@ async function createLink(hub, accountId, data, now, limits) {
   });
 }
 
-/** Neuer Notfall-Code; der alte gilt danach nicht mehr. */
+/** Neue Kontonummer; die alte gilt danach nicht mehr. */
 async function rotateRecovery(hub, accountId, data, now) {
   if (!sp.validKey(data.recoveryAuth) || !sp.validWrapped(data.recoveryWrapped)) {
     return fail(400, 'schluessel', 'Ungültiger Notfall-Schlüssel.');
   }
   const recHash = await keyHash(data.recoveryAuth);
+  const second = await totp.prepare(hub, accountId, data.otp, now);
   return hub.ctx.storage.transactionSync(() => {
     if (!hub.hit(`k:${accountId}:srec`, 10, HOUR, now)) return TOO_MANY();
+    const wrong = totp.check(hub, accountId, second, now);
+    if (wrong) return wrong;
     const other = hub.one('SELECT id FROM sync_accounts WHERE rec_hash = ?', recHash);
     if (other && other.id !== accountId) {
       return fail(409, 'code-vergeben', 'Diesen Notfall-Code gibt es schon – bitte noch einmal versuchen.');
@@ -420,6 +440,7 @@ async function deleteAccount(hub, accountId, data, now) {
 function removeAccountRows(hub, accountId) {
   hub.run('DELETE FROM sync_links WHERE account = ?', accountId);
   hub.run('DELETE FROM sync_sessions WHERE account = ?', accountId);
+  totp.remove(hub, accountId);
   hub.run('DELETE FROM sync_accounts WHERE id = ?', accountId);
 }
 
@@ -431,6 +452,7 @@ function removeAccountRows(hub, accountId) {
 export function cleanupSync(hub, now) {
   const limits = syncLimits(hub.env);
   hub.run('DELETE FROM sync_links WHERE expires <= ?', now);
+  totp.cleanup(hub, now);
   hub.run('DELETE FROM sync_sessions WHERE seen < ?', now - limits.sessionTtlMs);
   const stale = hub.all('SELECT id FROM sync_accounts WHERE seen < ? LIMIT 100', now - INACTIVE_MS).map((row) => row.id);
   stale.forEach((id) => removeAccountRows(hub, id));

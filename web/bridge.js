@@ -725,6 +725,7 @@
       syncClient ? syncClient.request(action, input) : Promise.resolve({ ok: false, error: 'unavailable', serverSync: true }),
     syncAdopt: (input) => (syncClient ? syncClient.adopt(input) : Promise.resolve({ ok: false, error: 'unavailable' })),
     syncDisable: () => (syncClient ? syncClient.disable() : Promise.resolve({ ok: false })),
+    syncResume: () => (syncClient ? syncClient.resume() : Promise.resolve({ ok: false })),
     syncTouch: () => (syncClient ? syncClient.touch() : Promise.resolve({ ok: false })),
     syncForget: () => (syncClient ? syncClient.forget() : Promise.resolve({ ok: true })),
 
@@ -1189,6 +1190,22 @@
         return await albums.search(query, (url) => requestJson(url));
       } catch (error) {
         return Object.assign(empty, { errors: [{ source: 'Apple Music & Deezer', message: friendly(error).message }] });
+      }
+    },
+
+    // Öffentliche Community-Playlists (core/playlists.js, nur api.deezer.com).
+    searchPlaylists: async (query) => {
+      try {
+        return await window.CMPlaylists.search(String(query || ''), (url) => requestJson(url));
+      } catch (error) {
+        return { query: String(query || ''), playlists: [], error: friendly(error).message };
+      }
+    },
+    playlistTracks: async (id) => {
+      try {
+        return await window.CMPlaylists.load(id, (url) => requestJson(url), (json) => normalizeDeezer(json));
+      } catch (error) {
+        return { title: '', tracks: [], error: friendly(error).message };
       }
     },
 

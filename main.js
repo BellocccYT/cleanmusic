@@ -47,6 +47,7 @@ const socialProto = require('./lib/social-protocol');
 const syncProto = require('./lib/sync-protocol');
 // Albums & soundtracks in the search – pure logic shared with the renderer.
 const CMAlbums = require('./renderer/core/albums');
+const CMPlaylists = require('./renderer/core/playlists');
 // Free audio for the cutter mode (2.8): licence check and item shape for all sources.
 const CMFreeAudio = require('./renderer/core/freeaudio');
 // Podcasts: feed parser, search results and rules – pure logic shared with the renderer.
@@ -3363,7 +3364,7 @@ function createMainWindow() {
             await social.setServer('');
             await fake.close();
             const ok = result.noServer === 'kein-server' && result.badServer === 'adresse' && result.allowlist === 'adresse,adresse' &&
-              enabled === true && result.keyEncrypted && result.bridge === 'onSocialRoom,socialInfo,socialNameCheck,socialRequest,socialRoom,socialServerSet,socialSetup' &&
+              enabled === true && result.keyEncrypted && result.bridge === 'onSocialRoom,socialInfo,socialNameCheck,socialRequest,socialRoom,socialServerSet,socialSetup,syncSocialExport,syncSocialImport' &&
               result.names === 'false,true' && result.me.startsWith('Smoke Tester') && requestsOk &&
               result.avatar.chosen === 'bolt' && result.avatar.friendSees === 'bolt' && result.avatar.choices === 13 &&
               result.avatar.active === 'bolt' && result.avatar.topbar && result.avatar.friendImg && result.avatar.meImg &&
@@ -5351,6 +5352,32 @@ function createMainWindow() {
           console.error('SMOKE_SEARCH_ALBUMS_FAIL:', cleanText(error && error.message, 200));
         }
 
+        // Public community playlists in the search (core/playlists.js).
+        try {
+          const lists = await mainWindow.webContents.executeJavaScript('window.CleanMusic.communitySmoke()');
+          const listsOk =
+            lists && !lists.error && lists.cards === 8 && lists.all === 12 && lists.mail === false && lists.rows === 21 &&
+            lists.title === 'Smoke Lofi 1' && /Smoke Lofi 1/.test(lists.why || '') && lists.saved === 21 &&
+            (lists.real.offline || (lists.real.lists > 0 && !lists.real.mail));
+          if (!listsOk) console.error('SMOKE_COMMUNITY_FAIL:', JSON.stringify(lists));
+          else console.log('SMOKE_COMMUNITY:', JSON.stringify(lists));
+        } catch (error) {
+          console.error('SMOKE_COMMUNITY_FAIL:', cleanText(error && error.message, 200));
+        }
+
+        // Start page: the big Spotify card and "Ignorieren".
+        try {
+          const cards = await mainWindow.webContents.executeJavaScript('window.CleanMusic.homeCardsSmoke()');
+          const status = await mainWindow.webContents.executeJavaScript('window.cm.spotifyWebStatus()');
+          const cardsOk =
+            cards && cards.signedIn && cards.shown && cards.first && cards.big >= 34 && cards.login && cards.ignored && cards.stays &&
+            status && status.signedIn === false;
+          if (!cardsOk) console.error('SMOKE_HOME_CARDS_FAIL:', JSON.stringify({ cards, status }));
+          else console.log('SMOKE_HOME_CARDS:', JSON.stringify(cards));
+        } catch (error) {
+          console.error('SMOKE_HOME_CARDS_FAIL:', cleanText(error && error.message, 200));
+        }
+
         // Artist profile at the top of the search: exact, prefix, not for a
         // song query; the card sits before the track list and links to the
         // profile (with Deezer id and photo).
@@ -6170,6 +6197,18 @@ ipcMain.handle('clear-service-data', async (_event, id) => {
 
 ipcMain.handle('open-musickit', () => openMusicKitWindow());
 ipcMain.handle('open-spotify', () => openSpotifyWindow());
+
+// Start page card "Jetzt mit Spotify anmelden": only whether somebody is signed
+// in to the embedded web player – the cookie's value never leaves this function.
+ipcMain.handle('spotify-web-status', async (event) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return { signedIn: true };
+  try {
+    const found = await session.fromPartition('persist:cm-spotify').cookies.get({ url: 'https://open.spotify.com', name: 'sp_dc' });
+    return { signedIn: found.length > 0 };
+  } catch {
+    return { signedIn: false };
+  }
+});
 
 ipcMain.handle('spotify-playlist-link', async (_event, url) => {
   try {
@@ -11006,6 +11045,28 @@ function createFakeSync() {
     const match = /^Bearer (.+)$/.exec(String(request.headers.authorization || ''));
     return match ? byToken.get(match[1]) : null;
   };
+  // Second factor like server/social/src/totp.js (without its rate limits).
+  const totp = require('./lib/totp');
+  const factorInfo = (account) => ({
+    created: account.created,
+    totp: Boolean(account.factor && account.factor.on),
+    backupCodes: account.factor && account.factor.on ? account.factor.backup.length : 0,
+  });
+  const factorError = async (account, input, setup) => {
+    const factor = account.factor;
+    if (!factor || (!factor.on && !setup)) return '';
+    const given = totp.clean(input);
+    if (!given) return 'zweifaktor';
+    if (given.kind === 'app') {
+      const used = totp.match(await totp.validCodes(factor.secret, Date.now()), given.code, factor.last);
+      if (used) factor.last = used;
+      return used ? '' : 'zweifaktor-falsch';
+    }
+    const left = factor.backup.filter((code) => code !== given.code);
+    const hit = factor.on && left.length < factor.backup.length;
+    if (hit) factor.backup = left;
+    return hit ? '' : 'zweifaktor-falsch';
+  };
   const issue = (account, device) => {
     const token = crypto.randomBytes(24).toString('base64url');
     const id = `s${++counter}`;
@@ -11016,9 +11077,9 @@ function createFakeSync() {
   const server = http.createServer((request, response) => {
     const chunks = [];
     request.on('data', (chunk) => chunks.push(chunk));
-    request.on('end', () => {
+    request.on('end', async () => {
       try {
-        handle();
+        await handle();
       } catch (error) {
         state.log.push(`ERR ${error.message}`);
         try {
@@ -11028,7 +11089,7 @@ function createFakeSync() {
         }
       }
     });
-    function handle() {
+    async function handle() {
       let body = {};
       try {
         body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
@@ -11038,6 +11099,36 @@ function createFakeSync() {
       const url = new URL(request.url, 'http://local');
       const account = auth(request);
       state.log.push(`${request.method} ${url.pathname}`);
+      if (request.method === 'POST' && url.pathname === '/v1/sync/recover') {
+        const found = syncProto.validKey(body.recoveryAuth) ? accounts.get(hash(body.recoveryAuth)) : null;
+        if (!found) return reply(response, 401, { error: 'code' });
+        const wrong = await factorError(found, body.otp);
+        if (wrong) return reply(response, 401, { error: wrong });
+        const session = issue(found, body.device);
+        return reply(response, 200, {
+          token: session.token,
+          session: { id: session.id, device: body.device },
+          account: factorInfo(found),
+          recoveryWrapped: found.recoveryWrapped,
+        });
+      }
+      if (request.method === 'POST' && url.pathname.startsWith('/v1/sync/totp/')) {
+        if (!account) return reply(response, 401, { error: 'sitzung' });
+        if (url.pathname.endsWith('/start')) {
+          account.factor = { secret: totp.base32(crypto.randomBytes(totp.SECRET_BYTES)), on: false, last: 0, backup: [] };
+          return reply(response, 201, { ok: true, secret: account.factor.secret });
+        }
+        const setup = url.pathname.endsWith('/confirm');
+        const wrong = await factorError(account, body.otp, setup);
+        if (wrong) return reply(response, 401, { error: wrong });
+        if (!setup) {
+          account.factor = null;
+          return reply(response, 200, { ok: true });
+        }
+        account.factor.on = true;
+        account.factor.backup = Array.from({ length: 8 }, () => totp.backupFrom(crypto.randomBytes(totp.BACKUP_CHARS)));
+        return reply(response, 200, { ok: true, backup: account.factor.backup.map(totp.formatBackup) });
+      }
       if (request.method === 'GET' && url.pathname === '/v1/status') {
         return reply(response, 200, { ok: true, version: 1, pow: POW, sync: true, enabled: true });
       }
@@ -11054,6 +11145,8 @@ function createFakeSync() {
         if (accounts.has(recHash)) return reply(response, 409, { error: 'code-vergeben' });
         const created = {
           id: `g${++counter}`,
+          created: Date.now(),
+          factor: null,
           recHash,
           recoveryWrapped: body.recoveryWrapped,
           links: new Map(),
@@ -11063,7 +11156,7 @@ function createFakeSync() {
         };
         accounts.set(recHash, created);
         const session = issue(created, body.device);
-        return reply(response, 201, { token: session.token, session: { id: session.id, device: body.device }, account: created.id });
+        return reply(response, 201, { token: session.token, session: { id: session.id, device: body.device }, account: factorInfo(created) });
       }
       if (request.method === 'POST' && url.pathname === '/v1/sync/link') {
         if (!account) return reply(response, 401, { error: 'sitzung' });
@@ -11085,7 +11178,7 @@ function createFakeSync() {
         if (Date.now() > link.expires) return reply(response, 410, { error: 'abgelaufen' });
         link.used = true;
         const session = issue(found, body.device);
-        return reply(response, 200, { token: session.token, session: { id: session.id, device: body.device }, account: found.id, wrapped: link.wrapped });
+        return reply(response, 200, { token: session.token, session: { id: session.id, device: body.device }, account: factorInfo(found), wrapped: link.wrapped });
       }
       if (request.method === 'POST' && url.pathname === '/v1/sync/link/cancel') {
         if (!account) return reply(response, 401, { error: 'sitzung' });
@@ -11119,7 +11212,7 @@ function createFakeSync() {
           seen: row.seen,
           current: token === current,
         }));
-        return reply(response, 200, { account: account.id, sessions });
+        return reply(response, 200, { account: factorInfo(account), sessions });
       }
       if (request.method === 'POST' && url.pathname === '/v1/sync/session/revoke') {
         if (!account) return reply(response, 401, { error: 'sitzung' });
@@ -11280,6 +11373,16 @@ async function smokeSync() {
     const wrong = await js("window.CleanMusic.syncSmokeStep('badJoin')");
     const revoked = await js("window.CleanMusic.syncSmokeStep('revoke')");
     const afterRevoke = await call('GET', '/v1/sync/pull?since=0&limit=500', tokenB);
+    // The account: progress, second factor, a "new PC" and the login.
+    const totp = require('./lib/totp');
+    const step = (name, value) => js(`window.CleanMusic.accountSmokeStep(${JSON.stringify(name)}, ${JSON.stringify(value || '')})`);
+    const account = { progress: await step('progress'), factor: await step('factor') };
+    const secret = account.factor && account.factor.secret;
+    account.codes = secret ? await step('factorCode', await totp.codeAt(secret, totp.step(Date.now()))) : null;
+    account.newPc = await step('newPc');
+    account.login = await step('login', account.codes && account.codes.codes[0]);
+    account.factor = { secret: Boolean(secret), qr: Boolean(account.factor && account.factor.qr) };
+    if (account.codes) account.codes.codes = account.codes.codes.length;
     const deep = parseDeepLink(`cleanmusic://sync?c=K1-${link.code}`);
     const deepBad = parseDeepLink('cleanmusic://sync?c=K1-<script>');
     const cleaned = await js("window.CleanMusic.syncSmokeStep('cleanup')");
@@ -11307,7 +11410,19 @@ async function smokeSync() {
       deepBad: deepBad === null,
       cleaned: Boolean(cleaned),
       records: fake.state.records,
+      number: Boolean(enabled && enabled.code),
+      account,
     };
+    const { progress, factor, codes, newPc, login } = account;
+    const same = (key) => JSON.stringify(progress[key]) === JSON.stringify(login[key]);
+    const accountOk = Boolean(
+      result.number && progress && progress.ok && progress.secs >= 4200 && progress.searches === 777 &&
+        factor.secret && factor.qr && codes && codes.wrong && codes.codes === 8 && codes.on &&
+        newPc.secs === 0 && newPc.favorites.length === 0 && newPc.searches === 0 && newPc.items.length === 0 &&
+        login.card && login.typo && login.grouped && login.second && login.wrong && login.closed &&
+        login.number && login.masked && login.cardGone && login.backupLeft === 7 &&
+        same('secs') && same('favorites') && same('history') && same('searches') && same('items')
+    );
     const ok =
       result.enabled && result.accountCount === 1 && result.link &&
       result.redeemed === 200 && result.dataKey && result.pushedB === 200 &&
@@ -11317,7 +11432,7 @@ async function smokeSync() {
       result.changed && result.fromA &&
       loss && loss.ok && loss.secs === 5000 && loss.history.includes('deezer:smoke-old') && loss.theme === 'aurora' && loss.taste && loss.lists &&
       result.wrong && result.revoked && result.afterRevoke === 401 &&
-      result.deep && result.deepBad && result.cleaned;
+      result.deep && result.deepBad && result.cleaned && accountOk;
     if (!ok) throw new Error(JSON.stringify(result));
     return result;
   } finally {
@@ -13583,6 +13698,23 @@ ipcMain.handle('search-albums', async (_event, query) => {
   }
 });
 
+// Public community playlists (2.19, core/playlists.js): Deezer's open API.
+ipcMain.handle('search-playlists', async (_event, query) => {
+  try {
+    return await CMPlaylists.search(String(query || ''), (url) => fetchJson(url));
+  } catch (error) {
+    return { query: cleanText(query, 120), playlists: [], error: friendlyNetError(error).message || 'nicht erreichbar' };
+  }
+});
+
+ipcMain.handle('playlist-tracks', async (_event, id) => {
+  try {
+    return await CMPlaylists.load(id, (url) => fetchJson(url), (json) => normalizeDeezer(json));
+  } catch (error) {
+    return { title: '', tracks: [], error: friendlyNetError(error).message || error.message };
+  }
+});
+
 /* --- Podcasts (2.9) ---------------------------------------------------- *
  * Public feeds, streamed only – nothing is ever written to disk. Search goes
  * to the iTunes Search API (media=podcast); a feed is fetched here because the
@@ -13844,6 +13976,7 @@ const sync = createSync({
   readConfig,
   isSmoke,
   getWindow: () => mainWindow,
+  social,
 });
 sync.register();
 

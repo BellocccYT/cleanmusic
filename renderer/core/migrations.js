@@ -81,6 +81,8 @@
     alarm: 'object',
     ambient: 'object',
     sync: 'object',
+    syncPeers: 'object',
+    homeCards: 'object',
     quality: 'object',
     safety: 'object',
   };
@@ -112,6 +114,8 @@
     alarm: 'Musik-Wecker',
     ambient: 'Hintergrund-Geräusche',
     sync: 'Geräte & Abgleich',
+    syncPeers: 'Hörzeit deiner anderen Geräte',
+    homeCards: 'Karten auf der Startseite',
     quality: 'Klangqualität',
     safety: 'Automatische Sicherung',
   };

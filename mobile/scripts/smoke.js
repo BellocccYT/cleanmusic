@@ -452,7 +452,7 @@ async function main() {
   const syncBridge = await phone.webContents.executeJavaScript(`(() => ({
     methods: Boolean(window.cm.syncStatus && window.cm.syncRequest && window.cm.syncAdopt && window.cm.syncSecrets),
     store: Boolean(window.CMSyncClient && window.CMSyncClient.STORE_KEY),
-    endpoints: Boolean(window.CMSync && window.CMSync.ENDPOINTS.length === 12),
+    endpoints: Boolean(window.CMSync && window.CMSync.ENDPOINTS.length === 15),
     server: Boolean(window.CMSync && /^https:\\/\\//.test(window.CMSync.SERVER)),
     deep: typeof window.CMCleanDeepLink === 'function'
   }))()`);
@@ -535,16 +535,16 @@ async function main() {
 
   const syncPanel = await phone.webContents.executeJavaScript(`
     (async () => {
-      if (window.CleanMusic && typeof window.CleanMusic.openSettings === 'function') window.CleanMusic.openSettings('system');
+      if (window.CleanMusic && typeof window.CleanMusic.openSettings === 'function') window.CleanMusic.openSettings('profil');
       await new Promise((resolve) => setTimeout(resolve, 400));
       const panel = document.querySelector('#sync-panel');
-      const button = document.querySelector('[data-sync-action="enable"]');
+      const button = panel && panel.querySelector('[data-sync-action="create"]') && panel.querySelector('[data-sync-action="login"]');
       const shown = Boolean(panel) && getComputedStyle(panel).display !== 'none';
       if (window.CleanMusic && typeof window.CleanMusic.showView === 'function') window.CleanMusic.showView('home');
       return { shown, button: Boolean(button) };
     })()
   `);
-  ok('Abgleich: Panel liegt in Einstellungen → System', syncPanel.shown && syncPanel.button, syncPanel);
+  ok('Konto: Panel mit „Konto erstellen“ und „Anmelden“ liegt in Einstellungen → Profil', syncPanel.shown && syncPanel.button, syncPanel);
 
   // 2.15 on the phone: performance fine-tuning without the desktop-only
   // hardware switch, the alarm without "keep the PC awake", gift packs listed.

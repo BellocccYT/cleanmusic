@@ -473,6 +473,26 @@
     });
   }
 
+  /* --- account (2.19): unlocked extras on every device of an account ----- */
+
+  /** What belongs to the account; the trial is a matter of each device. */
+  function shared(state) {
+    const base = clean(state);
+    if (!base || (!base.unlocked && !base.items.length)) return null;
+    return { unlocked: base.unlocked, how: base.how, at: base.at, items: base.items.slice().sort() };
+  }
+
+  /** Adds what another device unlocked, never takes anything away. null = nothing new. */
+  function join(state, other) {
+    const base = clean(state);
+    const add = clean(Object.assign({}, other));
+    if (!base || !add) return null;
+    const items = Array.from(new Set(base.items.concat(add.items))).slice(0, MAX_ITEMS);
+    const open = add.unlocked && !base.unlocked;
+    if (!open && items.length === base.items.length) return null;
+    return Object.assign(open ? unlock(add.how, add.at, base) : base, { items });
+  }
+
   // The trial ran out and the active extras have not been reset yet.
   function trialExpired(state, now) {
     return Boolean(state && !state.unlocked && stamp(state.trialUntil) > 0 && at(now) >= state.trialUntil && !state.trialReset);
@@ -584,6 +604,8 @@
     giftOnlyCount,
     initial,
     unlock,
+    shared,
+    join,
     trialExpired,
     resetPlan,
     markTrialReset,
