@@ -9465,6 +9465,8 @@
   const ACCOUNT_CARD_PAUSE = 30 * 24 * 60 * 60 * 1000; // "later" for the account card
   const SPOTIFY_LOGIN = 'https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F';
 
+  const SPOTIFY_GUIDE = 'https://github.com/BellocccYT/cleanmusic/blob/master/docs/SPOTIFY-TEST.md';
+
   function closeHomeCard(id) {
     homeCards[id] = Date.now();
     writeJSON(STORAGE.homeCards, homeCards);
@@ -9481,24 +9483,53 @@
   function renderHomeSpotify() {
     const host = $('#home-spotify');
     if (!host) return;
-    const show = Boolean(bridge.isElectron && bridge.spotifyWebStatus) && !homeCards.spotify && spotifySignedIn === false;
-    host.hidden = !show;
-    if (!show) {
-      host.innerHTML = '';
-      return;
-    }
-    if (host.childElementCount) return;
-    host.innerHTML = `
+    // Signed out: the web player for everyone. Signed in there: the direct way
+    // over Spotify's own SDK (Premium, still a test). "Ignore" hides both.
+    const mode = Boolean(bridge.isElectron && bridge.spotifyWebStatus) && !homeCards.spotify && spotifySignedIn !== null ? (spotifySignedIn ? 'sdk' : 'login') : '';
+    host.hidden = !mode;
+    if (host.dataset.mode === mode && (host.childElementCount || !mode)) return;
+    host.dataset.mode = mode;
+    const sdk = mode === 'sdk';
+    host.innerHTML = mode
+      ? `
       <div class="home-spotify-copy">
-        <h2>${t('home.spotifyTitle')}</h2>
-        <p>${t('home.spotifyText')}</p>
+        ${sdk ? `<span class="spotify-badge">${t('spotify.badge')}</span>` : ''}
+        <h2>${t(sdk ? 'spotify.sdkTitle' : 'home.spotifyTitle')}</h2>
+        <p>${t(sdk ? 'spotify.sdkText' : 'home.spotifyText')}</p>
         <div class="home-spotify-actions">
-          <button class="btn home-spotify-login" data-home-action="spotify-login">${t('home.spotifyLogin')}</button>
+          ${sdk ? '' : `<button class="btn home-spotify-login" data-home-action="spotify-login">${t('home.spotifyLogin')}</button>`}
+          <button class="btn ${sdk ? 'home-spotify-login' : 'ghost'}" data-home-action="spotify-sdk">${t(sdk ? 'spotify.sdkStart' : 'spotify.sdkShort')}</button>
+          ${sdk ? `<a class="btn ghost" href="${SPOTIFY_GUIDE}" target="_blank" rel="noreferrer">${t('spotify.guide')}</a>` : ''}
           <button class="btn ghost" data-home-action="spotify-ignore">${t('home.spotifyIgnore')}</button>
         </div>
-        <small>${t('home.spotifyNote')}</small>
+        <small>${t(sdk ? 'spotify.sdkNeeds' : 'home.spotifyNote')}</small>
       </div>
-      <div class="home-spotify-bars" aria-hidden="true">${'<i></i>'.repeat(9)}</div>`;
+      <div class="home-spotify-bars" aria-hidden="true">${'<i></i>'.repeat(9)}</div>`
+      : '';
+  }
+
+  // Settings → Connections: the direct way over the SDK, first and big.
+  function spotifyPanelHtml() {
+    if (!bridge.isElectron) return '';
+    return `
+        <div class="home-spotify spotify-promo" id="spotify-panel">
+          <div class="home-spotify-copy">
+            <span class="spotify-badge">${t('spotify.badge')}</span>
+            <h2>${t('spotify.sdkTitle')}</h2>
+            <p>${t('spotify.sdkText')}</p>
+            <ol class="spotify-steps">
+              <li>${t('spotify.step1')}</li>
+              <li>${t('spotify.step2')}</li>
+              <li>${t('spotify.step3')}</li>
+            </ol>
+            <div class="home-spotify-actions">
+              <button class="btn home-spotify-login" id="btn-spotify">${t('spotify.sdkStart')}</button>
+              <a class="btn ghost" href="${SPOTIFY_GUIDE}" target="_blank" rel="noreferrer">${t('spotify.guide')}</a>
+              <a class="btn ghost" href="${DISCORD_URL}" target="_blank" rel="noreferrer">${t('spotify.report')}</a>
+            </div>
+            <small>${t('spotify.sdkNote')}</small>
+          </div>
+        </div>`;
   }
 
   async function refreshSpotifyStatus() {
@@ -13287,6 +13318,9 @@
    * ---------------------------------------------------------------- */
 
   const WHATS_NEW = {
+    '2.19.1': [
+      'Spotify direkt in CleanMusic: Unter Einstellungen → Verbindungen steht der Premium-Test jetzt ganz oben, mit Schritt-für-Schritt-Anleitung, und auch die Startseite führt dorthin. CleanMusic meldet sich dabei als offizielles Spotify-Gerät an. Noch ist es ein Test mit einem Testtitel – deine Rückmeldung im Discord entscheidet, wie schnell es weitergeht.',
+    ],
     '2.19.0': [
       'CleanMusic-Konto: Unter Einstellungen → Profil bekommst du mit einem Klick eine 20-stellige Kontonummer, ganz ohne E-Mail und Passwort. Sie sichert Favoriten, Playlists, Hörzeit, Verlauf, Erfolge, Extras und deine Freunde Ende-zu-Ende verschlüsselt. Neuer PC oder Neuinstallation? Anmelden, Nummer eingeben, alles ist wieder da. Heb die Nummer gut auf: Ohne sie und ohne ein angemeldetes Gerät kann niemand das Konto zurückholen.',
       'Zwei-Faktor-Schutz: Auf Wunsch braucht jede neue Anmeldung zusätzlich einen Code aus deiner Authenticator-App. Für den Notfall gibt es acht Ersatz-Codes. Der Schutz erscheint unter Einstellungen → Profil, sobald der CleanMusic-Server aktualisiert ist.',
@@ -13723,6 +13757,9 @@
   // part of the app (2.0.0). Older entries fall back to German – they describe
   // versions that only ever existed in German.
   const WHATS_NEW_EN = {
+    '2.19.1': [
+      'Spotify right inside CleanMusic: The Premium test now sits at the top of Settings → Connections with step-by-step instructions, and the start page leads there, too. CleanMusic signs in as an official Spotify device. It is still a test with one test track – your feedback on Discord decides how fast it moves on.',
+    ],
     '2.19.0': [
       'CleanMusic account: Under Settings → Profile, one click gives you a 20-digit account number, without e-mail or password. It backs up favourites, playlists, listening time, history, achievements, extras and your friends end-to-end encrypted. New PC or a fresh install? Sign in, enter the number, everything is back. Keep the number safe: without it and without a signed-in device nobody can restore the account.',
       'Two-factor protection: If you like, every new sign-in also needs a code from your authenticator app. Eight backup codes help in an emergency. It shows up under Settings → Profile as soon as the CleanMusic server has been updated.',
@@ -30842,6 +30879,8 @@
         ${settingsTab === 'plugins' ? pluginPanel() : ''}
 
         ${settingsTab === 'connections' ? `
+        ${spotifyPanelHtml()}
+
         ${discordPanel()}
 
         <div class="panel" id="remote-panel">
@@ -30880,17 +30919,6 @@
           </div>
           <p class="muted small" style="margin-top:10px">${t('settings.connections.musickitNote')}</p>
         </div>
-
-        ${bridge.isElectron ? `
-        <div class="panel" id="spotify-panel">
-          <h3>${t('settings.connections.spotifyTitle')}</h3>
-          <p>${t('settings.connections.spotifyText')}</p>
-          <div class="row">
-            <button class="btn primary" id="btn-spotify">${t('settings.connections.spotifyTest')}</button>
-            <a class="btn ghost" href="https://developer.spotify.com/dashboard" target="_blank" rel="noreferrer">${t('settings.connections.spotifyDocs')}</a>
-          </div>
-          <p class="muted small" style="margin-top:10px">${t('settings.connections.spotifyNote')}</p>
-        </div>` : ''}
         ` : ''}
 
         ${settingsTab === 'profil' ? `${syncPanelHtml()}${profilePanelHtml()}` : ''}
@@ -32177,6 +32205,9 @@ ${updatePanel()}
         switch (action.dataset.homeAction) {
           case 'spotify-login':
             openSpotifyLogin();
+            return;
+          case 'spotify-sdk':
+            bridge.openSpotify();
             return;
           case 'spotify-ignore':
             closeHomeCard('spotify');
@@ -34908,13 +34939,17 @@ ${updatePanel()}
         homeCards = {};
         spotifySignedIn = true;
         renderHomeSpotify();
-        const out = { signedIn: $('#home-spotify').hidden };
+        const sdkCard = $('#home-spotify');
+        const out = {
+          signedIn: !sdkCard.hidden && !sdkCard.querySelector('[data-home-action="spotify-login"]') && Boolean(sdkCard.querySelector('[data-home-action="spotify-sdk"]')),
+        };
         spotifySignedIn = false;
         renderHomeSpotify();
         const card = $('#home-spotify');
         out.shown = !card.hidden && card.offsetHeight > 150;
         out.first = card.compareDocumentPosition($('#home-greeting')) === Node.DOCUMENT_POSITION_FOLLOWING;
         out.big = parseFloat(getComputedStyle(card.querySelector('h2')).fontSize);
+        out.direct = Boolean(card.querySelector('[data-home-action="spotify-sdk"]'));
         out.login = Boolean(card.querySelector('[data-home-action="spotify-login"]')) && new URL(SPOTIFY_LOGIN).host === 'accounts.spotify.com';
         card.querySelector('[data-home-action="spotify-ignore"]').click();
         out.ignored = card.hidden && Number(readJSON(STORAGE.homeCards, {}).spotify) > 0;

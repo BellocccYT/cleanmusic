@@ -46,7 +46,8 @@ nichts veröffentlicht oder hochgeladen.
 2. Windows SmartScreen zeigt vermutlich eine Warnung, weil die EXE nicht
    signiert ist: **Weitere Informationen → Trotzdem ausführen**.
 3. Öffne in CleanMusic **Einstellungen → Verbindungen** und klicke auf
-   **Spotify-Test öffnen** (Abschnitt „Spotify (eigene Entwickler-App)“).
+   **Jetzt testen** (ganz oben, „Spotify direkt in CleanMusic“;
+   bis Version 2.19.0 heißt der Knopf „Spotify-Test öffnen“).
 
 ---
 

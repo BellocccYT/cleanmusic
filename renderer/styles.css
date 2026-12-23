@@ -12877,6 +12877,59 @@ html.app-idle *::after {
   background: rgba(255, 255, 255, 0.14);
 }
 
+/* Marks what is still a test (start page and settings). */
+.spotify-badge {
+  display: inline-block;
+  margin-bottom: 14px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.spotify-promo {
+  grid-template-columns: minmax(0, 1fr);
+  padding: clamp(22px, 2.2vw, 34px);
+  background: linear-gradient(115deg, #0b3d21 0%, #0f6b39 100%);
+}
+
+.spotify-promo h2 {
+  font-size: clamp(28px, 2.5vw, 42px);
+}
+
+.spotify-steps {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 22px;
+  padding: 0;
+  list-style: none;
+  counter-reset: spotify;
+  color: #fff;
+  font-weight: 650;
+}
+
+.spotify-steps li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  counter-increment: spotify;
+}
+
+.spotify-steps li::before {
+  content: counter(spotify);
+  flex: 0 0 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #fff;
+  color: #0b3d21;
+  font-size: 13px;
+  font-weight: 900;
+  line-height: 26px;
+  text-align: center;
+}
+
 .home-spotify-bars {
   display: flex;
   align-items: flex-end;

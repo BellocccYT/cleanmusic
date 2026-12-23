@@ -16,7 +16,7 @@
 > Inoffizielles Projekt. Nicht verbunden mit Spotify, Apple, Google/YouTube,
 > Amazon, TIDAL, Deezer oder SoundCloud.
 
-**Version 2.13.0**
+**Version 2.19.1**
 
 Ein Startpunkt für alle großen Musik-Streaming-Dienste. Jeder Dienst läuft in
 seinem **eigenen offiziellen Web-Player** in einem eingebetteten Browser-Fenster
@@ -35,6 +35,16 @@ ohne Code, auch mehrere auf einmal – und gibst Räumen einen **Namen**. Neu in
 2.11.0: **112 optionale Erfolge** mit Fanfare und Einblendung, **12 neue
 Profil-Abzeichen**, Titel-Auswahl beim **Playlist-Import**, das **Artist-Profil
 oben in der Suche** und **Strg + Pfeiltasten** für Titel und Lautstärke.
+
+### Spotify direkt in CleanMusic
+
+- **Für alle, mit und ohne Premium:** Auf der Startseite „Mit Spotify anmelden“ klicken und deine
+  Playlists im eingebauten offiziellen Web-Player hören. Dein Passwort sieht nur Spotify.
+- **Premium-Tester gesucht (experimentell, Windows):** CleanMusic wird über Spotifys offizielles Web
+  Playback SDK selbst zum Spotify-Gerät, ohne Web-Player. Im Test läuft ein Testtitel; deine
+  Playlists folgen, wenn er zuverlässig klappt. Du brauchst Premium und eine eigene
+  Spotify-Entwickler-App: [Anleitung](docs/SPOTIFY-TEST.md), Berichte bitte in den
+  [Discord](https://discord.gg/XqYMZJXJjA).
 
 Optional lassen sich **Quellen-Plugins** einbinden: einzelne Dateien, die du
 selbst in den Plugin-Ordner legst und bewusst aktivierst. Es werden **keine
@@ -1336,7 +1346,8 @@ lokal in `localStorage` des MusicKit-Fensters.
 
 ### Spotify (Web Playback SDK, experimenteller Test)
 
-`Einstellungen → Verbindungen → Spotify-Test öffnen`. Experimenteller Test
+`Einstellungen → Verbindungen` → „Spotify direkt in CleanMusic“ → „Jetzt testen“ (bis 2.19.0
+„Spotify-Test öffnen“). Experimenteller Test
 des offiziellen Spotify Web Playback SDK – nur Desktop (Electron) und nur mit
 eigener Spotify-Entwickler-App. Der Besitzer der App braucht Spotify Premium und
 ist automatisch zugelassen; bis zu 5 weitere Nutzer können im Dashboard unter

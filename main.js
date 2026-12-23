@@ -5372,7 +5372,7 @@ function createMainWindow() {
           const cards = await mainWindow.webContents.executeJavaScript('window.CleanMusic.homeCardsSmoke()');
           const status = await mainWindow.webContents.executeJavaScript('window.cm.spotifyWebStatus()');
           const cardsOk =
-            cards && cards.signedIn && cards.shown && cards.first && cards.big >= 34 && cards.login && cards.ignored && cards.stays &&
+            cards && cards.signedIn && cards.shown && cards.first && cards.big >= 34 && cards.login && cards.direct && cards.ignored && cards.stays &&
             status && status.signedIn === false;
           if (!cardsOk) console.error('SMOKE_HOME_CARDS_FAIL:', JSON.stringify({ cards, status }));
           else console.log('SMOKE_HOME_CARDS:', JSON.stringify(cards));
