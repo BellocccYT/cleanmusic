@@ -5478,7 +5478,7 @@ function createMainWindow() {
             if (!karaokeOk) console.error('SMOKE_KARAOKE_FAIL:', JSON.stringify(karaoke));
             else console.log('SMOKE_KARAOKE:', JSON.stringify(karaoke));
           } finally {
-            await new Promise((resolve) => karaokeServer.close(resolve));
+            await new Promise((resolve) => (karaokeServer.close(resolve), karaokeServer.closeAllConnections()));
           }
         } catch (error) {
           console.error('SMOKE_KARAOKE_FAIL:', cleanText(error && error.message, 200));
@@ -5572,7 +5572,7 @@ function createMainWindow() {
             if (!alarmOk) console.error('SMOKE_ALARM_FAIL:', JSON.stringify(alarm));
             else console.log('SMOKE_ALARM:', JSON.stringify(alarm));
           } finally {
-            await new Promise((resolve) => alarmServer.close(resolve));
+            await new Promise((resolve) => (alarmServer.close(resolve), alarmServer.closeAllConnections()));
           }
           const blocker = await mainWindow.webContents.executeJavaScript('window.cm.alarmKeepAwake("status")');
           if (blocker && blocker.active) console.error('SMOKE_ALARM_FAIL: powerSaveBlocker still active');
@@ -10617,7 +10617,7 @@ async function smokeRadioMeta() {
     return result;
   } finally {
     clearInterval(keep);
-    await new Promise((resolve) => server.close(resolve));
+    await new Promise((resolve) => (server.close(resolve), server.closeAllConnections()));
   }
 }
 
@@ -10679,7 +10679,7 @@ async function smokePodcasts() {
       `window.CleanMusic.podcastsSmoke(${JSON.stringify(feedUrl)})`
     );
   } finally {
-    await new Promise((resolve) => server.close(resolve));
+    await new Promise((resolve) => (server.close(resolve), server.closeAllConnections()));
   }
 }
 
@@ -11025,7 +11025,7 @@ async function smokeListenBrainz() {
     } catch {
       /* nothing stored */
     }
-    await new Promise((resolve) => server.close(resolve));
+    await new Promise((resolve) => (server.close(resolve), server.closeAllConnections()));
   }
 }
 
@@ -11287,7 +11287,12 @@ function createFakeSync() {
         server.once('error', reject);
         server.listen(0, '127.0.0.1', () => resolve(server.address().port));
       }),
-    close: () => new Promise((resolve) => server.close(resolve)),
+    close: () =>
+      new Promise((resolve) => {
+        server.close(resolve);
+        // Kept-alive connections of the app would hold the server open forever.
+        server.closeAllConnections();
+      }),
   };
 }
 
