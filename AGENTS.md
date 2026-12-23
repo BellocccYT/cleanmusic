@@ -443,8 +443,8 @@ CleanMusic-Konto, Community-Playlists, volle Breite (2.19.0, `WHATS_NEW['2.19.0'
 20 Ziffern mit PBKDF2 (600 000 Runden) und nutzt danach dieselben HKDF-Infos – **läuft mit dem Live-Server ohne Deploy**;
 alte 25-stellige Codes gehen beim Anmelden weiter (vor 2.19 gab es dafür kein Eingabefeld!). Die Nummer liegt neben dem
 Datenschlüssel (`safeStorage`/Keystore/`localStorage`), nie in Logs, Backups, Diagnose oder am Server; `sync-status` meldet
-nur `hasNumber`. **2FA** (`lib/totp.js`, `server/social/src/totp.js`, Endpunkte `sync/totp/start|confirm|off`) **braucht den
-Worker-Deploy** – ohne `account.totp` in `sessions` zeigt die App „Kommt, sobald der Server aktualisiert ist“. Verlangt bei
+nur `hasNumber`. **2FA** (`lib/totp.js`, `server/social/src/totp.js`, Endpunkte `sync/totp/start|confirm|off`) ist seit dem
+Worker-Deploy vom 23.12.2026 live – ohne `account.totp` in `sessions` zeigt die App „Kommt, sobald der Server aktualisiert ist“. Verlangt bei
 `recover` und `recovery`, nicht beim Koppeln per QR. Fehlercodes `zweifaktor*`. **Neue Datensätze** (`buildSyncDataset`):
 `account:main`, `month:<Gerät>:<Monat>` (immer gepackt), `stats:<Gerät>` (nur Wochen), `achievements`, `extras`
 (`CMSupporter.shared`/`join`), `follow`, `podcast`, `credit`, `social:main` (`social-main.js` `exportIdentity`/
