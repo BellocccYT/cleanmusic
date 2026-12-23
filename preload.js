@@ -123,6 +123,7 @@ contextBridge.exposeInMainWorld('cm', {
   creditsSave: (text) => ipcRenderer.invoke('credits-save', text),
   pluginCharts: (id, limit) => ipcRenderer.invoke('plugin-charts', id, limit),
   pluginPlaylist: (id, url) => ipcRenderer.invoke('plugin-playlist', id, url),
+  pluginSearchPlaylists: (id, query) => ipcRenderer.invoke('plugin-search-playlists', id, query),
   cuttingDefaultFolder: () => ipcRenderer.invoke('cutting-default-folder'),
   creatorDownloadsConfig: (config) => ipcRenderer.invoke('creator-downloads-config', config),
   onCreatorDownload: (listener) => {

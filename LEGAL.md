@@ -305,6 +305,8 @@ Quellen-Plugin – in CleanMusic.
 - Community-Playlists kommen aus der öffentlichen Deezer-API (nur `api.deezer.com`, ohne Konto). Es
   werden nur öffentliche Listen gezeigt; Nutzernamen, die wie E-Mail-Adressen, Links oder
   Telefonnummern aussehen, blendet CleanMusic aus. Kein Download, nur die offiziellen Vorschauen.
+  Playlists anderer Dienste zeigt die Suche nur, wenn ein vom Nutzer installiertes Quellen-Plugin sie
+  liefert; CleanMusic selbst fragt dort nichts ab.
 
 ## Android-App (APK, ab mobile-1.1.0)
 

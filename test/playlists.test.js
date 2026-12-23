@@ -69,8 +69,60 @@ const row = (id, title, tracks = 40, user = { id: `u${id}`, name: `Person ${Stri
     });
     assert.deepEqual(urls, ['https://api.deezer.com/search/playlist?q=Rock%20%26%20Pop&limit=50']);
     assert.equal(found.playlists[0].title, 'Rock & Pop Hits');
-    assert.deepEqual(await P.search('  ', () => assert.fail('keine Abfrage')), { query: '', playlists: [], error: null });
+    assert.deepEqual(await P.search('  ', () => assert.fail('keine Abfrage')), { query: '', used: '', playlists: [], error: null });
     assert.equal((await P.search('x', async () => ({ error: { message: 'Quota' } }))).error, 'Quota');
+  });
+
+  await check('search terms: a video title becomes its topic, a normal search stays as it is', () => {
+    assert.deepEqual(P.queries('2.Party Saison 2025/26 #partyhits #sommer #tanzen #2party Soundtrack'), ['2 party partyhits', 'partyhits sommer', 'partyhits', '2 party']);
+    assert.deepEqual(P.queries('Partyhits 2026/27'), ['Partyhits 2026/27', 'partyhits']);
+    assert.deepEqual(P.queries('Rock & Pop'), ['Rock & Pop']);
+    assert.deepEqual(P.queries('Super Mario Galaxy OST'), ['Super Mario Galaxy OST', 'super mario galaxy']);
+    assert.deepEqual(P.queries('2025'), ['2025']);
+    assert.deepEqual(P.queries('Soundtrack'), ['Soundtrack']);
+    assert.deepEqual(P.queries(' '), []);
+    assert.ok(P.queries('#a1 #b2 #c3 ein sehr langer titel mit vielen worten darin').length <= P.LIMITS.queries);
+  });
+
+  await check('search: simpler terms only while there is too little, no list twice', async () => {
+    const asked = [];
+    const answers = { '2 party partyhits': [], 'partyhits sommer': [row(1, 'Sommer Partyhits')], partyhits: [row(1, 'Sommer Partyhits'), row(2, 'Partyhits', 30)], '2 party': [] };
+    const found = await P.search('2.Party #partyhits #sommer', async (url) => {
+      const term = new URL(url).searchParams.get('q');
+      asked.push(term);
+      return { data: answers[term] };
+    });
+    assert.deepEqual(asked, ['2 party partyhits', 'partyhits sommer', 'partyhits', '2 party']);
+    assert.deepEqual(found.playlists.map((item) => item.id), ['1', '2']);
+    assert.equal(found.used, 'partyhits sommer');
+    const many = await P.search('lofi #lofi #beats', async () => ({ data: Array.from({ length: 9 }, (_, i) => row(i + 1, `Lofi Beats ${i}`, 20 + i)) }));
+    assert.equal(many.playlists.length, 9);
+    let calls = 0;
+    const partly = await P.search('a1 #lieder #sommer', async () => {
+      calls += 1;
+      if (calls > 1) throw new Error('netz');
+      return { data: [row(4, 'A1 Lieder')] };
+    });
+    assert.deepEqual([partly.playlists.length, partly.error], [1, null]);
+    await assert.rejects(P.search('pop', async () => Promise.reject(new Error('offline'))));
+  });
+
+  await check('playlists of a source plugin: same shape, no names that identify someone, only https', () => {
+    const plugin = { id: 'quelle', label: 'Quelle' };
+    const list = P.fromPlugin(
+      [
+        { id: 'PL1', title: ' Partyhits ', user: 'jemand@example.org', cover: 'https://img.example/a.jpg', link: 'https://quelle.example/playlist?list=PL1', count: 12 },
+        { id: 'PL1', title: 'Doppelt', link: 'https://quelle.example/playlist?list=PL1' },
+        { id: 'PL2', title: 'Unsicher', link: 'http://quelle.example/2' },
+        { id: 'PL3', title: 'Ohne Bild', cover: 'javascript:alert(1)', user: 'insert', link: 'https://quelle.example/3' },
+        null,
+      ],
+      plugin
+    );
+    assert.deepEqual(list.map((item) => item.key), ['quelle:PL1', 'quelle:PL3']);
+    assert.deepEqual([list[0].title, list[0].user, list[0].tracks, list[0].pluginId], ['Partyhits', '', 12, 'quelle']);
+    assert.deepEqual([list[1].cover, list[1].user, list[1].tracks], ['', 'insert', 0]);
+    assert.deepEqual(P.fromPlugin(null, plugin), []);
   });
 
   await check('load: further pages, no duplicates, private or missing lists', async () => {

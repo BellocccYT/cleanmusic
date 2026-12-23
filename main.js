@@ -3455,14 +3455,14 @@ function createMainWindow() {
                 await wait(150);
                 const fvChip = q('#view-settings [data-bg-id="fv"]');
                 const fvLocked = Boolean(fvChip && fvChip.classList.contains('extra-locked')) && cm.extraLocked('background', 'fv');
-                fvChip.click();
+                if (fvChip) fvChip.click();
                 await wait(180);
                 const fvDialog = !q('#dialog').hidden && q('#dialog-title').textContent === 'Code für diesen Hintergrund' && /Feuer & Eis/.test(q('#dialog-text').textContent);
                 q('#dialog-input').value = 'falsch';
                 q('#dialog-form').requestSubmit();
                 await wait(150);
                 const fvWrong = cm.extraLocked('background', 'fv') && cm.supporterExtras().background !== 'fv';
-                q('#view-settings [data-bg-id="fv"]').click();
+                if (fvChip) q('#view-settings [data-bg-id="fv"]').click();
                 await wait(150);
                 q('#dialog-input').value = 'fv-fire-ice';
                 q('#dialog-form').requestSubmit();
@@ -5335,8 +5335,8 @@ function createMainWindow() {
             albums.module === true && albums.bridge === true &&
             albums.cards === 2 && albums.firstSoundtrack === true &&
             albums.coverTag === true && albums.coversNote === true &&
-            albums.albumsFirst === true && albums.jumpHiddenFirst === true &&
-            albums.afterTracks === true && albums.jump === true &&
+            albums.albumsFirst === true && albums.tabs === 'all,titles,lists,albums' &&
+            albums.afterTracks === true && albums.albumsAlone === true && albums.albumsBack === true &&
             albums.viewOpen === true && albums.rows === 30 && albums.title === 'Smoke Quest (Original Soundtrack)' &&
             albums.playKind === 'albumview' && albums.playCount === 30 && albums.playIndex === 0 &&
             albums.playFirst === 'Smoke Track 1' &&
@@ -5356,7 +5356,9 @@ function createMainWindow() {
         try {
           const lists = await mainWindow.webContents.executeJavaScript('window.CleanMusic.communitySmoke()');
           const listsOk =
-            lists && !lists.error && lists.cards === 8 && lists.all === 12 && lists.mail === false && lists.rows === 21 &&
+            lists && !lists.error && lists.early === '3+3' && lists.cards === 6 && lists.all === 17 && lists.mail === false &&
+            lists.above === true && lists.alone === true && /17$/.test(lists.tab || '') &&
+            lists.pluginRows === 7 && lists.pluginTitle === 'Smoke Liste 1' && lists.pluginKind === 'plugin' && lists.rows === 21 &&
             lists.title === 'Smoke Lofi 1' && /Smoke Lofi 1/.test(lists.why || '') && lists.saved === 21 &&
             (lists.real.offline || (lists.real.lists > 0 && !lists.real.mail));
           if (!listsOk) console.error('SMOKE_COMMUNITY_FAIL:', JSON.stringify(lists));
@@ -8814,7 +8816,7 @@ function pluginAllows(plugin, permission) {
   return pluginManifest.allows(plugin ? plugin.manifest : null, permission);
 }
 
-const SOURCE_CAPABILITIES = ['search', 'resolve', 'lookup', 'playlist', 'charts', 'match', 'related'];
+const SOURCE_CAPABILITIES = ['search', 'resolve', 'lookup', 'playlist', 'searchPlaylists', 'charts', 'match', 'related'];
 
 function permissionError(permission) {
   return new Error(`Plugin-Berechtigung „${permission}“ fehlt im Manifest.`);
@@ -12771,6 +12773,8 @@ async function pluginInfo(plugin, enabled, refresh) {
     capabilities: {
       charts: Boolean(mod && typeof mod.charts === 'function'),
       playlist: Boolean(mod && typeof mod.playlist === 'function'),
+      // Only together: a found playlist is opened with playlist(link).
+      searchPlaylists: Boolean(mod && typeof mod.searchPlaylists === 'function' && typeof mod.playlist === 'function'),
       lookup: Boolean(mod && typeof mod.lookup === 'function'),
       download: Boolean(mod && typeof mod.download === 'function'),
       events: Boolean(mod && typeof mod.onEvent === 'function'),
@@ -14226,6 +14230,21 @@ ipcMain.handle('plugin-charts', async (_event, id, limit) => {
     return { items: cleanItems(items), error: null };
   } catch (error) {
     return { items: [], error: cleanText(error.message || String(error)) };
+  }
+});
+
+// Public playlists of a source plugin for the search (2.19).
+ipcMain.handle('plugin-search-playlists', async (_event, id, query) => {
+  const plugin = readyPlugin(id, 'searchPlaylists');
+  if (!plugin) return { playlists: [], error: 'Plugin nicht aktiv' };
+  const term = CMPlaylists.queries(typeof query === 'string' ? query : '')[0];
+  if (!term) return { playlists: [], error: null };
+  try {
+    const info = plugin.module.source && plugin.module.source.label ? plugin.module.source.label : plugin.module.name || plugin.id;
+    const items = await plugin.module.searchPlaylists(term, { limit: 12 });
+    return { playlists: CMPlaylists.fromPlugin(items, { id: plugin.id, label: info }), used: term, error: null };
+  } catch (error) {
+    return { playlists: [], error: cleanText((error && error.message) || String(error)) };
   }
 });
 

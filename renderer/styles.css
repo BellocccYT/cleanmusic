@@ -7175,6 +7175,13 @@ html.bg-hidden .fs-glow { animation-play-state: paused !important; }
 .album-card {
   align-content: start;
 }
+#community-results .album-card strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 #community-results .album-card small {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -7220,16 +7227,11 @@ html.bg-hidden .fs-glow { animation-play-state: paused !important; }
 }
 
 /* Albums & soundtracks in the search (core/albums.js) ---------------- */
-.album-jump {
-  margin: -2px 0 12px;
-}
-.album-jump .link-btn,
 .album-search .results-title {
   display: inline-flex;
   align-items: center;
   gap: 6px;
 }
-.album-jump .ic,
 .album-search .results-title .ic {
   width: 15px;
   height: 15px;
@@ -12516,7 +12518,24 @@ html.app-idle *::after {
   white-space: nowrap;
 }
 
-/* Search: community playlists and albums sit next to the titles on wide windows. */
+/* Search: tabs, playlists on top, on wide windows next to the titles. */
+.search-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 16px;
+}
+
+.search-tabs[hidden] {
+  display: none;
+}
+
+.search-tab-count {
+  margin-left: 4px;
+  opacity: 0.7;
+  font-variant-numeric: tabular-nums;
+}
+
 .search-columns {
   display: grid;
   gap: 22px;
@@ -12524,43 +12543,104 @@ html.app-idle *::after {
 }
 
 .search-main,
-.search-side {
+.search-side,
+#community-results {
   display: grid;
   gap: 22px;
   min-width: 0;
 }
 
+#community-results {
+  gap: 10px;
+  margin-bottom: 0;
+}
+
+#community-results[hidden],
 .search-side:not(:has(> .search-results:not([hidden]))) {
   display: none;
 }
 
-.album-jump {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 18px;
-}
-
-.album-jump[hidden] {
+[data-search-view='titles'] .search-columns > :not(.search-main),
+[data-search-view='lists'] .search-columns > :not(#community-results),
+[data-search-view='albums'] .search-columns > :not(.search-side),
+[data-search-view]:not([data-search-view='all']) > .search-artist,
+[data-search-view='lists'] > .search-local,
+[data-search-view='albums'] > .search-local {
   display: none;
 }
 
+.album-card.is-waiting {
+  opacity: 0.45;
+}
+
+/* All results: one compact block, the titles stay close. */
+@media (max-width: 1499px) {
+  [data-search-view='all'] #community-results .album-results {
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 8px;
+  }
+
+  [data-search-view='all'] #community-results .album-card {
+    grid-template-columns: 48px minmax(0, 1fr);
+    gap: 1px 10px;
+    align-content: center;
+    padding: 6px;
+  }
+
+  [data-search-view='all'] #community-results .album-card-art {
+    grid-row: 1 / span 2;
+  }
+
+  [data-search-view='all'] #community-results .album-card strong {
+    align-self: end;
+  }
+
+  [data-search-view='all'] #community-results .album-card small {
+    display: block;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  [data-search-view='all'] #community-results .album-card strong {
+    display: block;
+    white-space: nowrap;
+  }
+}
+
+/* Phone: swipe sideways instead of six rows. */
+@media (max-width: 700px) {
+  [data-search-view='all'] #community-results .album-results {
+    grid-template-columns: none;
+    grid-auto-flow: column;
+    grid-auto-columns: 230px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+}
+
 @media (min-width: 1500px) {
-  .search-columns:has(> .search-side > .search-results:not([hidden])) {
+  [data-search-view='all'] .search-columns:has(> .search-results:not([hidden]), > .search-side > .search-results:not([hidden])) {
     grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
   }
 
-  .search-columns > .search-main {
+  [data-search-view='all'] .search-columns > .search-main {
     grid-column: 1;
-    grid-row: 1;
+    grid-row: 1 / span 2;
   }
 
-  .search-columns:has(> .search-side > .search-results:not([hidden])) > .search-side {
+  [data-search-view='all'] .search-columns:has(> .search-results:not([hidden]), > .search-side > .search-results:not([hidden])) > #community-results {
     grid-column: 2;
     grid-row: 1;
   }
 
-  .album-jump {
-    display: none;
+  [data-search-view='all'] .search-columns:has(> .search-side > .search-results:not([hidden])) > .search-side {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  [data-search-view='all'] .search-columns:has(> #community-results[hidden]) > .search-side {
+    grid-row: 1 / span 2;
   }
 }
 

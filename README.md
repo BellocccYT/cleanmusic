@@ -147,11 +147,13 @@ Suche erscheinen zusätzlich die aktuellen Deezer-Charts. Ist der Suchbegriff ei
 **Künstler**, steht sein Profil mit Foto, Fans und Veröffentlichungen ganz oben –
 ein Klick öffnet Top-Titel, Alben und Künstler-Radio.
 
-- **Community-Playlists (ab 2.19):** Neben den Titeln stehen öffentliche Playlists, die andere
-  Leute bei Deezer veröffentlicht haben. Öffnen, abspielen, mischen, in die Warteschlange legen
+- **Community-Playlists (ab 2.19):** Die Suche zeigt öffentliche Playlists, die andere Leute bei
+  Deezer veröffentlicht haben. Kann ein Quellen-Plugin Playlists suchen (`searchPlaylists`), stehen
+  auch dessen Playlists dabei. Oben wechselst du zwischen Alles, Titel, Community-Playlists und
+  Alben. Lange Suchbegriffe mit Hashtags kürzt CleanMusic selbst aufs Thema. Öffnen, abspielen, mischen, in die Warteschlange legen
   oder als eigene Playlist speichern. Namen, die wie eine E-Mail-Adresse aussehen, zeigt
-  CleanMusic nicht an. Die Titel sind wie in der Suche 30-Sekunden-Vorschauen, volle Titel kommen
-  über ein Quellen-Plugin.
+  CleanMusic nicht an. Die Titel von Deezer sind wie in der Suche 30-Sekunden-Vorschauen, volle
+  Titel kommen über ein Quellen-Plugin.
 
 - **Vorschauen (30 s)** laufen komplett in der App – über die offiziellen
   Preview-URLs von Apple (iTunes Search API) und Deezer. Kein Login nötig.

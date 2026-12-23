@@ -32,6 +32,7 @@ module.exports = {
   // Fähigkeiten – alle optional:
   async search(query) { return [/* Item */]; },
   async playlist(url) { return { name: 'Meine Playlist', items: [/* Item */] }; },
+  async searchPlaylists(query, { limit }) { return [/* Playlist, siehe unten */]; },
   async resolve(refId, force) { return { refId, url: 'https://…', duration: 0 }; },
   async match({ title, artist, album, duration, exclude }, force) { return { refId, url: 'https://…' }; },
   async related(refId, limit) { return [/* Item */]; },
@@ -137,6 +138,22 @@ async playlist(url) {
 CleanMusic begrenzt den Namen auf 100 Zeichen und die Rückgabe auf 2000 Items.
 Der Link selbst wird vom Plugin geprüft; CleanMusic kennt keine quellenspezifischen
 Details und importiert die Items als Titel des Plugins.
+
+### Playlists in der Suche (CleanMusic 2.19+)
+
+`searchPlaylists(query, { limit })` ist optional und wirkt nur zusammen mit `playlist(url)`. Die
+Treffer stehen in der Suche unter „Community-Playlists“; ein Klick öffnet sie über `playlist(link)`
+(angezeigt werden höchstens 500 Titel):
+
+```js
+async searchPlaylists(query, { limit }) {
+  return [{ id, title, user, cover, link, count }]; // link und cover nur https, count 0 = unbekannt
+}
+```
+
+CleanMusic gibt den schon vereinfachten Suchbegriff weiter (ohne Hashtags und Zusätze wie „Official
+Video“), zeigt höchstens 18 Playlists und blendet Namen aus, die wie eine E-Mail-Adresse, ein Link
+oder eine Telefonnummer aussehen.
 
 ## v2: Ereignisse, Player-Steuerung, Einstellungsfelder
 
@@ -265,7 +282,7 @@ module.exports = { apiVersion: 3, name: 'Mein Plugin', /* … */ };
 | --- | --- |
 | `player` | `ctx.player.*` und die Ereignisse `nowplaying`/`state`/`volume` |
 | `visualizer` | `visualizer: true` – Live-Spektrum im Ereignis `visualizer` |
-| `source` | `search`, `resolve`, `lookup`, `playlist`, `charts`, `match`, `related` |
+| `source` | `search`, `resolve`, `lookup`, `playlist`, `searchPlaylists`, `charts`, `match`, `related` |
 | `downloads:cc-only` | `download` (weiterhin nur mit bestätigter CC-Lizenz) |
 | `network` | `ctx.fetch` zu jeder Adresse |
 | `network:<host>` | `ctx.fetch` nur zu diesem Host und seinen Subdomains |

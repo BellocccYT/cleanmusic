@@ -472,7 +472,8 @@
     plugins: { list: [], dirs: [], loading: false, loaded: false },
     pluginSearch: { pluginId: null, query: '', results: [], loading: false, error: null },
     albumSearch: { query: '', albums: [], loading: false, errors: [] },
-    communitySearch: { query: '', playlists: [], all: false },
+    communitySearch: { query: '', used: '', playlists: [], plugin: [], pluginUsed: '', loading: false, pluginLoading: false },
+    searchTab: 'all', // all | titles | lists | albums (this search only)
     albumPage: null, // the album opened from the search: { ref, album, tracks, loading, error, from }
     recs: Object.assign(
       { tracks: [], seeds: [], loading: false, loaded: false, error: null, seedKey: '', at: 0 },
@@ -9847,7 +9848,9 @@
   }
 
   function buildSearch(query) {
-    state.query = String(query || '').trim();
+    const next = String(query || '').trim();
+    if (next !== state.query) state.searchTab = 'all';
+    state.query = next;
     if (state.query) {
       rememberSearch(state.query);
       bumpAchievement('searches', 1);
@@ -9913,13 +9916,14 @@
         : '';
 
     // Albums & soundtracks: before the single titles for "OST", "Soundtrack" …,
-    // otherwise after them (with a jump link at the top).
+    // otherwise after them. Playlists always come first; the tabs on top show
+    // one kind alone.
     const albumLib = albumsLib();
     const albumsFirst = Boolean(term && albumLib && albumLib.albumsFirst(term));
     const albumBlock = '<div id="album-results" class="search-results album-search" hidden></div>';
     const communityBlock = '<div id="community-results" class="search-results album-search" hidden></div>';
-    // Wide windows show this block next to the titles, narrow ones above/below.
-    const sideBlock = `<div class="search-side">${albumsFirst ? albumBlock + communityBlock : communityBlock + albumBlock}</div>`;
+    // Wide windows show both next to the titles.
+    const sideBlock = `<div class="search-side">${albumBlock}</div>`;
 
     const local = term ? localSearchEntries(term) : [];
     const localSection = local.length
@@ -9932,7 +9936,7 @@
       : '';
 
     $('#view-search').innerHTML = `
-      <div class="page">
+      <div class="page" data-search-view="${state.searchTab}">
         <div class="page-head">
           <div>
             <div class="eyebrow">${t('search.eyebrow')}</div>
@@ -9958,15 +9962,16 @@
 
         ${recent}
 
+        <div id="search-tabs" class="search-tabs" role="group" aria-label="${t('search.tabsLabel')}" hidden></div>
+
         <div id="search-artist" class="search-artist" hidden></div>
 
         ${localSection}
 
         ${pluginHint}
 
-        <div id="album-jump" class="album-jump" hidden></div>
-
         <div class="search-columns">
+          ${communityBlock}
           ${albumsFirst ? sideBlock : ''}
           <div class="search-main">
             <div id="plugin-results" class="search-results" hidden></div>
@@ -10416,7 +10421,7 @@
     const hide = () => {
       host.hidden = true;
       host.innerHTML = '';
-      renderSearchJump();
+      renderSearchTabs();
     };
     if (!term || !lib || result.query !== term) return hide();
     if (result.loading) {
@@ -10440,23 +10445,41 @@
       </div>
       ${coversOnly ? `<p class="muted small album-covers-note">${t('albums.coversOnly')}</p>` : ''}
       <div class="artist-albums album-results">${result.albums.map(albumCardHtml).join('')}</div>`;
-    renderSearchJump();
+    renderSearchTabs();
   }
 
   // Narrow windows: links to what comes below the titles.
-  function renderSearchJump() {
-    const jump = $('#album-jump');
-    if (!jump) return;
-    const lib = albumsLib();
-    const links = [];
-    const lists = state.communitySearch.query === state.query ? state.communitySearch.playlists.length : 0;
+  // Tabs over the results: everything, or one kind alone (with its number).
+  function renderSearchTabs() {
+    const host = $('#search-tabs');
+    if (!host) return;
+    const community = state.communitySearch.query === state.query ? state.communitySearch : null;
+    const lists = community ? community.playlists.length + community.plugin.length : 0;
+    const searching = Boolean(community && (community.loading || community.pluginLoading));
     const albums = state.albumSearch.query === state.query && !state.albumSearch.loading ? state.albumSearch.albums.length : 0;
-    if (state.query && !(lib && lib.albumsFirst(state.query))) {
-      if (lists) links.push(`<button class="link-btn" data-search-action="community">${ICONS.list} ${t('community.jump', { count: lists })}</button>`);
-      if (albums) links.push(`<button class="link-btn" data-search-action="albums">${ICONS.album} ${t('albums.jump', { count: albums })}</button>`);
-    }
-    jump.hidden = !links.length;
-    jump.innerHTML = links.join('');
+    const tabs = [['all', t('search.tabAll')], ['titles', t('search.tabTitles')]];
+    if (communityApi()) tabs.push(['lists', t('community.title'), lists || (searching ? '…' : 0)]);
+    if (albums || state.searchTab === 'albums') tabs.push(['albums', t('albums.title'), albums]);
+    host.hidden = !state.query;
+    host.innerHTML = state.query
+      ? tabs
+          .map(
+            ([id, label, count]) =>
+              `<button class="radio-tag ${id === state.searchTab ? 'active' : ''}" data-search-tab="${id}" aria-pressed="${id === state.searchTab}">${label}${
+                count === undefined ? '' : ` <span class="search-tab-count">${count}</span>`
+              }</button>`
+          )
+          .join('')
+      : '';
+  }
+
+  function setSearchTab(tab) {
+    state.searchTab = ['titles', 'lists', 'albums'].includes(tab) ? tab : 'all';
+    const page = $('#view-search .page');
+    if (page) page.dataset.searchView = state.searchTab;
+    renderCommunityResults();
+    const tabs = $('#search-tabs');
+    if (tabs) tabs.scrollIntoView({ block: 'nearest' });
   }
 
   /* --- Public community playlists (2.19, core/playlists.js) -------------- */
@@ -10468,51 +10491,125 @@
     return window.CMPlaylists && bridge.searchPlaylists && bridge.playlistTracks ? bridge : null;
   }
 
+  // A source plugin may find playlists of its service, too (searchPlaylists).
+  function listPlugin() {
+    if (communityStub) return communityStub.plugin || null;
+    return bridge.pluginSearchPlaylists ? readyPlugins('searchPlaylists')[0] || null : null;
+  }
+
   async function fetchCommunityPlaylists(query) {
     const term = String(query || '').trim();
     const requestId = ++communityRequestId;
-    state.communitySearch = { query: term, playlists: [], all: false };
+    const api = term ? communityApi() : null;
+    const plugin = api ? listPlugin() : null;
+    const found = { query: term, used: '', playlists: [], plugin: [], pluginUsed: '', loading: Boolean(api), pluginLoading: Boolean(plugin) };
+    state.communitySearch = found;
     renderCommunityResults();
-    if (!term || !communityApi()) return;
-    const result = await communityApi().searchPlaylists(term).catch(() => null);
-    if (requestId !== communityRequestId) return;
-    state.communitySearch.playlists = result && Array.isArray(result.playlists) ? result.playlists : [];
-    renderCommunityResults();
+    const ask = async (call, done) => {
+      const result = (await call().catch(() => null)) || {};
+      if (requestId !== communityRequestId) return;
+      done(Array.isArray(result.playlists) ? result.playlists : [], String(result.used || ''));
+      renderCommunityResults();
+    };
+    await Promise.all([
+      api &&
+        ask(
+          () => api.searchPlaylists(term),
+          (lists, used) => Object.assign(found, { playlists: lists, used, loading: false })
+        ),
+      plugin &&
+        ask(
+          () => (communityStub || bridge).pluginSearchPlaylists(plugin.id, term),
+          (lists, used) => Object.assign(found, { plugin: lists, pluginUsed: used, pluginLoading: false })
+        ),
+    ]);
   }
 
   function communityBy(list) {
-    return list.user ? t('community.by', { name: list.user }) : t('community.byUnknown');
+    if (list.user) return t('community.by', { name: list.user });
+    return list.source === 'plugin' ? '' : t('community.byUnknown');
   }
 
-  function renderCommunityResults() {
-    const host = $('#community-results');
-    if (!host) return;
-    const { playlists, query, all } = state.communitySearch;
-    const show = Boolean(state.query && query === state.query && playlists.length);
-    host.hidden = !show;
-    const first = 8;
-    host.innerHTML = show
-      ? `
-      <div class="results-head">
-        <span class="results-title">${ICONS.list} ${t('community.title')}</span>
-        <span class="muted small">${t('community.sub')}</span>
-      </div>
-      <div class="artist-albums album-results">${playlists
-        .slice(0, all ? playlists.length : first)
-        .map(
-          (list, index) => `
-        <button class="artist-album album-card" data-community-playlist="${index}" title="${esc(list.title)}">
+  function communityList(key) {
+    const { playlists, plugin } = state.communitySearch;
+    return plugin.concat(playlists).find((list) => list.key === key) || null;
+  }
+
+  function communityCard(list) {
+    const facts = [list.sourceLabel, communityBy(list), list.tracks ? albumCountText(list.tracks) : ''].filter(Boolean);
+    return `
+        <button class="artist-album album-card" data-community-playlist="${esc(list.key)}" title="${esc(list.title)}">
           <span class="album-card-art">${
             list.cover ? `<img src="${esc(list.cover)}" alt="" loading="lazy" draggable="false" />` : '<span class="artist-album-blank">♪</span>'
           }</span>
           <strong>${esc(list.title)}</strong>
-          <small>${esc([communityBy(list), albumCountText(list.tracks)].join(' · '))}</small>
-        </button>`
-        )
-        .join('')}</div>
-      ${!all && playlists.length > first ? `<button class="link-btn" data-search-action="community-all">${t('community.more', { count: playlists.length - first })}</button>` : ''}`
-      : '';
-    renderSearchJump();
+          <small>${esc(facts.join(' · '))}</small>
+        </button>`;
+  }
+
+  // Keeps the place while a plugin is still searching, so nothing jumps.
+  const communityWaiting = (count) =>
+    '<span class="artist-album album-card is-waiting" aria-hidden="true"><span class="album-card-art"><span class="artist-album-blank"></span></span><strong>&nbsp;</strong><small>&nbsp;</small></span>'.repeat(count);
+
+  function renderCommunityResults() {
+    const host = $('#community-results');
+    if (!host) return;
+    const found = state.communitySearch;
+    const alone = state.searchTab === 'lists';
+    const { playlists, plugin, loading, pluginLoading } = found;
+    const total = playlists.length + plugin.length;
+    const show = Boolean(state.query && found.query === state.query && communityApi() && (alone || total || pluginLoading));
+    const source = listPlugin();
+    host.hidden = !show;
+    if (!show) host.innerHTML = '';
+    else if (alone) {
+      const group = (label, lists, used, busy) =>
+        lists.length || busy
+          ? `
+      <div class="results-head">
+        <span class="results-title">${ICONS.list} ${esc(label)}</span>
+        <span class="muted small">${
+          busy ? t('community.searching') : used && used.toLowerCase() !== state.query.toLowerCase() ? t('community.used', { term: esc(used) }) : ''
+        }</span>
+      </div>
+      <div class="artist-albums album-results">${busy ? communityWaiting(6) : lists.map(communityCard).join('')}</div>`
+          : '';
+      const old = !source && !communityStub ? readyPlugins('playlist')[0] : null;
+      host.innerHTML = `
+      ${source ? group(source.source.label, plugin, found.pluginUsed, pluginLoading) : ''}
+      ${group('Deezer', playlists, found.used, loading)}
+      ${total || loading || pluginLoading ? '' : `<div class="panel empty-search"><h3>${t('community.none')}</h3><p>${t('community.noneText')}</p></div>`}
+      ${old ? `<p class="muted small">${t('community.pluginOld', { plugin: esc(old.name) })}</p>` : ''}
+      <p class="muted small">${t('community.sub')}</p>`;
+    } else {
+      const short = 6;
+      const own = plugin.slice(0, Math.max(3, short - playlists.length));
+      const waiting = pluginLoading ? 3 : 0;
+      host.innerHTML = `
+      <div class="results-head">
+        <span class="results-title">${ICONS.list} ${t('community.title')}</span>
+        ${total ? `<button class="link-btn results-action" data-search-tab="lists">${t('community.all', { count: total })}</button>` : ''}
+      </div>
+      <div class="artist-albums album-results">${communityWaiting(waiting)}${own
+        .concat(playlists.slice(0, short - waiting - own.length))
+        .map(communityCard)
+        .join('')}</div>`;
+    }
+    renderSearchTabs();
+  }
+
+  // Titles of a found playlist: from the plugin (full titles) or Deezer (previews).
+  async function communityTracks(list) {
+    if (list.source !== 'plugin') return communityApi().playlistTracks(list.id);
+    const plugin = communityStub ? communityStub.plugin : pluginById(list.pluginId);
+    if (!isPluginReady(plugin)) return { tracks: [], error: 'empty' };
+    const result = await (communityStub || bridge).pluginPlaylist(plugin.id, list.link);
+    const items = Array.isArray(result.items) ? result.items : [];
+    return {
+      total: items.length,
+      tracks: items.slice(0, CMPlaylists.LIMITS.tracks).map((item) => pluginEntry(plugin, item)),
+      error: result.error || null,
+    };
   }
 
   async function openSearchAlbum(album) {
@@ -10523,7 +10620,7 @@
       album = Object.assign({}, album, { derivative: lib.albumDerivative(album) });
     }
     if (state.selection.ids.size) clearSelection();
-    const ref = `${community ? 'playlist' : album.source}:${album.id}`;
+    const ref = community ? album.key : `${album.source}:${album.id}`;
     const from = state.view === 'album' ? (state.albumPage && state.albumPage.from) || 'search' : state.view;
     state.albumPage = { ref, album: Object.assign({}, album), tracks: [], loading: true, error: null, from };
     if (state.fullscreen) closeFullscreen();
@@ -10531,14 +10628,14 @@
     renderAlbumPage();
     let result;
     try {
-      result = community ? await communityApi().playlistTracks(album.id) : await albumTracksCall(ref);
+      result = community ? await communityTracks(album) : await albumTracksCall(ref);
     } catch (error) {
       result = { tracks: [], error: error.message };
     }
     const page = state.albumPage;
     if (!page || page.ref !== ref) return null;
     page.loading = false;
-    page.tracks = (result && Array.isArray(result.tracks) ? result.tracks : []).map(previewEntry);
+    page.tracks = (result && Array.isArray(result.tracks) ? result.tracks : []).map((track) => (track.kind === 'plugin' ? track : previewEntry(track)));
     page.error = page.tracks.length ? null : (result && result.error) || 'empty';
     if (result) {
       ['title', 'artist', 'cover', 'year', 'link', 'user'].forEach((key) => {
@@ -10642,7 +10739,7 @@
         ${
           count
             ? community
-              ? `<div class="song-list table">${trackTableHead()}${list.map((entry, index) => songRow(entry, index, 'albumview', { table: true, quietSource: 'deezer' })).join('')}</div>`
+              ? `<div class="song-list table">${trackTableHead()}${list.map((entry, index) => songRow(entry, index, 'albumview', { table: true, quietSource: list[0].source })).join('')}</div>`
               : `<div class="song-list">${list.map((entry, index) => songRow(entry, index, 'albumview')).join('')}</div>`
             : `<div class="panel empty-search">
                 <h3>${esc(album.title)}</h3>
@@ -13192,9 +13289,9 @@
   const WHATS_NEW = {
     '2.19.0': [
       'CleanMusic-Konto: Unter Einstellungen → Profil bekommst du mit einem Klick eine 20-stellige Kontonummer, ganz ohne E-Mail und Passwort. Sie sichert Favoriten, Playlists, Hörzeit, Verlauf, Erfolge, Extras und deine Freunde Ende-zu-Ende verschlüsselt. Neuer PC oder Neuinstallation? Anmelden, Nummer eingeben, alles ist wieder da. Heb die Nummer gut auf: Ohne sie und ohne ein angemeldetes Gerät kann niemand das Konto zurückholen.',
-      'Zwei-Faktor-Schutz: Auf Wunsch braucht jede neue Anmeldung zusätzlich einen Code aus deiner Authenticator-App. Für den Notfall gibt es acht Ersatz-Codes.',
+      'Zwei-Faktor-Schutz: Auf Wunsch braucht jede neue Anmeldung zusätzlich einen Code aus deiner Authenticator-App. Für den Notfall gibt es acht Ersatz-Codes. Der Schutz erscheint unter Einstellungen → Profil, sobald der CleanMusic-Server aktualisiert ist.',
       'Hörzeit von allen Geräten: Mit Konto zählen Rückblick, „Dein Jahr“ und Erfolge zusammen, was du auf PC, Handy und in der Web-App gehört hast.',
-      'Community-Playlists in der Suche: Neben den Titeln siehst du jetzt öffentliche Playlists, die andere Leute bei Deezer veröffentlicht haben. Du kannst sie abspielen, mischen oder als eigene Playlist speichern.',
+      'Community-Playlists in der Suche: Neben den Titeln siehst du jetzt öffentliche Playlists anderer Leute von Deezer – und mit einem passenden Quellen-Plugin auch dessen Playlists. Du kannst sie abspielen, mischen oder als eigene Playlist speichern. Oben wechselst du zwischen Titeln, Playlists und Alben.',
       'Mehr Platz auf großen Bildschirmen: CleanMusic nutzt jetzt die ganze Fensterbreite. Titellisten zeigen zusätzlich, wann du etwas hinzugefügt hast, die Suche und die Einstellungen stehen in zwei Spalten.',
       'Spotify auf der Startseite: Mit einem Klick öffnet sich die offizielle Spotify-Anmeldung im eingebauten Web-Player. Brauchst du nicht? „Ignorieren“ blendet die Karte für immer aus.',
     ],
@@ -13628,9 +13725,9 @@
   const WHATS_NEW_EN = {
     '2.19.0': [
       'CleanMusic account: Under Settings → Profile, one click gives you a 20-digit account number, without e-mail or password. It backs up favourites, playlists, listening time, history, achievements, extras and your friends end-to-end encrypted. New PC or a fresh install? Sign in, enter the number, everything is back. Keep the number safe: without it and without a signed-in device nobody can restore the account.',
-      'Two-factor protection: If you like, every new sign-in also needs a code from your authenticator app. Eight backup codes help in an emergency.',
+      'Two-factor protection: If you like, every new sign-in also needs a code from your authenticator app. Eight backup codes help in an emergency. It shows up under Settings → Profile as soon as the CleanMusic server has been updated.',
       'Listening time from all devices: With an account, the review, “Your year” and achievements add up what you heard on your PC, phone and in the web app.',
-      'Community playlists in the search: Next to the tracks you now see public playlists that other people published on Deezer. Play them, shuffle them or save them as your own playlist.',
+      'Community playlists in the search: Next to the tracks you now see public playlists by other people on Deezer – and with a matching source plugin its playlists, too. Play them, shuffle them or save them as your own playlist. The tabs on top switch between tracks, playlists and albums.',
       'More room on large screens: CleanMusic now uses the full window width. Track lists also show when you added something, and the search and settings use two columns.',
       'Spotify on the start page: One click opens the official Spotify sign-in in the built-in web player. Not for you? “Ignore” hides the card for good.',
     ],
@@ -32176,17 +32273,12 @@ ${updatePanel()}
 
       const community = event.target.closest('[data-community-playlist]');
       if (community) {
-        openSearchAlbum(state.communitySearch.playlists[Number(community.dataset.communityPlaylist)]);
+        openSearchAlbum(communityList(community.dataset.communityPlaylist));
         return;
       }
-      if (event.target.closest('[data-search-action="community-all"]')) {
-        state.communitySearch.all = true;
-        renderCommunityResults();
-        return;
-      }
-      if (event.target.closest('[data-search-action="community"]')) {
-        const lists = $('#community-results');
-        if (lists) lists.scrollIntoView({ block: 'start', behavior: 'smooth' });
+      const searchTab = event.target.closest('[data-search-tab]');
+      if (searchTab) {
+        setSearchTab(searchTab.dataset.searchTab);
         return;
       }
 
@@ -32194,12 +32286,6 @@ ${updatePanel()}
       if (albumCard) {
         const album = state.albumSearch.albums[Number(albumCard.dataset.searchAlbum)];
         if (album) openSearchAlbum(album);
-        return;
-      }
-
-      if (event.target.closest('[data-search-action="albums"]')) {
-        const albums = $('#album-results');
-        if (albums) albums.scrollIntoView({ block: 'start', behavior: 'smooth' });
         return;
       }
 
@@ -34855,12 +34941,21 @@ ${updatePanel()}
       };
       const before = queueSnapshot();
       const lists = state.collection.playlists;
+      const collected = state.communitySearch;
       const card = (id) => ({ id, title: `Smoke Lofi ${id}`, nb_tracks: 20 + id, public: true, user: { id, name: id === 1 ? 'jemand@example.org' : `Person ${id}` } });
       try {
-        out.real = await bridge
-          .searchPlaylists('lofi')
-          .then((result) => (result.error ? { offline: true } : { lists: result.playlists.length, mail: /@/.test(JSON.stringify(result.playlists)) }))
-          .catch(() => ({ offline: true }));
+        // Deezer allows 50 requests in 5 seconds; the smoke before this uses them up.
+        const live = () =>
+          bridge
+            .searchPlaylists('lofi')
+            .then((result) => (result.error ? { offline: true, error: result.error } : { lists: result.playlists.length, mail: /@/.test(JSON.stringify(result.playlists)) }))
+            .catch((error) => ({ offline: true, error: String((error && error.message) || error) }));
+        out.real = await live();
+        if (out.real.offline) {
+          const first = out.real.error;
+          await new Promise((resolve) => setTimeout(resolve, 5500));
+          out.real = Object.assign(await live(), { first });
+        }
         communityStub = {
           searchPlaylists: async (query) => ({ query, playlists: CMPlaylists.rank(CMPlaylists.fromDeezer({ data: Array.from({ length: 12 }, (_, i) => card(i + 1)) }), query), error: null }),
           playlistTracks: async (id) => ({
@@ -34869,14 +34964,38 @@ ${updatePanel()}
             tracks: Array.from({ length: 21 }, (_, i) => ({ id: `deezer:${9400000 + i}`, source: 'deezer', sourceLabel: 'Deezer', title: `Lofi Track ${i + 1}`, artist: 'Smoke Band', album: 'Smoke', artwork: '', duration: 90, preview: 'https://cdnt-preview.dzcdn.net/smoke-lofi.mp3', link: '' })),
             error: null,
           }),
+          // A source plugin with playlists of its own (slower than Deezer).
+          plugin: { id: 'smoke-lists', name: 'Smoke Listen', enabled: true, loaded: true, status: { ready: true }, source: { id: 'smoke', label: 'Smoke-Quelle' }, capabilities: {} },
+          pluginSearchPlaylists: async (id, query) => {
+            await new Promise((resolve) => setTimeout(resolve, 400));
+            const items = Array.from({ length: 5 }, (_, i) => ({ id: `PL${i}`, title: `Smoke Liste ${i + 1}`, user: 'jemand@example.org', link: `https://smoke.example/list/${i}` }));
+            return { playlists: CMPlaylists.fromPlugin(items, { id, label: 'Smoke-Quelle' }), used: query, error: null };
+          },
+          pluginPlaylist: async (id, url) => ({
+            name: url,
+            items: Array.from({ length: 7 }, (_, i) => ({ id: `stueck${i}`, title: `Stück ${i + 1}`, artist: 'Smoke Band', duration: 60 })),
+            error: null,
+          }),
         };
         showView('search');
         buildSearch('smoke lofi');
-        out.cards = (await waitFor(() => $$('#community-results [data-community-playlist]').length)) || 0;
+        const cardCount = () => $$('#community-results [data-community-playlist]').length;
+        out.early = [(await waitFor(cardCount)) || 0, $$('#community-results .is-waiting').length].join('+');
+        await waitFor(() => !state.communitySearch.pluginLoading);
+        out.cards = cardCount();
         out.mail = $('#community-results').textContent.includes('@');
-        $('#community-results [data-search-action="community-all"]').click();
-        out.all = $$('#community-results [data-community-playlist]').length;
-        $('#community-results [data-community-playlist="0"]').click();
+        out.above = Boolean($('#community-results').compareDocumentPosition($('#search-results')) & Node.DOCUMENT_POSITION_FOLLOWING);
+        out.tab = $('#search-tabs [data-search-tab="lists"]').textContent.trim();
+        $('#community-results [data-search-tab="lists"]').click();
+        out.all = cardCount();
+        out.alone = $('#search-results').getClientRects().length === 0 && $('#community-results').getClientRects().length > 0;
+        $('#community-results [data-community-playlist="smoke-lists:PL0"]').click();
+        out.pluginRows = (await waitFor(() => $$('#view-album .song-row[data-list="albumview"]').length)) || 0;
+        out.pluginTitle = ($('#view-album h2') || {}).textContent;
+        out.pluginKind = state.albumPage.tracks[0].kind;
+        showView('search');
+        $('#community-results [data-community-playlist="playlist:1"]').click();
+        await waitFor(() => state.albumPage && state.albumPage.album.key === 'playlist:1' && !state.albumPage.loading);
         out.rows = (await waitFor(() => $$('#view-album .song-row[data-list="albumview"]').length)) || 0;
         out.title = ($('#view-album h2') || {}).textContent;
         $('#view-album [data-album-action="play"]').click();
@@ -34892,6 +35011,7 @@ ${updatePanel()}
         out.error = String((error && error.stack) || error).slice(0, 300);
       } finally {
         communityStub = null;
+        state.communitySearch = collected;
         stop();
         restoreQueueSnapshot(before);
         state.collection.playlists = lists;
@@ -36102,13 +36222,18 @@ ${updatePanel()}
         out.coversNote = Boolean($('#album-results .album-covers-note'));
         const order = (a, b) => Boolean(a && b && a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
         out.albumsFirst = order($('#album-results'), $('#search-results'));
-        out.jumpHiddenFirst = $('#album-jump').hidden;
+        out.tabs = $$('#search-tabs [data-search-tab]').map((tab) => tab.dataset.searchTab).join();
 
         // Normal search: albums after the titles, with a jump link on top.
         buildSearch('Smoke Quest');
         await waitFor(() => document.querySelectorAll('#album-results .album-card').length);
         out.afterTracks = order($('#search-results'), $('#album-results'));
-        out.jump = !$('#album-jump').hidden && Boolean($('#album-jump [data-search-action="albums"]'));
+        $('#search-tabs [data-search-tab="albums"]').click();
+        const seen = (id) => $(id).getClientRects().length > 0;
+        showView('search');
+        out.albumsAlone = seen('#album-results') && !seen('#search-results');
+        $('#search-tabs [data-search-tab="all"]').click();
+        out.albumsBack = seen('#album-results') && seen('#search-results');
 
         // Open the soundtrack: 30 rows in the track list view.
         buildSearch('Smoke Quest OST');
