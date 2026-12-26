@@ -51,7 +51,10 @@
     fsBackground: 'cover-moving',
     streamSafe: false,
     lyrics: false,
-    transition: 'off', // off | gapless | crossfade
+    transition: 'off', // off | gapless | crossfade | fade (one after the other, 2.20)
+    fadeInSecs: null, // 0–15 s, null = crossfadeSecs (profiles before 2.20)
+    fadeOutSecs: null,
+    fadeManual: false, // fade in after a click or "next" as well
     layout: 'advanced', // simple | advanced
     navLayout: 'side', // side | top - primary navigation position
     language: 'de', // de | en – interface language, applies on the next start
@@ -80,7 +83,7 @@
     avatarFrame: 'none', // none | ring | neon | rainbow | frost | gold | diamond
     avatar: '', // preset profile picture (core/avatars.js), '' = initials
     cardDesign: 'theme', // theme | neon | paper | frost | gold — share images
-    crossfadeSecs: 6,
+    crossfadeSecs: 6, // one length for both until 2.20, now only the fallback
     onboarded: false,
     downloads: 'off', // 'off' | 'cutting' – there is deliberately no "everything"
     downloadDir: '',

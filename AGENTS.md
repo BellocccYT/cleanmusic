@@ -486,6 +486,19 @@ plus 5 Personen; für alle nur mit „Business“-Zugang (angemeldetes Unternehm
 Konto, alles ging an den Live-Server. **Skripte, die die App außerhalb des Smokes starten, müssen `*.workers.dev` sperren**
 (`host-resolver-rules`), sonst legen sie echte Konten an.
 
+2.20.0 – Startzeit je Titel, Fades einzeln, schneller laden (`WHATS_NEW['2.20.0']`; `package.json` bleibt 2.19.1):
+**Startzeit:** Feld `startAt` (Sekunden) am Eintrag einer Playlist bzw. der Favoriten (`CMEntries.FIELDS`), gilt nur dort – beim
+Übernehmen in andere Listen, Favoriten, „Später hören“ und Verlauf fällt es weg (Ausnahme: Playlist duplizieren, `keepStart`).
+Regeln rein in `renderer/audio/playback.js` (`cleanStart`, `parseTime`, `startOffset` – 0 bei Vorschau, Radio, Podcast,
+Raum-Gast und weniger als `START_TAIL` Rest). `renderer/app.js`: `startSpot` springt einmal je Titel im `loadedmetadata`,
+`titleStart` für „Zurück“ und Titel-Wiederholung, `playedFrom` für Skips/Scrobbles; Oberfläche „Start spot per title“
+(`startSpotOwner`, `openStartSpot`, `openStartSpotAll`, `startBadge`, Menü `data-ctx-start`, Playlist-⋯ `start-all`). **Fades:**
+`transition` kennt zusätzlich `fade` (erst aus-, dann einblenden), Längen `fadeInSecs`/`fadeOutSecs` (0–15 s, `null` = altes
+`crossfadeSecs`), `fadeManual` (auch nach einem Klick); `CMPlayback.fades`/`fadeLevel`, Faktor `edgeFade` in `applyVolume`.
+**Laden:** `schedulePrefetch` bereitet drei Titel vor, `warmNext` lädt den nächsten über einen stummen zweiten Player komplett in
+den Cache (auch ab der Startzeit), `prefetchListTop` den ersten Titel einer geöffneten Playlist. **Plugin-API:** `ctx.library.playlists()`
+nennt `id`, neu `ctx.library.playlist(id)` (Titel samt `ref`, `'favorites'` = Favoriten). Smoke `SMOKE_START_FADE`.
+
 ## Aufbau
 
 - `packaging/winget/` – winget-Manifeste je Release (erzeugt von `tools/make-winget.js`); `build/store/appmanifest.xml` und `build/appx/*.png` sind die Vorlagen für den Microsoft-Store-Build (`npm run build:store`, Kacheln über `tools/make-store-assets.js`). Ablauf und alle Kanäle: `docs/PLAN-DISTRIBUTION.md`.

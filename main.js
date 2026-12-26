@@ -5117,6 +5117,12 @@ function createMainWindow() {
         }
 
         try {
+          console.log('SMOKE_START_FADE:', JSON.stringify(await smokeStartFade()));
+        } catch (error) {
+          console.error('SMOKE_START_FADE_FAIL:', error.message);
+        }
+
+        try {
           console.log('SMOKE_LYRICS_SEEK:', JSON.stringify(await smokeLyricSeek()));
         } catch (error) {
           console.error('SMOKE_LYRICS_SEEK_FAIL:', error.message);
@@ -8930,6 +8936,7 @@ function pluginContext(id) {
       ? {
           favorites: () => callRenderer('libraryRead', { kind: 'favorites' }),
           playlists: () => callRenderer('libraryRead', { kind: 'playlists' }),
+          playlist: (id) => callRenderer('libraryRead', { kind: 'playlist', id: oneLine(id, 80) }),
           history: () => callRenderer('libraryRead', { kind: 'history' }),
           queue: () => callRenderer('libraryRead', { kind: 'queue' }),
           local: () => callRenderer('libraryRead', { kind: 'local' }),
@@ -10356,6 +10363,42 @@ async function smokeLyricSeek() {
     return out;
   } finally {
     server.close();
+  }
+}
+
+// 2.20: start spot of a playlist title and separate fade-in/fade-out lengths.
+async function smokeStartFade() {
+  if (!isSmoke) throw new Error('Startzeit-Smoke ist nur im Smoke-Profil erlaubt.');
+  const wav = smokeToneWav(20, 8000);
+  wav.fill(0, 44);
+  const server = http.createServer((request, response) => {
+    const range = /bytes=(\d+)-(\d*)/.exec(request.headers.range || '');
+    const start = range ? Math.min(Number(range[1]), wav.length - 1) : 0;
+    const end = range && range[2] ? Math.min(Number(range[2]), wav.length - 1) : wav.length - 1;
+    const headers = { 'content-type': 'audio/wav', 'content-length': end - start + 1, 'accept-ranges': 'bytes' };
+    if (range) headers['content-range'] = `bytes ${start}-${end}/${wav.length}`;
+    response.writeHead(range ? 206 : 200, headers);
+    response.end(wav.subarray(start, end + 1));
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  try {
+    const url = `http://127.0.0.1:${server.address().port}/startfade.wav`;
+    const out = await mainWindow.webContents.executeJavaScript(`window.CleanMusic.startFadeSmoke(${JSON.stringify(url)})`);
+    const ok =
+      out && out.menu && out.badTime && out.slider === 8 && out.stored === 8 && out.badge === '0:08' && !out.otherBadge &&
+      out.starts >= 8 && out.starts < 9.5 && Math.abs(out.previous - 8) < 0.3 && out.sameTitle && out.favorite &&
+      JSON.stringify(out.all) === '[5,5,5]' && JSON.stringify(out.undone) === '[8,0,0]' &&
+      out.fades.mode === 'fade' && out.fades.in === 2 && out.fades.out === 3 && /3/.test(out.label) &&
+      out.clickLevel === 1 && out.fadeOut > 0.2 && out.fadeOut < 0.75 && out.fadeIn > 0.05 && out.fadeIn < 1 && out.full === 1 &&
+      out.overlap && out.after.index === 2 && out.after.fade === 1 && out.after.edge === 1 && out.warm;
+    if (!ok) throw new Error(JSON.stringify(out));
+    return out;
+  } finally {
+    server.close();
+    server.closeAllConnections();
   }
 }
 

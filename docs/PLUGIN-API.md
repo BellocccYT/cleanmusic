@@ -308,7 +308,8 @@ Quelle, Lizenz, Dauer, Cover-URL – keine Dateipfade):
 
 ```js
 const favorites = await ctx.library.favorites(); // { ok, items: [...] }
-const playlists = await ctx.library.playlists(); // { ok, items: [{ name, count, smart }] }
+const playlists = await ctx.library.playlists(); // { ok, items: [{ id, name, count, smart }] }
+const titles = await ctx.library.playlist(playlists.items[0].id); // 2.20: { ok, name, items: [{ …, ref }] }, max. 1000; 'favorites' = Favoriten
 const history = await ctx.library.history();     // { ok, items: [...] } (zuletzt gehört)
 const queue = await ctx.library.queue();         // { ok, items: [...] } (Warteschlange)
 const local = await ctx.library.local();         // { ok, items: [...] } (lokale Dateien)

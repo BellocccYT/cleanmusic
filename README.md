@@ -237,9 +237,17 @@ oder über 48 kHz) – mit der Bitrate in kbps bzw. Mbps.
 
 ### Übergänge zwischen Titeln
 
-*Einstellungen → Wiedergabe → Übergang*: **Crossfade** (2–12 Sekunden, ein zweiter
-Player blendet den alten Titel aus, während der neue einblendet) oder **Lückenlos** (der
-nächste Titel wird vorgeladen). Nicht bei Radio und „Titel wiederholen“.
+*Einstellungen → Wiedergabe → Übergang zwischen Titeln*: **Überblenden** (beide Titel laufen
+kurz zusammen), **Nacheinander** (erst aus-, dann einblenden) oder **Lückenlos** (der nächste
+Titel wird vorgeladen). Einblenden und Ausblenden stellst du einzeln von 0 bis 15 Sekunden ein,
+auf Wunsch wird auch nach einem Klick eingeblendet. Nicht bei Radio und Podcasts.
+
+### Titel ab einer bestimmten Stelle starten
+
+Rechtsklick (oder **+**) auf einen Titel in einer Playlist oder bei den Favoriten →
+**Startzeit …**: Zeit eintippen, Regler ziehen oder „Aktuelle Stelle übernehmen“. Für alle Titel
+auf einmal: ⋯-Menü der Playlist → **Startzeit für alle Titel …**. Gilt nur in dieser Liste und nur
+für volle Titel, 30-Sekunden-Vorschauen laufen von vorn.
 
 ### Dein Rückblick
 

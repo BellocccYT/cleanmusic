@@ -238,4 +238,61 @@ check('tempo: five rates, music only, radio/podcast/guest stay at 1', () => {
   assert.equal(P.rateLabel(1.25), '1,25×');
 });
 
+check('start spot: typed times', () => {
+  assert.equal(P.parseTime('1:05'), 65);
+  assert.equal(P.parseTime('65'), 65);
+  assert.equal(P.parseTime(' 1:02:03 '), 3723);
+  assert.equal(P.parseTime('0:45,5'), 45.5);
+  assert.equal(P.parseTime('0:00'), 0);
+  assert.equal(P.parseTime(''), null);
+  assert.equal(P.parseTime('1:75'), null);
+  assert.equal(P.parseTime('abc'), null);
+  assert.equal(P.parseTime('-5'), null);
+  assert.equal(P.cleanStart('x'), 0);
+  assert.equal(P.cleanStart(1e9), P.START_MAX);
+});
+
+check('start spot: full titles only, never past the end', () => {
+  const song = { kind: 'plugin', startAt: 60 };
+  assert.equal(P.startOffset(song, { mode: 'plugin', duration: 200 }), 60);
+  assert.equal(P.startOffset({ kind: 'preview', startAt: 60 }, { mode: 'matched', duration: 200 }), 60);
+  assert.equal(P.startOffset({ kind: 'preview', startAt: 10 }, { mode: 'preview', duration: 30 }), 0, 'a preview is another cut');
+  assert.equal(P.startOffset(song, { mode: 'plugin', duration: 62 }), 0, 'too close to the end');
+  assert.equal(P.startOffset(song, { mode: 'plugin', duration: NaN }), 60, 'length still unknown');
+  assert.equal(P.startOffset(song, { mode: 'plugin', duration: 200, guest: true }), 0, 'a room guest follows the host');
+  assert.equal(P.startOffset({ kind: 'radio', startAt: 60 }, {}), 0);
+  assert.equal(P.startOffset({ kind: 'podcast', startAt: 60 }, {}), 0);
+  assert.equal(P.startOffset({ kind: 'local' }, {}), 0);
+  assert.equal(P.startOffset(null, null), 0);
+});
+
+check('fades: separate lengths, old profiles keep their one length', () => {
+  const old = P.fades({ transition: 'crossfade', crossfadeSecs: 8, fadeInSecs: null, fadeOutSecs: null });
+  assert.deepEqual(Object.assign({}, old), { mode: 'crossfade', in: 8, out: 8, manual: false });
+  const own = P.fades({ transition: 'fade', fadeInSecs: 0, fadeOutSecs: 3.4, fadeManual: true });
+  assert.deepEqual(Object.assign({}, own), { mode: 'fade', in: 0, out: 3.5, manual: true });
+  assert.equal(P.fades({ fadeInSecs: 99 }).in, P.FADE_MAX);
+  assert.equal(P.fades({ fadeInSecs: -3 }).in, 0);
+  assert.equal(P.fades({ transition: 'quatsch' }).mode, 'off');
+  assert.equal(P.fades(null).mode, 'off');
+});
+
+check('fades: the level follows the position', () => {
+  const at = (pos, more) => P.fadeLevel(Object.assign({ pos, start: 0, duration: 200, in: 4, out: 10 }, more));
+  assert.equal(at(0), 0);
+  assert.equal(at(2), 0.5);
+  assert.equal(at(4), 1);
+  assert.equal(at(100), 1);
+  assert.equal(at(195), 0.5);
+  assert.equal(at(200), 0);
+  assert.equal(at(62, { start: 60 }), 0.5, 'fade-in begins at the start spot');
+  assert.equal(at(30, { start: 60 }), 1, 'going back in front of it is not silent');
+  assert.equal(at(0, { in: 0 }), 1);
+  assert.equal(at(199, { out: 0 }), 1);
+  assert.equal(at(50, { duration: NaN }), 1, 'unknown length: no fade-out');
+  // 10 s title with 8 s + 8 s: scaled to 4 + 4, the middle is at full level.
+  assert.equal(at(5, { duration: 10, in: 8, out: 8 }), 1);
+  assert.equal(at(2, { duration: 10, in: 8, out: 8 }), 0.5);
+});
+
 console.log(`\n${checks} passed, 0 failed`);

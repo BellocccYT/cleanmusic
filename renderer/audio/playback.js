@@ -207,8 +207,99 @@
     return `${String(rate).replace('.', ',')}×`;
   }
 
+  /* Start spot per title (2.20): an entry of a playlist (or a favourite) may
+   * carry `startAt` in seconds – it then starts there instead of at 0:00. The
+   * 30-second previews are a different cut of the song, so they ignore it, as do
+   * radio, podcasts and guests who follow a listening room. */
+  const START_MAX = 6 * 3600;
+  const START_TAIL = 5; // a start this close to the end would only end the title
+
+  function cleanStart(value) {
+    const secs = Math.round((Number(value) || 0) * 10) / 10;
+    return secs > 0 ? Math.min(START_MAX, secs) : 0;
+  }
+
+  // "1:05", "1:02:03", "65", "0:45,5" → seconds; null when it is no time.
+  function parseTime(text) {
+    const value = String(text == null ? '' : text).trim().replace(',', '.');
+    if (!/^(\d{1,4}:){0,2}\d{1,5}(\.\d+)?$/.test(value)) return null;
+    const parts = value.split(':').map(Number);
+    if (parts.length > 1 && parts.slice(1).some((part) => part >= 60)) return null;
+    return cleanStart(parts.reduce((sum, part) => sum * 60 + part, 0));
+  }
+
+  function startOffset(item, context) {
+    const ctx = context && typeof context === 'object' ? context : {};
+    const at = cleanStart(item && item.startAt);
+    if (!at || ctx.guest) return 0;
+    if (item.kind === 'radio' || item.kind === 'podcast' || ctx.mode === 'preview') return 0;
+    const duration = Number(ctx.duration);
+    if (Number.isFinite(duration) && duration > 0 && at > duration - START_TAIL) return 0;
+    return at;
+  }
+
+  /* Fades (2.20): length of fade-in and fade-out set separately.
+   *   crossfade – the old title fades out while the next one fades in,
+   *   fade      – one after the other, nothing overlaps.
+   * Profiles from before 2.20 only know one length (`crossfadeSecs`). */
+  const TRANSITIONS = ['off', 'gapless', 'crossfade', 'fade'];
+  const FADE_MAX = 15;
+
+  function fadeSecs(value, fallback) {
+    const secs = value === null || value === undefined || value === '' ? NaN : Number(value);
+    const used = Number.isFinite(secs) ? secs : Number(fallback) || 0;
+    return Math.max(0, Math.min(FADE_MAX, Math.round(used * 2) / 2));
+  }
+
+  function fades(settings) {
+    const config = settings && typeof settings === 'object' ? settings : {};
+    const legacy = Number(config.crossfadeSecs) || 6;
+    return {
+      mode: TRANSITIONS.includes(config.transition) ? config.transition : 'off',
+      in: fadeSecs(config.fadeInSecs, legacy),
+      out: fadeSecs(config.fadeOutSecs, legacy),
+      manual: Boolean(config.fadeManual),
+    };
+  }
+
+  /**
+   * Level (0–1) at a position. Computed from the position alone, so pausing,
+   * seeking or a hidden window can never leave the player at a wrong level. In
+   * front of the start spot (the user went back) there is no fade-in.
+   */
+  function fadeLevel(sample) {
+    const input = sample && typeof sample === 'object' ? sample : {};
+    const pos = Number(input.pos) || 0;
+    const start = Number(input.start) || 0;
+    const duration = Number(input.duration);
+    const known = Number.isFinite(duration) && duration > 0;
+    let fadeIn = Math.max(0, Number(input.in) || 0);
+    let fadeOut = known ? Math.max(0, Number(input.out) || 0) : 0;
+    // Short titles: both fades together take at most 80 % of what is played.
+    const room = known ? Math.max(0, duration - start) * 0.8 : Infinity;
+    if (fadeIn + fadeOut > room) {
+      const scale = room / (fadeIn + fadeOut);
+      fadeIn *= scale;
+      fadeOut *= scale;
+    }
+    let level = 1;
+    if (fadeIn > 0 && pos >= start - 0.5) level = Math.min(level, Math.max(0, (pos - start) / fadeIn));
+    if (fadeOut > 0) level = Math.min(level, Math.max(0, (duration - pos) / fadeOut));
+    return Math.min(1, level);
+  }
+
   window.CMPlayback = {
     REPEAT,
+    START_MAX,
+    START_TAIL,
+    cleanStart,
+    parseTime,
+    startOffset,
+    TRANSITIONS,
+    FADE_MAX,
+    fadeSecs,
+    fades,
+    fadeLevel,
     normalize,
     SHUFFLE_RULES,
     upgrade,

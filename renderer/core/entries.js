@@ -19,7 +19,7 @@
     'id', 'kind', 'source', 'sourceLabel', 'title', 'artist', 'album', 'artwork',
     'duration', 'url', 'link', 'artistId', 'pluginId', 'refId', 'path', 'dir', 'meta',
     'license', 'licenseUrl', 'credit', 'category', 'addedAt', 'ytLicense', 'aiHint',
-    'feedUrl', 'published',
+    'feedUrl', 'published', 'startAt',
   ];
 
   function previewEntry(track) {
@@ -222,6 +222,8 @@
       if (value !== undefined && value !== null && value !== '') out[key] = value;
     });
     if (!out.addedAt) out.addedAt = Date.now();
+    // 2.20: start spot in seconds – only a real one is stored.
+    if (out.startAt !== undefined && !(Number(out.startAt) > 0)) delete out.startAt;
     return out;
   }
 

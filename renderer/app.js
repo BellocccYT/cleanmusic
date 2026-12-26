@@ -578,6 +578,8 @@
   let radioMetaToken = 0; // ignores late answers after a station change
   let playToken = 0;
   let pendingSeek = null; // { token, at } – one-shot seek for a restored session
+  let startSpot = null; // { token } – this title still has to jump to its own start (2.20)
+  let playedFrom = 0; // where the running title really began (its start spot, else 0)
   let prefetchTimer = null;
   let recsTimer = null;
   let serviceMenuEntry = null;
@@ -960,7 +962,7 @@
     } else {
       state.collection.favorites = CMCollection.prepend(
         state.collection.favorites,
-        storable(Object.assign({}, entry, { addedAt: 0 }))
+        storable(Object.assign({}, entry, { addedAt: 0, startAt: 0 }))
       );
       toast(t(entry.kind === 'radio' ? 'radio.favAdded' : 'fav.added', { title: entry.title }));
     }
@@ -1126,7 +1128,11 @@
 
     const fresh = CMCollection.fresh(playlist.items, entries);
 
-    fresh.forEach((entry) => playlist.items.push(storable(Object.assign({}, entry, { addedAt: 0 }))));
+    // A start spot belongs to the list it was set in; only a copy of the whole
+    // playlist takes it along.
+    fresh.forEach((entry) =>
+      playlist.items.push(storable(Object.assign({}, entry, { addedAt: 0 }, options.keepStart ? {} : { startAt: 0 })))
+    );
     playlist.updatedAt = Date.now();
     onCollectionChanged({ playlists: true });
 
@@ -1951,7 +1957,8 @@
     return listEntries(key)[index] || null;
   }
 
-  function playList(key, index) {
+  // options.startAt: seconds – "Ab hier anhören" in the start spot dialog.
+  function playList(key, index, options = {}) {
     const list = listEntries(key);
     const entry = list[index];
     if (!entry) return;
@@ -1971,7 +1978,192 @@
     state.queue = queueSlice.replace(items, start, key, { shuffleBase: null });
     // Shuffle the rest of the list once; the clicked title keeps playing.
     if (state.playback.shuffle && !single) shuffleQueueTail(true);
-    playFromQueue(start);
+    playFromQueue(start, options);
+  }
+
+  /* ---------------------------------------------------------------- *
+   * Start spot per title (2.20)
+   *
+   * A title of a playlist – or a favourite – can start at a chosen second
+   * instead of 0:00 (`startAt`, rules in audio/playback.js). It belongs to
+   * that list: the same song elsewhere starts normally.
+   * ---------------------------------------------------------------- */
+
+  // The stored entry whose start spot can be set, and the list it lives in.
+  function startSpotOwner(entry) {
+    if (!entry || !entry.id || entry.kind === 'radio' || entry.kind === 'podcast') return null;
+    const lists = state.collection.playlists.filter((playlist) => !playlist.smart);
+    const own = lists.find((playlist) => playlist.items.includes(entry));
+    if (own) return { playlist: own, entry };
+    if (state.collection.favorites.includes(entry)) return { playlist: null, entry };
+    // A copy (restored session, synced list): clear only when one list has it.
+    const holders = lists.filter((playlist) => playlist.items.some((item) => item.id === entry.id));
+    const playing = holders.find((playlist) => state.queue.kind === `playlist:${playlist.id}`);
+    const holder = playing || (holders.length === 1 ? holders[0] : null);
+    if (holder) return { playlist: holder, entry: holder.items.find((item) => item.id === entry.id) };
+    const favorite = holders.length ? null : state.collection.favorites.find((item) => item.id === entry.id);
+    return favorite ? { playlist: null, entry: favorite } : null;
+  }
+
+  function writeStartSpot(entry, secs) {
+    const at = CMPlayback.cleanStart(secs);
+    if (at) entry.startAt = at;
+    else delete entry.startAt;
+  }
+
+  function setStartSpot(owner, secs) {
+    writeStartSpot(owner.entry, secs);
+    if (owner.playlist) owner.playlist.updatedAt = Date.now();
+    // Copies of this list in the running queue follow.
+    const key = owner.playlist ? `playlist:${owner.playlist.id}` : 'favorites';
+    if (state.queue.kind === key) {
+      state.queue.items.forEach((item) => {
+        if (item.id === owner.entry.id && item !== owner.entry) writeStartSpot(item, secs);
+      });
+    }
+    onCollectionChanged(owner.playlist ? { playlists: true } : {});
+    schedulePrefetch();
+  }
+
+  function startBadge(entry, listKey) {
+    const at = CMPlayback.cleanStart(entry.startAt);
+    if (!at || !(listKey === 'favorites' || /^playlist:/.test(listKey))) return '';
+    return `<button class="start-badge" data-act="start" title="${esc(t('spot.badge', { time: fmtTime(at) }))}">${ICONS.play}${fmtTime(at)}</button>`;
+  }
+
+  // Time field + slider that always show the same value. `read()` = seconds or
+  // null while the text is no time (then "Speichern" is off).
+  function wireStartSpot(max, value) {
+    const field = $('#spot-time');
+    const range = $('#spot-range');
+    const ok = $('#dialog-ok');
+    let now = value;
+    const show = (secs, from) => {
+      now = secs;
+      ok.disabled = secs === null;
+      field.classList.toggle('bad', secs === null);
+      if (secs === null) return;
+      if (from !== 'field') field.value = fmtTime(secs);
+      if (from !== 'range') range.value = String(Math.min(max, secs));
+      setSeekFill(range, Number(range.value), max);
+    };
+    field.addEventListener('input', () => {
+      const secs = field.value.trim() ? CMPlayback.parseTime(field.value) : 0;
+      show(secs !== null && secs > max ? null : secs, 'field');
+    });
+    range.addEventListener('input', () => show(Number(range.value) || 0, 'range'));
+    show(value);
+    requestAnimationFrame(() => {
+      field.focus();
+      field.select();
+    });
+    return { read: () => now, show };
+  }
+
+  function startSpotHtml({ name, max, buttons, note }) {
+    return `
+      <div class="spot">
+        <div class="spot-name">${name}</div>
+        <div class="spot-row">
+          <input id="spot-time" type="text" inputmode="numeric" maxlength="8" spellcheck="false" autocomplete="off" aria-label="${esc(t('spot.field'))}" />
+          <input id="spot-range" type="range" min="0" max="${max}" step="1" aria-label="${esc(t('spot.field'))}" />
+          <span class="spot-max">${fmtTime(max)}</span>
+        </div>
+        <div class="spot-actions">${buttons
+          .map(([id, label]) => `<button type="button" class="btn ghost small" data-spot="${id}">${esc(label)}</button>`)
+          .join('')}</div>
+        <p class="muted small">${note}</p>
+      </div>`;
+  }
+
+  async function openStartSpot(target) {
+    const owner = startSpotOwner(target);
+    if (!owner) return;
+    const { entry, playlist } = owner;
+    const running = () => {
+      const current = currentItem();
+      return Boolean(current && current.id === entry.id && Number.isFinite(audio.duration) && state.nowMode !== 'preview');
+    };
+    const length = running() ? audio.duration : Number(entry.duration) || 0;
+    const max = Math.max(1, Math.floor(length ? length - CMPlayback.START_TAIL : 600));
+    const answer = openDialog({
+      title: t('spot.title'),
+      html: startSpotHtml({
+        name: `<strong>${esc(entry.title)}</strong>${entry.artist ? ` · ${esc(entry.artist)}` : ''}`,
+        max,
+        buttons: [...(running() ? [['now', t('spot.now')]] : []), ['listen', t('spot.listen')], ['zero', t('spot.zero')]],
+        note: playlist ? t('spot.note', { name: esc(playlist.name) }) : t('spot.noteFav'),
+      }),
+      input: false,
+      confirm: t('spot.save'),
+      className: 'spot-dialog',
+    });
+    const spot = wireStartSpot(max, Math.min(max, CMPlayback.cleanStart(entry.startAt)));
+    $('#dialog-text').onclick = (event) => {
+      const button = event.target.closest('[data-spot]');
+      if (!button) return;
+      if (button.dataset.spot === 'now' && running()) spot.show(Math.min(max, Math.floor(audio.currentTime)));
+      if (button.dataset.spot === 'zero') spot.show(0);
+      if (button.dataset.spot === 'listen') {
+        const at = spot.read();
+        if (at === null) return;
+        if (running()) {
+          audio.currentTime = at;
+          audio.play().catch(() => {});
+          return;
+        }
+        const key = playlist ? `playlist:${playlist.id}` : 'favorites';
+        const index = listEntries(key).findIndex((item) => item === entry);
+        // 0.01 = "from the very beginning", not "use the stored spot".
+        if (index >= 0) playList(key, index, { startAt: Math.max(0.01, at) });
+      }
+    };
+    const saved = await answer;
+    $('#dialog-text').onclick = null;
+    const at = spot.read();
+    if (!saved || at === null || at === CMPlayback.cleanStart(entry.startAt)) return;
+    setStartSpot(owner, at);
+    toast(at ? t('spot.saved', { title: entry.title, time: fmtTime(at) }) : t('spot.cleared', { title: entry.title }));
+  }
+
+  // One start spot for a whole playlist, with a way back.
+  async function openStartSpotAll(id) {
+    const playlist = playlistById(id);
+    if (!playlist || playlist.smart || !playlist.items.length) return;
+    const spots = new Set(playlist.items.map((entry) => CMPlayback.cleanStart(entry.startAt)));
+    const max = 300;
+    const answer = openDialog({
+      title: t('spot.allTitle'),
+      html: startSpotHtml({
+        name: `<strong>${esc(playlist.name)}</strong> · ${t('home.trackCount', { count: playlist.items.length })}`,
+        max,
+        buttons: [['zero', t('spot.zero')]],
+        note: t('spot.allNote'),
+      }),
+      input: false,
+      confirm: t('spot.allSave'),
+      className: 'spot-dialog',
+    });
+    const spot = wireStartSpot(max, spots.size === 1 ? Math.min(max, Array.from(spots)[0]) : 30);
+    $('#dialog-text').onclick = (event) => {
+      if (event.target.closest('[data-spot="zero"]')) spot.show(0);
+    };
+    const saved = await answer;
+    $('#dialog-text').onclick = null;
+    const at = spot.read();
+    if (!saved || at === null) return;
+    const before = playlist.items.map((entry) => [entry, CMPlayback.cleanStart(entry.startAt)]);
+    const apply = (rows) => {
+      rows.forEach(([entry, secs]) => writeStartSpot(entry, secs));
+      playlist.updatedAt = Date.now();
+      onCollectionChanged({ playlists: true });
+      schedulePrefetch();
+    };
+    apply(before.map(([entry]) => [entry, at]));
+    toast(at ? t('spot.allSaved', { count: before.length, time: fmtTime(at) }) : t('spot.allCleared', { count: before.length }), {
+      action: t('common.undo'),
+      onAction: () => apply(before),
+    });
   }
 
   // A Shuffle button mixes this list once. The shuffle switch in the player
@@ -2208,6 +2400,7 @@
         ? ''
         : `<span class="song-source" data-source="${esc(source)}">${esc(entry.sourceLabel || '')}</span>`;
     const badges = `<span class="song-badges">
+          ${startBadge(entry, listKey)}
           ${sourceBadge}
           ${licenseBadge(entry)}
           ${aiBadge(entry)}
@@ -3441,6 +3634,8 @@
     const trackDisliked = tasteEntry ? tasteTrackValue(tasteEntry) < 0 : false;
     const artistLiked = tasteEntry ? tasteArtistValue(tasteEntry) > 0 : false;
     const artistDisliked = tasteEntry ? tasteArtistValue(tasteEntry) < 0 : false;
+    const spotOwner = entries.length === 1 ? startSpotOwner(entries[0]) : null;
+    const spotAt = spotOwner ? CMPlayback.cleanStart(spotOwner.entry.startAt) : 0;
     const followOn = tasteArtist
       ? isFollowingArtist({ id: tasteEntry.artistId, name: tasteArtist })
       : false;
@@ -3459,6 +3654,15 @@
               <span class="menu-ic">${ICONS.clock}</span>
               <span class="menu-text">${isLater(entries[0].id) ? t('menu.laterRemove') : t('menu.laterAdd')}</span>
             </button>
+            ${
+              spotOwner
+                ? `<button class="service-menu-item" data-ctx-start>
+                    <span class="menu-ic">${ICONS.play}</span>
+                    <span class="menu-text">${t('spot.menu')}</span>
+                    ${spotAt ? `<span class="menu-count">${fmtTime(spotAt)}</span>` : ''}
+                  </button>`
+                : ''
+            }
             ${
               previewOnlyEntry(entries[0])
                 ? `<button class="service-menu-item" data-ctx-retry-full>
@@ -4030,7 +4234,7 @@
 
   function recordPlay(entry) {
     if (!entry || entry.kind === 'radio' || entry.kind === 'podcast' || !validEntry(entry)) return;
-    history = CMCollection.recordHistory(history, storable(entry), Date.now(), HISTORY_MAX);
+    history = CMCollection.recordHistory(history, storable(Object.assign({}, entry, { startAt: 0 })), Date.now(), HISTORY_MAX);
     writeJSON(STORAGE.history, history);
     invalidateMixes();
     renderHomeRecent();
@@ -4134,7 +4338,7 @@
   function noteSkip(entry) {
     if (isPodcast(entry)) return;
     const added = tasteSkipRaw(state.taste, entry, {
-      played: Number(audio.currentTime) || 0,
+      played: Math.max(0, (Number(audio.currentTime) || 0) - playedFrom),
       duration: Number(audio.duration) || 0,
       paused: audio.paused,
       now: Date.now(),
@@ -4539,7 +4743,7 @@
       state.later.splice(at, 1);
       toast(t('later.removed', { title: entry.title }));
     } else {
-      state.later = [storable(entry)].concat(state.later).slice(0, 200);
+      state.later = [storable(Object.assign({}, entry, { startAt: 0 }))].concat(state.later).slice(0, 200);
       toast(t('later.added', { title: entry.title }));
     }
     writeJSON(STORAGE.later, state.later);
@@ -6104,6 +6308,7 @@
     }
     renderPlaylist();
     showView('playlist');
+    prefetchListTop(`playlist:${playlist.id}`);
   }
 
   /* Playlist view: sort ("Zuletzt hinzugefügt" …) and search – the stored order
@@ -6232,6 +6437,7 @@
             'sep',
             { attrs: 'data-pl-action="rename"', icon: ICONS.edit, label: t('playlist.rename') },
             { attrs: 'data-pl-action="folder"', icon: ICONS.folder, label: t('folder.button') },
+            !smart && items.length && { attrs: 'data-pl-action="start-all"', icon: ICONS.play, label: t('spot.allMenu') },
             !smart && { attrs: 'data-pl-action="duplicate"', icon: ICONS.copy, label: t('playlist.duplicate') },
             'sep',
             { attrs: 'data-pl-action="delete"', icon: ICONS.trash, label: t('playlist.delete'), danger: true },
@@ -8037,7 +8243,7 @@
     if (!CMScrobble.allowed(item)) return;
     const key = `${item.id}|${playToken}`;
     if (scrobbleLastKey === key) return;
-    if (!CMScrobble.qualifies(item, Number(audio.currentTime) || 0)) return;
+    if (!CMScrobble.qualifies(item, Math.max(0, (Number(audio.currentTime) || 0) - playedFrom))) return;
     scrobbleLastKey = key;
     const listen = CMScrobble.listen(item, Date.now());
     if (!listen) return;
@@ -11675,6 +11881,9 @@
     if (!options.retry) state.retry = { id: item.id, count: 0 };
     const token = ++playToken;
     resetQuality(item, token);
+    playedFrom = 0;
+    startSpot = !pendingSeek && CMPlayback.cleanStart(item.startAt) ? { token } : null;
+    beginEdgeFade(item, options);
 
     stopRadioMeta();
     const live = item.kind === 'radio';
@@ -12253,18 +12462,26 @@
 
     // Resolve the next track while this one plays – plugins may need a few
     // seconds per title, the next one should start instantly.
-    // The next two at once – the plugin bundles them into one start.
+    // The next three at once (2.20, before two): the queue is in real playback
+    // order, shuffle included. The very next one is loaded completely.
     prefetchTimer = setTimeout(() => {
       const { items, upcoming } = state.queue;
-      const targets = [items[upcoming]];
-      // The queue is in real playback order (shuffle included), so the title
-      // after the next one can be prepared as well.
-      if (upcoming >= 0) targets.push(items[upcoming + 1]);
-      targets.filter(Boolean).forEach((entry) => {
+      if (upcoming < 0) return;
+      warmNext(items[upcoming]);
+      [items[upcoming + 1], items[upcoming + 2]].filter(Boolean).forEach((entry) => {
         const task = prefetchPluginEntry(entry);
         if (task) task.catch(() => {});
       });
     }, 1500);
+  }
+
+  // An opened playlist is usually started from the top: have its first title
+  // ready. One guess per list, like the first search hit.
+  let listTopTimer = null;
+  function prefetchListTop(key) {
+    clearTimeout(listTopTimer);
+    if (!anyPluginReady() || state.playback.shuffle) return;
+    listTopTimer = setTimeout(() => prefetchEntry(entryAt(key, 0)), 600);
   }
 
   // Hover intent: resolving takes seconds, so start when the pointer rests
@@ -12393,7 +12610,9 @@
     };
   }
 
-  function stepQueue(direction) {
+  // options: auto = the title before it ended (fades), crossfade = the old
+  // title still runs in the second player.
+  function stepQueue(direction, options = {}) {
     const items = state.queue.items;
     if (!items.length) return;
 
@@ -12421,7 +12640,7 @@
       if (task) {
         task.then(() => {
           if (state.queue === queue && queue.index === at && at < queue.items.length - 1) {
-            playFromQueue(at + 1);
+            playFromQueue(at + 1, options);
           }
         });
         return;
@@ -12440,11 +12659,11 @@
     ) {
       state.queue.items = shuffled(items);
       state.queue.index = 0;
-      playFromQueue(0);
+      playFromQueue(0, options);
       return;
     }
 
-    playFromQueue(next);
+    playFromQueue(next, options);
   }
 
   function updatePlayingHighlights() {
@@ -13039,8 +13258,9 @@
     });
 
     $('#btn-prev').addEventListener('click', () => {
-      if (audio.currentTime > 4 && Number.isFinite(audio.duration)) {
-        audio.currentTime = 0;
+      const spot = titleStart(currentItem());
+      if (audio.currentTime > spot + 4 && Number.isFinite(audio.duration)) {
+        audio.currentTime = spot;
         return;
       }
       stepQueue(-1);
@@ -13119,7 +13339,10 @@
       // "Gemeinsam hören": the host decides what comes next.
       if (roomHolds()) return;
       if (state.playback.repeat === 'one') {
-        audio.currentTime = 0;
+        playedFrom = titleStart(endedItem);
+        audio.currentTime = playedFrom;
+        beginEdgeFade(endedItem, { auto: true });
+        edgeFadeReady();
         audio.play().catch(() => {});
         return;
       }
@@ -13128,11 +13351,11 @@
       const atEnd = index >= items.length - 1;
       if (state.playback.repeat === 'off' && atEnd) {
         // Autoplay keeps going after the last title – also after song requests.
-        if (autoplayEligible()) stepQueue(1);
+        if (autoplayEligible()) stepQueue(1, { auto: true });
         return;
       }
 
-      stepQueue(1);
+      stepQueue(1, { auto: true });
     });
 
     audio.addEventListener('error', () => playbackFailed('error'));
@@ -13147,6 +13370,8 @@
       // Podcasts: resume where the episode was stopped and enable episode controls.
       onPodcastLoaded(item);
       // "Continue listening": jump to the saved spot once per title.
+      // A start spot chosen for this title wins over the remembered position.
+      if (startSpot) resumeFor = null;
       if (RESUME && resumeFor && item && item.id === resumeFor) {
         const point = RESUME.pointFor(state.resume, item, audio.duration);
         resumeFor = null;
@@ -13163,6 +13388,16 @@
           audio.currentTime = Math.min(seekTo.at, Math.max(0, audio.duration - 1));
         }
       }
+      // 2.20: start spot from the playlist, once per started title.
+      if (startSpot && startSpot.token === playToken) {
+        startSpot = null;
+        const spot = titleStart(item);
+        if (spot) {
+          audio.currentTime = spot;
+          playedFrom = spot;
+        }
+      }
+      edgeFadeReady();
       if ((item && item.kind === 'radio') || !Number.isFinite(audio.duration)) {
         $('#seek').disabled = true;
         $('#seek').max = '0';
@@ -13318,6 +13553,11 @@
    * ---------------------------------------------------------------- */
 
   const WHATS_NEW = {
+    '2.20.0': [
+      'Songs ab einer bestimmten Stelle starten: Im Menü eines Titels (Rechtsklick oder +) legst du mit „Startzeit …“ fest, ab wann er in dieser Playlist oder bei den Favoriten losgeht – Zeit eintippen, Regler ziehen oder „Aktuelle Stelle übernehmen“. Im ⋯-Menü der Playlist geht das auch für alle Titel auf einmal. Die Startzeit steht dann in der Zeile. 30-Sekunden-Vorschauen laufen weiter von vorn.',
+      'Ein- und Ausblenden getrennt einstellen: Unter Einstellungen → Wiedergabe → „Übergang zwischen Titeln“ wählst du Einblenden und Ausblenden einzeln von 0 bis 15 Sekunden. Neu ist „Nacheinander“: Der alte Titel blendet erst aus, dann blendet der nächste ein. Auf Wunsch wird auch nach einem Klick eingeblendet.',
+      'Schneller weiter: CleanMusic bereitet jetzt die nächsten drei Titel vor und lädt den nächsten schon komplett in den Zwischenspeicher. Er startet dadurch fast sofort und stockt nicht mehr mittendrin. Beim Öffnen einer Playlist ist der erste Titel gleich dabei.',
+    ],
     '2.19.1': [
       'Spotify direkt in CleanMusic: Unter Einstellungen → Verbindungen steht der Premium-Test jetzt ganz oben, mit Schritt-für-Schritt-Anleitung, und auch die Startseite führt dorthin. CleanMusic meldet sich dabei als offizielles Spotify-Gerät an. Noch ist es ein Test mit einem Testtitel – deine Rückmeldung im Discord entscheidet, wie schnell es weitergeht.',
     ],
@@ -13757,6 +13997,11 @@
   // part of the app (2.0.0). Older entries fall back to German – they describe
   // versions that only ever existed in German.
   const WHATS_NEW_EN = {
+    '2.20.0': [
+      'Start songs at a certain spot: In the menu of a track (right-click or +), “Start time …” sets where it begins in this playlist or in your favourites – as a time, with a slider or with “Use current position”. The ⋯ menu of a playlist does it for all tracks at once. The start time then shows in the row. 30-second previews still play from the beginning.',
+      'Separate fade-in and fade-out: Under Settings → Playback → “Transition between tracks” you set fade-in and fade-out individually from 0 to 15 seconds. New is “One after the other”: the old track fades out first, then the next one fades in. If you like, tracks also fade in after a click.',
+      'Faster to the next track: CleanMusic now prepares the next three tracks and loads the very next one completely into the cache. It starts almost at once and no longer stalls midway. Opening a playlist gets its first track ready, too.',
+    ],
     '2.19.1': [
       'Spotify right inside CleanMusic: The Premium test now sits at the top of Settings → Connections with step-by-step instructions, and the start page leads there, too. CleanMusic signs in as an official Spotify device. It is still a test with one test track – your feedback on Discord decides how fast it moves on.',
     ],
@@ -22195,15 +22440,80 @@
 
   let fadeFactor = 1; // multiplies the volume while a crossfade runs
   let transition = null; // { ghost, timer, mainBegin }
-  const warmed = new Set();
   let warmAudio = null;
+  let warmKey = '';
 
   function transitionMode() {
-    return ['off', 'gapless', 'crossfade'].includes(state.settings.transition) ? state.settings.transition : 'off';
+    return CMPlayback.fades(state.settings).mode;
   }
 
-  function crossfadeSecs() {
-    return Math.max(2, Math.min(12, Math.round(Number(state.settings.crossfadeSecs) || 6)));
+  // Where this title starts right now (0 without a start spot, for previews …).
+  function titleStart(item) {
+    return CMPlayback.startOffset(item, { mode: state.nowMode, duration: audio.duration, guest: roomHolds() });
+  }
+
+  /* Fade-in and fade-out of the running title (2.20): everything that needs no
+   * second player – "one after the other", and the fade-in after a click. The
+   * level comes from the position (CMPlayback.fadeLevel), never from a clock. */
+  let edgeFade = 1; // multiplies the volume like fadeFactor
+  let edge = null; // { token, in, out, start, waiting }
+  let edgeTimer = null;
+
+  function setEdgeFade(level) {
+    if (level === edgeFade) return;
+    edgeFade = level;
+    applyVolume();
+  }
+
+  function beginEdgeFade(item, options = {}) {
+    clearInterval(edgeTimer);
+    edgeTimer = null;
+    const fade = CMPlayback.fades(state.settings);
+    const none = !item || item.kind === 'radio' || item.kind === 'podcast' || roomHolds() || !['crossfade', 'fade'].includes(fade.mode);
+    const fadeIn = none || options.crossfade || !(options.auto || fade.manual) ? 0 : fade.in;
+    const fadeOut = none || fade.mode !== 'fade' ? 0 : fade.out;
+    edge = fadeIn || fadeOut ? { token: playToken, in: fadeIn, out: fadeOut, start: 0, waiting: fadeIn > 0 } : null;
+    // Quiet until the title is loaded and at its start spot.
+    setEdgeFade(edge && edge.waiting ? 0 : 1);
+  }
+
+  function edgeFadeReady() {
+    if (!edge || edge.token !== playToken) return;
+    if (edge.waiting) edge.start = playedFrom;
+    edge.waiting = false;
+    tickEdgeFade();
+  }
+
+  function tickEdgeFade() {
+    if (!edge || edge.token !== playToken) {
+      clearInterval(edgeTimer);
+      edgeTimer = null;
+      edge = null;
+      setEdgeFade(1);
+      return;
+    }
+    if (edge.waiting) return;
+    const level = CMPlayback.fadeLevel({
+      pos: audio.currentTime,
+      start: edge.start,
+      duration: audio.duration,
+      in: edge.in,
+      out: edge.out,
+    });
+    setEdgeFade(level);
+    const near = edge.out > 0 && Number.isFinite(audio.duration) && audio.duration - audio.currentTime < edge.out + 0.6;
+    const busy = !audio.paused && !audio.ended && (level < 1 || near);
+    if (busy && !edgeTimer) edgeTimer = setInterval(tickEdgeFade, 60);
+    if (!busy && edgeTimer) {
+      clearInterval(edgeTimer);
+      edgeTimer = null;
+    }
+  }
+
+  // A changed setting counts for the running title too (its end, not its start).
+  function fadeSettingsChanged() {
+    beginEdgeFade(currentItem(), {});
+    edgeFadeReady();
   }
 
   function nextQueueEntry() {
@@ -22236,21 +22546,49 @@
     }
   }
 
-  // Gapless: get the next title ready while this one ends.
+  /* Get the next title ready while this one plays: find its stream and – new
+   * in 2.20, before only links of previews were fetched – load the sound itself
+   * into the cache with a second, silent player. The title then starts at once
+   * and cannot stall in the middle. One title at a time, not with Data Saver. */
   function warmNext(entry) {
-    const task = prefetchPluginEntry(entry);
-    if (task) task.catch(() => {});
-    const url = entry.url && /^(https:|blob:|file:)/i.test(entry.url) ? entry.url : '';
-    if (!url) return;
-    if (!warmAudio) warmAudio = new Audio();
-    warmAudio.preload = 'auto';
-    warmAudio.muted = true;
-    warmAudio.src = url;
+    const connection = navigator.connection;
+    if (!entry || entry.kind === 'radio' || entry.kind === 'podcast' || entry.kind === 'local') return;
+    if (connection && connection.saveData) return;
+    const key = `${entry.id}|${CMPlayback.cleanStart(entry.startAt)}|${qualityPref()}`;
+    if (warmKey === key) return;
+    warmKey = key;
+    const direct = () => (entry.url && /^(https:|blob:)/i.test(entry.url) && !previewExpired(entry.url) ? entry.url : '');
+    Promise.resolve(prefetchPluginEntry(entry))
+      .then((result) => {
+        const stream = result && result.stream;
+        return stream ? warmUrl(stream) : direct();
+      })
+      .catch(() => direct())
+      .then((url) => {
+        // Meanwhile another title may be the next one.
+        if (!url || warmKey !== key) return;
+        if (!warmAudio) {
+          warmAudio = new Audio();
+          warmAudio.preload = 'auto';
+          warmAudio.muted = true;
+        }
+        warmAudio.onloadedmetadata = () => {
+          const spot = CMPlayback.startOffset(entry, { mode: 'plugin', duration: warmAudio.duration });
+          if (spot) warmAudio.currentTime = spot;
+        };
+        warmAudio.src = url;
+      });
+  }
+
+  // The version playFromQueue will pick (chooseStreamVersion).
+  function warmUrl(stream) {
+    const pick = CMQ ? CMQ.pickVariant(CMQ.variantsOf(stream), qualityPref()) : null;
+    return (pick && pick.url) || stream.url || '';
   }
 
   // Crossfade: a second, temporary player keeps the old title running and
   // fades it out, while the main player starts the next one and fades it in.
-  function startCrossfade(secs) {
+  function startCrossfade(fade) {
     const src = audio.currentSrc || audio.src;
     if (!src) return;
     const ghost = new Audio();
@@ -22305,12 +22643,12 @@
         transition.timer = setInterval(() => {
           if (!transition) return;
           const now = performance.now();
-          const ghostT = Math.min(1, (now - begin) / (secs * 1000));
+          const ghostT = Math.min(1, (now - begin) / (fade.out * 1000));
           ghost.volume = Math.max(0, from * (1 - ghostT));
           // Fade in only once the next title was handed over – until then the
           // old one still runs through the ghost.
           if (transition.started && !audio.paused && !transition.mainBegin) transition.mainBegin = now;
-          const mainT = transition.mainBegin ? Math.min(1, (now - transition.mainBegin) / (secs * 1000)) : 0;
+          const mainT = transition.mainBegin ? (fade.in ? Math.min(1, (now - transition.mainBegin) / (fade.in * 1000)) : 1) : 0;
           if (fadeFactor !== mainT) {
             fadeFactor = mainT;
             applyVolume();
@@ -22318,7 +22656,7 @@
           if ((ghostT >= 1 && mainT >= 1) || now - begin > 30000) stopGhost();
         }, 60);
         try {
-          stepQueue(1);
+          stepQueue(1, { auto: true, crossfade: true });
         } catch {
           /* the ticker above restores the level anyway */
         } finally {
@@ -22330,7 +22668,8 @@
   }
 
   function maybeTransition() {
-    const mode = transitionMode();
+    const fade = CMPlayback.fades(state.settings);
+    const mode = fade.mode;
     if (mode === 'off' || transition || audio.paused) return;
     const item = currentItem();
     if (!item || item.kind === 'radio' || item.kind === 'podcast' || !Number.isFinite(audio.duration) || audio.duration < 20) return;
@@ -22338,17 +22677,29 @@
     const next = nextQueueEntry();
     if (!next || next.kind === 'podcast') return;
     const left = audio.duration - audio.currentTime;
-    if (left <= 10 && !warmed.has(next.id)) {
-      warmed.add(next.id);
-      warmNext(next);
-    }
-    if (mode !== 'crossfade') return;
-    const secs = crossfadeSecs();
-    if (left <= secs && left > 1) startCrossfade(secs);
+    if (left <= 10) warmNext(next);
+    // Without a fade-out nothing overlaps: the next title just fades in.
+    if (mode !== 'crossfade' || !fade.out) return;
+    if (left <= fade.out && left > Math.min(1, fade.out / 2)) startCrossfade(fade);
+  }
+
+  function fadeLabel(secs) {
+    return secs ? `${secs.toLocaleString(CMI18n.locale())} s` : t('settings.transition.none');
   }
 
   function transitionSettingsHtml() {
-    const mode = transitionMode();
+    const fade = CMPlayback.fades(state.settings);
+    const fading = fade.mode === 'crossfade' || fade.mode === 'fade';
+    const option = (value) =>
+      `<option value="${value}" ${fade.mode === value ? 'selected' : ''}>${t(`settings.transition.${value}`)}</option>`;
+    const slider = (id, value) => `
+          <label class="toggle-row" ${fading ? '' : 'hidden'}>
+            <span>
+              <strong>${t(`settings.transition.${id}`)} <span id="opt-fade-${id}-value">${fadeLabel(value)}</span></strong>
+              <small>${t(`settings.transition.${id}Help`)}</small>
+            </span>
+            <input type="range" id="opt-fade-${id}" min="0" max="${CMPlayback.FADE_MAX}" step="0.5" value="${value}" />
+          </label>`;
     return `
           <label class="toggle-row">
             <span>
@@ -22356,17 +22707,17 @@
               <small>${t('settings.transition.help')}</small>
             </span>
             <select id="opt-transition" class="select-input">
-              <option value="off" ${mode === 'off' ? 'selected' : ''}>${t('settings.transition.off')}</option>
-              <option value="gapless" ${mode === 'gapless' ? 'selected' : ''}>${t('settings.transition.gapless')}</option>
-              <option value="crossfade" ${mode === 'crossfade' ? 'selected' : ''}>${t('settings.transition.crossfade')}</option>
+              ${CMPlayback.TRANSITIONS.map(option).join('')}
             </select>
           </label>
-          <label class="toggle-row" ${mode === 'crossfade' ? '' : 'hidden'}>
+          ${slider('in', fade.in)}
+          ${slider('out', fade.out)}
+          <label class="toggle-row" ${fading ? '' : 'hidden'}>
             <span>
-              <strong>${t('settings.transition.lengthLabel')} <span id="crossfade-value">${crossfadeSecs()} s</span></strong>
-              <small>${t('settings.transition.lengthHelp')}</small>
+              <strong>${t('settings.transition.manual')}</strong>
+              <small>${t('settings.transition.manualHelp')}</small>
             </span>
-            <input type="range" id="opt-crossfade" min="2" max="12" step="1" value="${crossfadeSecs()}" />
+            <input type="checkbox" id="opt-fade-manual" ${fade.manual ? 'checked' : ''} />
           </label>`;
   }
 
@@ -25898,7 +26249,7 @@
 
   function applyVolume() {
     const level = volumeLevel();
-    const fade = fadeFactor * sleepFade * focusFade * alarmFade;
+    const fade = fadeFactor * edgeFade * sleepFade * focusFade * alarmFade;
     const gain = CMVolume.gain(level, vol.muted, fade);
     const viz = window.CMVisualizer;
     const engine =
@@ -28256,8 +28607,10 @@
       updateLyricLine();
       checkPerfHint();
       maybeTransition();
+      tickEdgeFade();
       cutTick();
     });
+    ['play', 'seeked'].forEach((name) => audio.addEventListener(name, () => tickEdgeFade()));
   }
 
   /* ---------------------------------------------------------------- *
@@ -28287,6 +28640,10 @@
     'followNotify',
     'musicRate',
     'musicRatePitch',
+    'transition',
+    'fadeInSecs',
+    'fadeOutSecs',
+    'fadeManual',
     'streamQuality',
     'showQuality',
     'focusWork',
@@ -29180,7 +29537,7 @@
   }
 
   // Plugin-API v3, library:read – a read-only, sanitised snapshot for plugins.
-  function libraryReadSnapshot(kind) {
+  function libraryReadSnapshot(kind, id = '') {
     const mapEntry = (entry) => {
       const e = entry || {};
       return {
@@ -29202,11 +29559,30 @@
         return {
           ok: true,
           items: state.collection.playlists.slice(0, 100).map((playlist) => ({
+            id: String(playlist.id),
             name: String(playlist.name || '').slice(0, 80),
             count: playlist.items.length,
             smart: Boolean(playlist.smart),
           })),
         };
+      // 2.20: the titles of one playlist. `ref` is what a source plugin knows
+      // the title by: its own id, or the upload CleanMusic matched earlier.
+      case 'playlist': {
+        const playlist =
+          id === 'favorites' ? { name: t('nav.favorites'), items: songFavorites() } : playlistById(String(id || ''));
+        if (!playlist) return { ok: false, reason: 'unknown' };
+        const plugin = matchPlugin();
+        const ref = (entry) => {
+          if (entry.kind === 'plugin') return { plugin: String(entry.pluginId || ''), id: String(entry.refId || '') };
+          const known = plugin && entry.kind === 'preview' ? state.matches[fullKey(entry, plugin)] : '';
+          return known ? { plugin: plugin.id, id: String(known) } : null;
+        };
+        return {
+          ok: true,
+          name: String(playlist.name || '').slice(0, 80),
+          items: playlist.items.slice(0, 1000).map((entry) => Object.assign(mapEntry(entry), { ref: ref(entry) })),
+        };
+      }
       case 'history':
         return { ok: true, items: history.slice(0, 200).map((row) => mapEntry(row.entry)) };
       case 'queue':
@@ -29233,7 +29609,7 @@
         answerPlayerCall(callId, () => removeSongRequest(value));
         break;
       case 'libraryRead':
-        answerPlayerCall(callId, () => libraryReadSnapshot(value && value.kind));
+        answerPlayerCall(callId, () => libraryReadSnapshot(value && value.kind, value && value.id));
         break;
       case 'remoteQueue':
         answerPlayerCall(callId, () => {
@@ -31729,6 +32105,10 @@ ${updatePanel()}
         event.preventDefault();
         openAddMenu(act, [entry]);
         return;
+      case 'start':
+        event.preventDefault();
+        openStartSpot(entry);
+        return;
       case 'services':
         event.preventDefault();
         openServiceMenu(act, entry);
@@ -32086,6 +32466,13 @@ ${updatePanel()}
         const entry = ctxEntries[0];
         hideMenus();
         if (entry) toggleLater(entry);
+        return;
+      }
+
+      if (event.target.closest('[data-ctx-start]')) {
+        const entry = ctxEntries[0];
+        hideMenus();
+        openStartSpot(entry);
         return;
       }
 
@@ -32537,12 +32924,15 @@ ${updatePanel()}
         case 'folder':
           openPlaylistFolderMenu(action);
           return;
+        case 'start-all':
+          openStartSpotAll(state.currentPlaylist);
+          return;
         case 'duplicate': {
           const source = playlistById(state.currentPlaylist);
           if (!source) return;
           const base = t('playlist.copyName', { name: source.name });
           const copy = createPlaylist(uniquePlaylistName(base, base));
-          if (source.items.length) addToPlaylist(copy.id, source.items.slice());
+          if (source.items.length) addToPlaylist(copy.id, source.items.slice(), { keepStart: true });
           toast(t('playlist.duplicated', { name: copy.name }));
           openPlaylist(copy.id);
           return;
@@ -33467,10 +33857,12 @@ ${updatePanel()}
         state.settings.transition = event.target.value;
         saveSettings();
         if (state.settings.transition !== 'crossfade') stopGhost();
+        fadeSettingsChanged();
         renderSettings();
+        const fade = CMPlayback.fades(state.settings);
         toast(
-          state.settings.transition === 'crossfade'
-            ? t('settings.transitionCrossfade', { secs: crossfadeSecs() })
+          fade.mode === 'crossfade' || fade.mode === 'fade'
+            ? t('settings.transitionFades', { in: fadeLabel(fade.in), out: fadeLabel(fade.out) })
             : state.settings.transition === 'gapless'
               ? t('settings.transitionGapless')
               : t('settings.transitionOff')
@@ -33478,11 +33870,20 @@ ${updatePanel()}
         return;
       }
 
-      if (event.target.id === 'opt-crossfade') {
-        state.settings.crossfadeSecs = Number(event.target.value) || 6;
+      if (event.target.id === 'opt-fade-in' || event.target.id === 'opt-fade-out') {
+        const side = event.target.id === 'opt-fade-in' ? 'in' : 'out';
+        const secs = CMPlayback.fadeSecs(event.target.value, 0);
+        state.settings[side === 'in' ? 'fadeInSecs' : 'fadeOutSecs'] = secs;
         saveSettings();
-        const label = $('#crossfade-value');
-        if (label) label.textContent = `${crossfadeSecs()} s`;
+        const label = $(`#opt-fade-${side}-value`);
+        if (label) label.textContent = fadeLabel(secs);
+        if (side === 'out') fadeSettingsChanged();
+        return;
+      }
+
+      if (event.target.id === 'opt-fade-manual') {
+        state.settings.fadeManual = event.target.checked;
+        saveSettings();
         return;
       }
 
@@ -37900,6 +38301,119 @@ ${updatePanel()}
       }
     },
     // 2.3.1: tapping a synced line seeks there (offset respected, nothing past the end).
+    // Smoke: start spot and separate fades with a local 20-second file, through
+    // the real menu, dialog and settings (SMOKE_START_FADE).
+    startFadeSmoke: async (url) => {
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const until = async (test, ms = 8000) => {
+        for (let i = 0; i < ms / 50; i += 1) {
+          const value = test();
+          if (value) return value;
+          await wait(50);
+        }
+        return null;
+      };
+      const saved = { settings: Object.assign({}, state.settings), playback: Object.assign({}, state.playback), queue: state.queue, view: state.view };
+      const song = (id) => ({ id: `smoke:spot-${id}`, kind: 'stream', source: 'smoke', title: `Startzeit ${id}`, artist: 'Smoke', url: `${url}?t=${id}`, duration: 20 });
+      const out = {};
+      const playlist = createPlaylist('Smoke Startzeit');
+      const key = `playlist:${playlist.id}`;
+      try {
+        state.playback.shuffle = false;
+        state.playback.repeat = 'off';
+        Object.assign(state.settings, { transition: 'off', fadeInSecs: null, fadeOutSecs: null, fadeManual: false, crossfadeSecs: 6 });
+        addToPlaylist(playlist.id, [song(1), song(2), song(3)], { quiet: true });
+        openPlaylist(playlist.id);
+        const row = (index) => document.querySelector(`#pl-rows .song-row[data-index="${index}"]`);
+        const submit = () => $('#dialog-form').requestSubmit();
+        // Menu → dialog → 0:08
+        row(0).querySelector('[data-act="add"]').click();
+        const item = $('#ctx-menu [data-ctx-start]');
+        out.menu = Boolean(item);
+        item.click();
+        const field = $('#spot-time');
+        field.value = '0:99';
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+        out.badTime = $('#dialog-ok').disabled;
+        field.value = '0:08';
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+        out.slider = Number($('#spot-range').value);
+        submit();
+        await wait(50);
+        out.stored = playlistById(playlist.id).items[0].startAt;
+        out.badge = (row(0).querySelector('.start-badge') || {}).textContent;
+        out.otherBadge = Boolean(row(1).querySelector('.start-badge'));
+        // Plays from there; "previous" goes back to it, not to 0:00.
+        row(0).querySelector('[data-act="play"]').click();
+        await until(() => audio.readyState >= 2 && audio.currentTime > 8.1);
+        out.starts = Number(audio.currentTime.toFixed(2));
+        audio.currentTime = 14;
+        await wait(100);
+        $('#btn-prev').click();
+        out.previous = Number(audio.currentTime.toFixed(2));
+        out.sameTitle = state.queue.index === 0;
+        // Heart and other playlists: the song without the spot.
+        toggleFavorite(playlistById(playlist.id).items[0]);
+        out.favorite = state.collection.favorites[0].startAt === undefined;
+        toggleFavorite(playlistById(playlist.id).items[0]);
+        // All titles, then undo
+        const all = openStartSpotAll(playlist.id);
+        $('#spot-time').value = '5';
+        $('#spot-time').dispatchEvent(new Event('input', { bubbles: true }));
+        submit();
+        await all;
+        out.all = playlistById(playlist.id).items.map((entry) => entry.startAt);
+        const undo = document.querySelector('#toast .toast-action');
+        if (undo) undo.click();
+        out.undone = playlistById(playlist.id).items.map((entry) => entry.startAt || 0);
+        // Fades one after the other: 2 s in, 3 s out
+        openSettings('playback');
+        const pick = $('#opt-transition');
+        pick.value = 'fade';
+        pick.dispatchEvent(new Event('change', { bubbles: true }));
+        [['in', 2], ['out', 3]].forEach(([side, value]) => {
+          const input = $(`#opt-fade-${side}`);
+          input.value = String(value);
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+        });
+        out.fades = CMPlayback.fades(state.settings);
+        out.label = ($('#opt-fade-out-value') || {}).textContent;
+        playList(key, 0);
+        await until(() => audio.currentTime > 8.1);
+        out.clickLevel = Number(edgeFade.toFixed(2));
+        audio.currentTime = 18;
+        await wait(250);
+        out.fadeOut = Number(edgeFade.toFixed(2));
+        await until(() => state.queue.index === 1 && audio.currentTime > 0.3 && audio.currentTime < 2);
+        out.fadeIn = Number(edgeFade.toFixed(2));
+        await until(() => audio.currentTime > 2.2);
+        out.full = edgeFade;
+        // Crossfade: old and new overlap, the level is back afterwards. Five
+        // seconds, so the second player is loaded in time on a busy PC, too.
+        Object.assign(state.settings, { transition: 'crossfade', fadeInSecs: 1, fadeOutSecs: 5 });
+        audio.currentTime = 14.8;
+        out.overlap = Boolean(await until(() => transition && transition.timer));
+        await until(() => !transition && state.queue.index === 2, 12000);
+        out.after = { index: state.queue.index, fade: fadeFactor, edge: edgeFade };
+        // Next title ready in the cache of the silent second player
+        state.settings.transition = 'off';
+        out.warm = Boolean(warmAudio && /startfade/.test(warmAudio.src || '')) || !anyPluginReady();
+      } finally {
+        stopGhost();
+        audio.pause();
+        Object.assign(state.settings, saved.settings);
+        Object.assign(state.playback, saved.playback);
+        saveSettings();
+        state.collection.playlists = state.collection.playlists.filter((entry) => entry.id !== playlist.id);
+        state.currentPlaylist = null;
+        state.queue = saved.queue;
+        beginEdgeFade(null);
+        onCollectionChanged({ playlists: true });
+        showView(saved.view && saved.view !== 'playlist' ? saved.view : 'home');
+      }
+      return out;
+    },
     lyricsSeekTest: async (url) => {      const saved = {
         lyrics: state.settings.lyrics,
         effect: state.settings.lyricsEffect,
