@@ -10,6 +10,8 @@
  * - Transparent browser-source page: http://127.0.0.1:4787/overlay
  *   (?style=card | bar | minimal | vinyl | neon | glass | eq | ticker | square | lyrics
  *    overrides the style from the settings)
+ *   The file from „OBS-Datei erstellen“ loads that page as soon as CleanMusic runs,
+ *   so OBS may start first.
  *   GET /upnext   → "Als Nächstes" list incl. song requests (?only=requests, ?count=5)
  * - Live updates via Server-Sent Events (/events), JSON at /nowplaying.json
  * - Optional text files (nowplaying.txt, title.txt, artist.txt, cover.jpg)
@@ -246,6 +248,7 @@ function start() {
     candidate.listen(port, '127.0.0.1', () => {
       server = candidate;
       serverPort = port;
+      syncSourceFiles();
       keepAlive = setInterval(() => {
         clients.forEach((res) => {
           try {
@@ -257,6 +260,109 @@ function start() {
       }, 20000);
       resolve(true);
     });
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ * Source file for OBS
+ *
+ * OBS never retries a web address that failed to load: a browser source
+ * that starts before CleanMusic stays empty until somebody refreshes it.
+ * A local file always loads, so this small page keeps asking until the
+ * server answers and shows the overlay inside itself from then on.
+ * ------------------------------------------------------------------ */
+
+const FILE_MARK = '<!-- cleanmusic-obs:obs-overlay -->';
+const READY = 'cleanmusic-obs-ready';
+const SOURCE_FILES = [
+  { file: 'CleanMusic-Overlay.html', title: 'CleanMusic · Now Playing', path: '/overlay' },
+  { file: 'CleanMusic-Als-Naechstes.html', title: 'CleanMusic · Als Nächstes', path: '/upnext' },
+];
+
+const sourceDir = () => filesDir();
+
+function sourceFileHtml(title, url) {
+  return `<!doctype html>
+${FILE_MARK}
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<title>${title}</title>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }
+  iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; opacity: 0; }
+  iframe.on { opacity: 1; }
+</style>
+</head>
+<body>
+<iframe id="cm"></iframe>
+<script>
+(() => {
+  // Eigener Stil nur für diese Quelle: einfach anhängen, z. B. …/overlay?style=vinyl
+  const url = '${url}';
+  const frame = document.getElementById('cm');
+  let ready = false;
+  let timer = 0;
+  function load() {
+    if (ready) return;
+    clearTimeout(timer);
+    timer = setTimeout(load, 10000);
+    frame.src = url;
+  }
+  // The overlay reports in; an error page never does and stays invisible.
+  window.addEventListener('message', (event) => {
+    if (event.source !== frame.contentWindow || event.data !== '${READY}') return;
+    ready = true;
+    clearTimeout(timer);
+    frame.className = 'on';
+  });
+  frame.addEventListener('load', () => {
+    if (ready) return;
+    clearTimeout(timer);
+    timer = setTimeout(load, 1500);
+  });
+  load();
+})();
+</script>
+</body>
+</html>
+`;
+}
+
+// Files that carry our mark, also copies with their own ?style=…
+function ownSourceFiles() {
+  try {
+    return fs
+      .readdirSync(sourceDir())
+      .filter((name) => /\.html$/i.test(name))
+      .map((name) => path.join(sourceDir(), name))
+      .filter((file) => fs.statSync(file).size < 64 * 1024 && fs.readFileSync(file, 'utf8').includes(FILE_MARK));
+  } catch {
+    return [];
+  }
+}
+
+// After a port change the files point to the new port; everything else stays.
+function syncSourceFiles() {
+  ownSourceFiles().forEach((file) => {
+    try {
+      const old = fs.readFileSync(file, 'utf8');
+      const next = old.replace(/http:\/\/127\.0\.0\.1:\d+\//g, `http://127.0.0.1:${serverPort}/`);
+      if (next !== old) fs.writeFileSync(file, next, 'utf8');
+    } catch (error) {
+      ctx.log('OBS-Datei:', error.message);
+    }
+  });
+}
+
+function writeSourceFiles() {
+  const port = serverPort || Math.round(Number(settings().port));
+  fs.mkdirSync(sourceDir(), { recursive: true });
+  const own = ownSourceFiles();
+  SOURCE_FILES.forEach((entry) => {
+    const file = path.join(sourceDir(), entry.file);
+    if (own.includes(file)) return;
+    fs.writeFileSync(file, sourceFileHtml(entry.title, `http://127.0.0.1:${port}${entry.path}`), 'utf8');
   });
 }
 
@@ -403,6 +509,7 @@ function overlayHtml(forcedStyle) {
   const box = document.getElementById('np');
   const cover = box.querySelector('.cover');
   const bar = box.querySelector('.bar i');
+  try { if (window.parent !== window) window.parent.postMessage('${READY}', '*'); } catch (e) {}
   let data = null;
   let base = 0;
   let key = '';
@@ -490,6 +597,7 @@ function upNextHtml(onlyRequests, count) {
 <div id="up"><h1>${onlyRequests ? 'Songwünsche' : 'Als Nächstes'}</h1><ol></ol></div>
 <script>
 (() => {
+  try { if (window.parent !== window) window.parent.postMessage('${READY}', '*'); } catch (e) {}
   const only = ${onlyRequests ? 'true' : 'false'};
   const count = ${count};
   const box = document.getElementById('up');
@@ -523,11 +631,12 @@ module.exports = {
   apiVersion: 2,
   id: 'obs-overlay',
   name: 'OBS Now-Playing',
-  version: '1.1.0',
+  version: '1.2.0',
   description:
     'Zeigt den laufenden Titel als transparentes Overlay in OBS (Browserquelle) und schreibt ihn auf Wunsch in Textdateien.',
   help:
-    'In OBS: Quelle hinzufügen → Browser → die kopierte URL einfügen, Breite 600 und Höhe 160 eintragen. ' +
+    'Auf „OBS-Datei erstellen“ klicken und CleanMusic-Overlay.html in das OBS-Fenster ziehen, Breite 600 und Höhe 160 eintragen. ' +
+    'So ist es egal, ob du zuerst OBS oder CleanMusic startest. Bei der kopierten URL muss CleanMusic vor OBS laufen, sonst die Quelle einmal aktualisieren. ' +
     'Größen je Stil: Ticker 1920 × 60, Quadrat 260 × 330, Songtexte 1000 × 170. ' +
     'Zweite Quelle „Als Nächstes“ (mit Songwünschen): /upnext, nur Wünsche: /upnext?only=requests (520 × 320). ' +
     'Der Server läuft nur auf deinem PC (127.0.0.1); andere Geräte im Netzwerk erreichen ihn nicht.',
@@ -563,6 +672,7 @@ module.exports = {
     { id: 'folder', type: 'folder', label: 'Ordner für Textdateien', default: '', placeholder: 'Dokumente\\CleanMusic OBS' },
   ],
   actions: [
+    { id: 'obs-file', label: 'OBS-Datei erstellen' },
     { id: 'copy-url', label: 'Overlay-URL kopieren', when: 'running' },
     { id: 'copy-upnext', label: '„Als Nächstes“-URL kopieren', when: 'running' },
     { id: 'open', label: 'Vorschau im Browser', when: 'running' },
@@ -609,6 +719,19 @@ module.exports = {
   },
 
   async runAction(id) {
+    if (id === 'obs-file') {
+      try {
+        writeSourceFiles();
+      } catch (error) {
+        return { message: `Die OBS-Datei konnte nicht gespeichert werden: ${error.message}` };
+      }
+      const error = await ctx.openPath(sourceDir());
+      return {
+        message: error
+          ? `Gespeichert in ${sourceDir()}`
+          : 'Ordner geöffnet – zieh CleanMusic-Overlay.html in das OBS-Fenster (600 × 160).',
+      };
+    }
     if (id === 'copy-url') {
       ctx.copyText(overlayUrl());
       return { message: 'Overlay-URL kopiert – in OBS als Browserquelle einfügen.' };

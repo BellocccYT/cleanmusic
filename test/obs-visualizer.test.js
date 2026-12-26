@@ -208,8 +208,8 @@ function payloadWith(json, extra = {}) {
   await check('Manifest: Version passt zum Modul, Berechtigungen unverändert', () => {
     const manifest = JSON.parse(/\/\*\s*cleanmusic-plugin\s*([\s\S]*?)\*\//.exec(manifestText)[1]);
     assert.equal(manifest.version, plugin.version);
-    assert.equal(plugin.version, '1.3.0');
-    assert.deepEqual(manifest.permissions, ['player', 'visualizer', 'server:local', 'clipboard', 'external-links', 'ui:settings']);
+    assert.equal(plugin.version, '1.4.0');
+    assert.deepEqual(manifest.permissions, ['player', 'visualizer', 'server:local', 'fs:folder', 'clipboard', 'external-links', 'ui:settings']);
     assert.equal(plugin.apiVersion, 2);
     assert.equal(plugin.visualizer, true);
   });

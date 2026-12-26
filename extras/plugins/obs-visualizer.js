@@ -2,9 +2,9 @@
 {
   "apiVersion": 3,
   "name": "OBS-Audio-Visualizer",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Echtes Live-Spektrum der laufenden Musik als OBS-Browserquelle.",
-  "permissions": ["player", "visualizer", "server:local", "clipboard", "external-links", "ui:settings"]
+  "permissions": ["player", "visualizer", "server:local", "fs:folder", "clipboard", "external-links", "ui:settings"]
 }
 */
 'use strict';
@@ -22,6 +22,8 @@
  *   every other setting can be overridden per source the same way, plus a
  *   few URL-only fine-tuning options – see extras/plugins/README.md)
  * - Live spectrum via Server-Sent Events (/events), JSON at /visualizer.json
+ * - The file from „OBS-Datei erstellen“ loads the page as soon as CleanMusic
+ *   runs, so OBS may start first (1.4.0)
  * - Uses the real analyser from CleanMusic (plugin flag `visualizer: true`),
  *   so the bars follow the music instead of just the play state.
  * - 1.3.0: display effects in the spirit of the OBS "Waveform" plugin
@@ -34,6 +36,8 @@
  */
 
 const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
 
 let ctx = null;
 let server = null;
@@ -239,6 +243,7 @@ function start() {
     candidate.listen(port, '127.0.0.1', () => {
       server = candidate;
       serverPort = port;
+      syncSourceFiles();
       keepAlive = setInterval(() => {
         clients.forEach((res) => {
           try {
@@ -250,6 +255,108 @@ function start() {
       }, 20000);
       resolve(true);
     });
+  });
+}
+
+/* ------------------------------------------------------------------ *
+ * Source file for OBS
+ *
+ * OBS never retries a web address that failed to load: a browser source
+ * that starts before CleanMusic stays empty until somebody refreshes it.
+ * A local file always loads, so this small page keeps asking until the
+ * server answers and shows the overlay inside itself from then on.
+ * ------------------------------------------------------------------ */
+
+const FILE_MARK = '<!-- cleanmusic-obs:obs-visualizer -->';
+const READY = 'cleanmusic-obs-ready';
+const SOURCE_FILES = [
+  { file: 'CleanMusic-Visualizer.html', title: 'CleanMusic · Visualizer', path: '/visualizer' },
+];
+
+const sourceDir = () => path.join(ctx.getPath('documents'), 'CleanMusic OBS');
+
+function sourceFileHtml(title, url) {
+  return `<!doctype html>
+${FILE_MARK}
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<title>${title}</title>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }
+  iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: transparent; opacity: 0; }
+  iframe.on { opacity: 1; }
+</style>
+</head>
+<body>
+<iframe id="cm"></iframe>
+<script>
+(() => {
+  // Eigener Stil nur für diese Quelle: einfach anhängen, z. B. …/visualizer?style=radial
+  const url = '${url}';
+  const frame = document.getElementById('cm');
+  let ready = false;
+  let timer = 0;
+  function load() {
+    if (ready) return;
+    clearTimeout(timer);
+    timer = setTimeout(load, 10000);
+    frame.src = url;
+  }
+  // The overlay reports in; an error page never does and stays invisible.
+  window.addEventListener('message', (event) => {
+    if (event.source !== frame.contentWindow || event.data !== '${READY}') return;
+    ready = true;
+    clearTimeout(timer);
+    frame.className = 'on';
+  });
+  frame.addEventListener('load', () => {
+    if (ready) return;
+    clearTimeout(timer);
+    timer = setTimeout(load, 1500);
+  });
+  load();
+})();
+</script>
+</body>
+</html>
+`;
+}
+
+// Files that carry our mark, also copies with their own ?style=…
+function ownSourceFiles() {
+  try {
+    return fs
+      .readdirSync(sourceDir())
+      .filter((name) => /\.html$/i.test(name))
+      .map((name) => path.join(sourceDir(), name))
+      .filter((file) => fs.statSync(file).size < 64 * 1024 && fs.readFileSync(file, 'utf8').includes(FILE_MARK));
+  } catch {
+    return [];
+  }
+}
+
+// After a port change the files point to the new port; everything else stays.
+function syncSourceFiles() {
+  ownSourceFiles().forEach((file) => {
+    try {
+      const old = fs.readFileSync(file, 'utf8');
+      const next = old.replace(/http:\/\/127\.0\.0\.1:\d+\//g, `http://127.0.0.1:${serverPort}/`);
+      if (next !== old) fs.writeFileSync(file, next, 'utf8');
+    } catch (error) {
+      ctx.log('OBS-Datei:', error.message);
+    }
+  });
+}
+
+function writeSourceFiles() {
+  const port = serverPort || Math.round(Number(settings().port));
+  fs.mkdirSync(sourceDir(), { recursive: true });
+  const own = ownSourceFiles();
+  SOURCE_FILES.forEach((entry) => {
+    const file = path.join(sourceDir(), entry.file);
+    if (own.includes(file)) return;
+    fs.writeFileSync(file, sourceFileHtml(entry.title, `http://127.0.0.1:${port}${entry.path}`), 'utf8');
   });
 }
 
@@ -1432,6 +1539,7 @@ function visualizerHtml(forcedStyle) {
     }),
   };
 
+  try { if (window.parent !== window) window.parent.postMessage('${READY}', '*'); } catch (e) {}
   function poll() {
     fetch('/visualizer.json').then((r) => r.json()).then(receive).catch(() => {});
   }
@@ -1462,13 +1570,15 @@ module.exports = {
   apiVersion: 2,
   id: 'obs-visualizer',
   name: 'OBS Audio-Visualizer',
-  version: '1.3.0',
+  version: '1.4.0',
   // Asks CleanMusic for the live spectrum (32 bands) about 25 times/second.
   visualizer: true,
   description:
     'Zeigt einen echten, musikreaktiven Audio-Visualizer als transparentes Overlay in OBS (Browserquelle).',
   help:
-    'In OBS: Quelle hinzufügen → Browser → die kopierte URL einfügen. Empfohlene Größe: 800 × 300 für Balken, Spiegel, ' +
+    'Auf „OBS-Datei erstellen“ klicken und CleanMusic-Visualizer.html in das OBS-Fenster ziehen. So ist es egal, ob du ' +
+    'zuerst OBS oder CleanMusic startest. Bei der kopierten URL muss CleanMusic vor OBS laufen, sonst die Quelle einmal ' +
+    'aktualisieren. Empfohlene Größe: 800 × 300 für Balken, Spiegel, ' +
     'Welle und Verlauf, 420 × 420 für die Kreis-Stile, 800 × 80 für die Pegelanzeige. Die Farben kommen aus dem Cover ' +
     'oder aus „Eigene Farben“. Jede Einstellung lässt sich pro Quelle an der URL ändern, z. B. ' +
     '?style=radial-wave&radialArc=180 – die Liste steht in extras/plugins/README.md. ' +
@@ -1584,6 +1694,7 @@ module.exports = {
     { id: 'delay', type: 'number', label: 'Verzögerung (ms)', default: 0, min: 0, max: 1000, help: 'Verzögert das Bild, falls der Ton in OBS später ankommt.' },
   ],
   actions: [
+    { id: 'obs-file', label: 'OBS-Datei erstellen' },
     { id: 'copy-url', label: 'Visualizer-URL kopieren', when: 'running' },
     { id: 'open', label: 'Vorschau im Browser', when: 'running' },
     { id: 'restart', label: 'Server neu starten' },
@@ -1629,6 +1740,19 @@ module.exports = {
   },
 
   async runAction(id) {
+    if (id === 'obs-file') {
+      try {
+        writeSourceFiles();
+      } catch (error) {
+        return { message: `Die OBS-Datei konnte nicht gespeichert werden: ${error.message}` };
+      }
+      const error = await ctx.openPath(sourceDir());
+      return {
+        message: error
+          ? `Gespeichert in ${sourceDir()}`
+          : 'Ordner geöffnet – zieh CleanMusic-Visualizer.html in das OBS-Fenster (800 × 300).',
+      };
+    }
     if (id === 'copy-url') {
       ctx.copyText(visualizerUrl());
       return { message: 'Visualizer-URL kopiert – in OBS als Browserquelle einfügen.' };

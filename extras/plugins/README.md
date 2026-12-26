@@ -12,20 +12,30 @@ So nutzt du eines:
 Zeigt den laufenden Titel als Overlay in OBS oder Streamlabs.
 
 1. Plugin wie oben hinzufügen und einschalten.
-2. In der Plugin-Karte auf **Overlay-URL kopieren** klicken
-   (Standard: `http://127.0.0.1:4787/overlay`).
-3. In OBS: **Quelle hinzufügen → Browser**, URL einfügen, Breite **600** und Höhe **160**.
+2. In der Plugin-Karte auf **OBS-Datei erstellen** klicken. Es öffnet sich der Ordner
+   `Dokumente\CleanMusic OBS`.
+3. `CleanMusic-Overlay.html` in das OBS-Fenster ziehen, danach in den Eigenschaften der
+   Quelle Breite **600** und Höhe **160** eintragen.
+
+**Overlay leer, bis du die Browserquelle aktualisierst?** Das passiert, wenn OBS vor
+CleanMusic startet und die Quelle eine URL ist: OBS versucht eine Adresse nur einmal.
+Mit der Datei aus Schritt 2 (ab Plugin 1.2.0) ist die Reihenfolge egal, sie verbindet
+sich von selbst. Wer lieber bei der URL bleibt (**Overlay-URL kopieren**, Standard
+`http://127.0.0.1:4787/overlay`), startet CleanMusic vor OBS oder setzt in der Quelle den
+Haken „Browser aktualisieren, wenn Szene aktiv wird“.
 
 **Ab 1.1.0** zusätzlich: **Plattenspieler** (Cover dreht sich), **Neon**, **Glas**,
 **Equalizer**, **Laufschrift** (ganze Breite, z. B. 1920 × 60), **Großes Cover**
 (Ecke, 260 × 330) und **Songtext** (aktuelle Zeile, 1000 × 170; Songtexte in CleanMusic
 einschalten). Zweite Browserquelle **„Als Nächstes“** über „„Als Nächstes“-URL
-kopieren“ (`http://127.0.0.1:4787/upnext`, 520 × 320) – zeigt die nächsten Titel und
+kopieren“ (`http://127.0.0.1:4787/upnext`, 520 × 320) oder mit der Datei
+`CleanMusic-Als-Naechstes.html` – zeigt die nächsten Titel und
 Songwünsche mit Namen; `?only=requests` nur Wünsche, `?count=3` weniger Zeilen.
 
 Stile: **Karte mit Cover** (Standard), **Schmale Leiste**, **Nur Text**. Den Stil
 kannst du in der Plugin-Karte wählen oder pro Quelle mit `?style=card`,
-`?style=bar` oder `?style=minimal` an der URL festlegen.
+`?style=bar` oder `?style=minimal` an der URL festlegen. Bei der Datei geht das genauso:
+kopieren, im Editor öffnen und den Zusatz in der Zeile `const url = …` anhängen.
 
 Optional schreibt das Plugin `nowplaying.txt`, `title.txt`, `artist.txt` und
 `cover.jpg` (Standardordner: `Dokumente\CleanMusic OBS`) für OBS-Text- und
@@ -44,11 +54,13 @@ den Fortschritt; **Titel und Künstler einblenden** ergänzt die Titelzeile.
 Die Karte folgt „Bei Pause ausblenden“ und „Bei Stille ausblenden“.
 
 1. Plugin wie oben hinzufügen und einschalten.
-2. In der Plugin-Karte auf **Visualizer-URL kopieren** klicken
-   (Standard: `http://127.0.0.1:4789/visualizer`).
-3. In OBS: **Quelle hinzufügen → Browser**, URL einfügen, Hintergrund
-   transparent lassen. Empfohlene Größe: **800 × 300** für Balken, Spiegel und
-   Welle, **420 × 420** für den Kreis.
+2. In der Plugin-Karte auf **OBS-Datei erstellen** klicken. Es öffnet sich der Ordner
+   `Dokumente\CleanMusic OBS`.
+3. `CleanMusic-Visualizer.html` in das OBS-Fenster ziehen und in den Eigenschaften die
+   Größe eintragen: **800 × 300** für Balken, Spiegel und Welle, **420 × 420** für den
+   Kreis. Die Datei verbindet sich von selbst, egal ob OBS oder CleanMusic zuerst startet
+   (ab Plugin 1.4.0). Mit **Visualizer-URL kopieren** (Standard
+   `http://127.0.0.1:4789/visualizer`) muss CleanMusic vor OBS laufen.
 
 Stile: **Balken** (Standard), **Spiegel** (wächst von der Mittellinie),
 **Kreis** und **Welle**. In der Plugin-Karte wählbar oder pro Quelle über
