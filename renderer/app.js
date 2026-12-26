@@ -38319,6 +38319,8 @@ ${updatePanel()}
       const playlist = createPlaylist('Smoke Startzeit');
       const key = `playlist:${playlist.id}`;
       try {
+        // Titles queued by earlier checks would – rightly – play first.
+        state.queue = Object.assign({}, state.queue, { items: [], index: -1, upcoming: -1 });
         state.playback.shuffle = false;
         state.playback.repeat = 'off';
         Object.assign(state.settings, { transition: 'off', fadeInSecs: null, fadeOutSecs: null, fadeManual: false, crossfadeSecs: 6 });
