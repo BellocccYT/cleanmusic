@@ -16,7 +16,7 @@
 > Inoffizielles Projekt. Nicht verbunden mit Spotify, Apple, Google/YouTube,
 > Amazon, TIDAL, Deezer oder SoundCloud.
 
-**Version 2.19.1**
+**Version 2.20.0**
 
 Ein Startpunkt für alle großen Musik-Streaming-Dienste. Jeder Dienst läuft in
 seinem **eigenen offiziellen Web-Player** in einem eingebetteten Browser-Fenster
@@ -1048,7 +1048,8 @@ ein fertiges Plugin für Streamer: Es zeigt den laufenden Titel als
 **transparentes Overlay in OBS** (Browserquelle, Stil *Karte mit Cover*,
 *Schmale Leiste* oder *Nur Text*, live aktualisiert) und schreibt auf Wunsch
 `nowplaying.txt`, `title.txt`, `artist.txt` und `cover.jpg`. Der kleine
-Server läuft nur auf `127.0.0.1`. Es ist **nicht** in der EXE enthalten –
+Server läuft nur auf `127.0.0.1`. Ab Plugin 1.2.0 erstellt es eine Datei, die du in OBS
+ziehst: Sie verbindet sich von selbst, auch wenn OBS zuerst startet. Es ist **nicht** in der EXE enthalten –
 hinzufügen wie jedes andere Plugin, Anleitung in
 [extras/plugins/README.md](extras/plugins/README.md).
 
@@ -1058,7 +1059,7 @@ Ab 1.15.0 liegt unter
 [`extras/plugins/obs-visualizer.js`](extras/plugins/) ein echter,
 musikreaktiver Visualizer für OBS: **Balken**, **Spiegel**, **Kreis** oder
 **Welle** folgen dem Live-Spektrum aus CleanMusic, die Farben kommen aus dem
-Cover. Einfach als transparente Browserquelle einfügen (ca. 800 × 300, Kreis
+Cover. Einfach die Datei aus **OBS-Datei erstellen** in OBS ziehen (ca. 800 × 300, Kreis
 420 × 420). Das Plugin meldet CleanMusic dafür `visualizer: true`; nur dann
 schickt die App das Spektrum etwa 25-mal pro Sekunde an den lokalen Server.
 Ab Plugin 1.3.0 kommen Effekte nach dem Vorbild des OBS-Plugins „Waveform“
