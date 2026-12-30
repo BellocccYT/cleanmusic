@@ -15,3 +15,20 @@ if (toggle) {
     toggle.setAttribute('aria-label', next === 'dark' ? LABELS[lang].light : LABELS[lang].dark);
   });
 }
+
+const COPY = {
+  de: { done: 'Kopiert', failed: 'Bitte markieren' },
+  en: { done: 'Copied', failed: 'Please select it' },
+};
+for (const button of document.querySelectorAll('[data-copy]')) {
+  const label = button.textContent;
+  let timer = 0;
+  button.setAttribute('aria-live', 'polite');
+  button.addEventListener('click', async () => {
+    let ok = true;
+    try { await navigator.clipboard.writeText(button.dataset.copy); } catch { ok = false; }
+    button.textContent = ok ? COPY[lang].done : COPY[lang].failed;
+    clearTimeout(timer);
+    timer = setTimeout(() => { button.textContent = label; }, 2000);
+  });
+}

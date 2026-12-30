@@ -107,6 +107,11 @@ section.content-section { padding: 94px 0; }
 .download-card h2 { margin: 0 0 6px; font-size: 30px; letter-spacing: -.04em; }
 .download-card p { margin: 0; color: var(--muted); }
 .download-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.winget { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 18px; font-size: 14px; }
+.winget span { color: var(--muted); }
+.winget code { padding: 7px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg2); color: var(--text); font: 14px/1.5 Consolas, "Cascadia Mono", ui-monospace, monospace; user-select: all; }
+.winget-copy { min-height: 36px; padding: 6px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel2); color: var(--text); font-size: 14px; font-weight: 650; cursor: pointer; }
+.winget-copy:hover { border-color: var(--accent); }
 .faq { border-top: 1px solid var(--border); }
 .faq-list { display: grid; gap: 10px; max-width: 860px; }
 details { border: 1px solid var(--border); border-radius: 15px; background: var(--panel); }

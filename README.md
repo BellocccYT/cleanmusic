@@ -81,6 +81,16 @@ Unter [Releases](https://github.com/BellocccYT/cleanmusic/releases/latest):
 | `CleanMusic-<version>.AppImage` | Linux |
 | `CleanMusic-Android-<version>.apk` | **Android, Android TV, Google TV, Fire TV** – eine APK für alles, eigene Versionsnummern (`mobile-…`), eigener Updater. Anleitung: [Android](https://bellocccyt.github.io/cleanmusic/android/) · [TV / Fire TV](https://bellocccyt.github.io/cleanmusic/tv/) |
 
+**Oder mit winget** (in Windows 10/11 enthalten) – Terminal öffnen und eingeben:
+
+```powershell
+winget install Belloccc.CleanMusic
+```
+
+winget lädt denselben Installer von der Release-Seite und prüft seine SHA-256.
+Neue Versionen erscheinen dort manchmal etwas später als hier, die Update-Suche
+in der App findet sie trotzdem sofort.
+
 Installer und portable EXE teilen sich dasselbe Profil (`%APPDATA%\CleanMusic`):
 Favoriten, Playlists und Einstellungen sind in beiden da. Beim Deinstallieren
 bleibt das Profil erhalten.
