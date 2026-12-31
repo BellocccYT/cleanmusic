@@ -354,7 +354,7 @@ Zwei Dinge, die die Trefferquote erhöhen:
 - **Direktlink statt Datei:** `https://github.com/BellocccYT/cleanmusic/releases/latest`. Dann bleibt
   der Update-Weg intakt und die Portale zeigen keine veraltete Version.
 - **Ein Ansprechpartner mit Namen und Adresse.** Bei einem Portal, das veröffentlicht, sollte das
-  eine erwachsene Person aus dem Impressum sein – nicht du als 14-Jähriger. Das ist kein Formfehler,
+  eine erwachsene Person aus dem Impressum sein. Das ist kein Formfehler,
   sondern der Grund, warum Redaktionen überhaupt antworten.
 
 ## Reihenfolge (zwei Wochen)
